@@ -99,6 +99,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-10-conformance-tests",
+      "summary": "test(conformance): add binary-free E2E, negative-control, parity, and binary probe tests (#12)",
+      "input_digest": "sha256:cab9ab0b43555b5d28a91555c5823a1b50b8a342f979997e054d2965d66dc83c",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
