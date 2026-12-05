@@ -21,7 +21,6 @@ rustc-*
 .decapod/workspaces
 .decapod/generated/*
 !.decapod/data/
-!.decapod/data/knowledge.promotions.jsonl
 !.decapod/generated/Dockerfile
 !.decapod/generated/context/
 !.decapod/generated/context/*.json
@@ -47,3 +46,9 @@ rustc-*
 !.decapod/generated/artifacts/custody/
 !.decapod/generated/artifacts/custody/*.md
 !.decapod/generated/specs/.manifest.json
+.decapod/managed/*
+!.decapod/managed/
+!.decapod/managed/Dockerfile.decapod
+!.decapod/managed/.manifest.json
+!.decapod/managed/specs/
+!.decapod/managed/specs/*.md

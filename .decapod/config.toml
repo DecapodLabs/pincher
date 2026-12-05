@@ -1,8 +1,17 @@
 schema_version = "1.0.0"
 
+[context]
+declared_sources = []
+
+[custody]
+isolation = "container"
+
+[governance]
+approval_categories = ["destructive_operations"]
+protected_paths = []
+
 [init]
-specs = true
-ci = false
+ci = true
 diagram_style = "ascii"
 entrypoints = [
     "AGENTS.md",
@@ -10,28 +19,36 @@ entrypoints = [
     "GEMINI.md",
     "CODEX.md",
 ]
+readme_badge = true
+specs = true
+
+[proof]
+validation_buildkite_preflights = false
+
+[[proof.commands]]
+name = "cargo-clippy"
+command = "cargo"
+args = ["clippy", "--all-targets", "--", "-D", "warnings"]
+
+[[proof.commands]]
+name = "cargo-fmt"
+command = "cargo"
+args = ["fmt", "--check"]
+
+[[proof.commands]]
+name = "cargo-test"
+command = "cargo"
+args = ["test"]
+
+[proof.required_profile]
+id = "repo.pr-readiness.v1"
+reviewed_sources_digest = "sha256:8ccf8a64b3e1dde02c1082876503b0c36e4d696b91e2d645085d89d695a91603"
 
 [repo]
-product_name = "pincher"
-product_summary = "Pincher is the complete prompt actor and agent runtime between Amnion and Decapod. Amnion accepts user intent through chat and presents Pincher events; Pincher constructs prompts and context, runs inference and the agent loop, invokes tools, coordinates execution, and automatically triggers Decapod governance; Decapod is a governed control-plane dependency rather than Pincher’s whole purpose."
 architecture_direction = "Pincher is the Rust-first prompt actor and complete agent runtime between Amnion and Decapod. Amnion is the user-facing host: it accepts chat intent and presents Pincher events. Pincher owns prompt and context construction, model API orchestration, inference, tool and function calling, the agent loop, patch planning and application, typed state and event emission, deterministic request/retry/idempotency envelopes, multi-agent coordination, and automatic Decapod trigger and RPC integration. Decapod is a governed control-plane dependency that validates, authorizes, and records Pincher actions; Pincher is not merely a Decapod client. Keep Amnion’s UI and transport concerns thin while keeping governance decisions in Decapod."
-product_type = "service_or_library"
-done_criteria = "A human submits supported intent through Amnion chat; Amnion automatically passes that intent to Pincher; Pincher deterministically constructs prompts and context, runs the complete agent loop with model inference and tool calls, coordinates state and emits typed events for Amnion to present, and automatically invokes Decapod for governed triggers, validation, approvals, repository actions, and proof recording. Completion is auditable from user intent through Pincher execution to Decapod governance and back to the Amnion-visible event stream."
+backend = "local"
 base_branch = "main"
-primary_languages = [
-    "Rust",
-    "rust",
-]
-detected_surfaces = [
-    "Amnion",
-    "Decapod",
-    "Pincher",
-    "cargo",
-    "rust",
-]
-external_tracker = false
 container_workspaces = true
-mode = "local"
 declared_capabilities = [
     "agent-loop",
     "amnion-host-integration",
@@ -43,19 +60,23 @@ declared_capabilities = [
     "tool-function-calling",
     "typed-event-emission",
 ]
-
-[governance]
-protected_paths = []
-approval_categories = ["destructive_operations"]
-
-[proof]
-commands = []
-
-[custody]
-isolation = "container"
+detected_surfaces = [
+    "Amnion",
+    "Decapod",
+    "Pincher",
+    "cargo",
+    "rust",
+]
+done_criteria = "A human submits supported intent through Amnion chat; Amnion automatically passes that intent to Pincher; Pincher deterministically constructs prompts and context, runs the complete agent loop with model inference and tool calls, coordinates state and emits typed events for Amnion to present, and automatically invokes Decapod for governed triggers, validation, approvals, repository actions, and proof recording. Completion is auditable from user intent through Pincher execution to Decapod governance and back to the Amnion-visible event stream."
+external_tracker = false
+mode = "local"
+primary_languages = [
+    "Rust",
+    "rust",
+]
+product_name = "pincher"
+product_summary = "Pincher is the Rust intrinsically governed agent runtime embedding Decapod for prompt admission, custody, confined tool/patch execution, streaming inference, and typed host events."
+product_type = "service_or_library"
 
 [tracker]
 provider = "decapod"
-
-[context]
-declared_sources = []
