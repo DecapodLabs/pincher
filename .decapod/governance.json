@@ -123,6 +123,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-13-spec-interfaces",
+      "summary": "docs(specs): document DecapodTransport, AdapterProvenance, and pincher probe interfaces (#12)",
+      "input_digest": "sha256:ef40fa8d33fee29ddf87cba4ff8f8018c982c0ff773be172ad3432937f2828be",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
