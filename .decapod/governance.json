@@ -115,6 +115,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-12-spec-architecture",
+      "summary": "docs(specs): document NativeDecapodControlPlane and ProcessDecapodControlPlane architecture (#12)",
+      "input_digest": "sha256:4322cdb7d4489a74c5f4b23d5815f0778ce802c503b573a9ed5d91f0518259d6",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {

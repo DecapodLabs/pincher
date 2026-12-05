@@ -1,11 +1,14 @@
 # Architecture
 
 ## Direction
-Pincher (`v0.2.0`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (`DecapodLabs/decapod` `v0.174.3`, `default-features = false`) directly in-process while retaining `ProcessDecapodAdapter` for process-based CLI/RPC interoperability.
+Pincher (`v0.2.0`, Rust edition 2024, `rust-version = "1.96.1"`, `unsafe_code = "forbid"`, `unused_qualifications = "deny"`) is a single-crate runtime library and executable compiling `decapod_kernel` (`DecapodLabs/decapod` `0.175.0`, pinned to `#2214` commit `9122ff9a7acb52cd003eb976529827b74aab997f`, `default-features = false`) directly in-process while preserving standalone process CLI/RPC compatibility via `ProcessDecapodControlPlane` and `ProcessDecapodAdapter`.
 
 ## Current Facts
 - Compiles `decapod_kernel` natively via Cargo without requiring an external `decapod` executable on `PATH`.
-- Exposes both a foreground CLI (`pincher run|resume|decide|cancel|runs|events|version`) and an authenticated loopback HTTP/SSE runtime server (`pincher serve --listen 127.0.0.1:<port> --auth-token-stdin`) owned by local hosts such as Darkmatter and Amnion.
+- Implements `governed_run::DecapodControlPlane` through two explicit, transport-tagged adapters:
+  - `NativeDecapodControlPlane` (`src/decapod/native.rs`, `DecapodTransport::NativeLibrary`): invokes ONLY the qualified `#2214` public Rust library seam (`discover_project_library`, `initialize_project_library`, `acquire_session_library`, `negotiate_library_compatibility`, `execute_library_rpc`, `evaluate_prompt_library`, `library_version`) with fail-closed version/profile negotiation, cooperative `Arc<AtomicBool>` cancellation, zero direct `.decapod/data/*.db` access, zero spawned `decapod` executable, and fresh exact-candidate HEAD/tree binding on `obtain_proof`.
+  - `ProcessDecapodControlPlane` (`src/decapod/process.rs`, `DecapodTransport::ProcessCli`): invokes the standalone `decapod` CLI/RPC binary with credential-scrubbed child environments and env-only session passing, sharing pure envelope parsing (`src/decapod/control_plane.rs`) for Native vs. Process parity.
+- Exposes both a foreground CLI (`pincher probe|run|resume|decide|cancel|runs|events|version`) and an authenticated loopback HTTP/SSE runtime server (`pincher serve --listen 127.0.0.1:<port> --auth-token-stdin`) owned by local hosts such as Darkmatter and Amnion.
 
 ## Topology
 ```text
@@ -43,11 +46,13 @@ Amnion TUI / Darkmatter Bridge
 - `pincher.host.v1` JSONL/SSE envelopes (`src/host_contract.rs`), `pincher.governed-run` v1.0.0 engine (`src/governed_run.rs`), 11 shared fixtures (`fixtures/host_contract_v1/`), and 0600 user-scoped `~/.config/pincher/provider.json`.
 
 ## Delivery Plan
-- Preserve native-embedded and process-CLI/RPC adapter parity while tracking upstream `decapod#2214` library seam additions seamlessly.
+- Pin `decapod_kernel` to `#2214` commit `9122ff9a7acb52cd003eb976529827b74aab997f` (`0.175.0`) until `DecapodLabs/decapod#2214` merges and releases on crates.io, then switch to the published semver version.
+- Upstream note (`DecapodLabs/decapod#2214` rev `9122ff9a7`): `handle_workspace_status` still reads process-global `DECAPOD_AGENT_ID` via `workspace::get_workspace_status`; `NativeDecapodControlPlane` documents this narrowly and only accepts the env-actor mismatch when Decapod's `workspace.status` passed all git/protected/canonical-worktree checks and `todo.list` verifies exclusive task ownership by `self.agent_id`.
 
 ## Risks and Mitigations
-- **Secret leakage:** Mitigated by `SecretString`, `redact_secrets`, child-process env scrubbing, and stdin-only bearer tokens.
-- **Unbounded loops or runaway commands:** Mitigated by `max_turns` cap, command timeout/output caps, and cooperative cancellation.
+- **Secret leakage:** Mitigated by `SecretString`, `redact_secrets`, child-process env scrubbing (`SCRUBBED_PROVIDER_ENV_VARS`), redacted `Debug` on control-plane adapters, and stdin-only bearer tokens.
+- **Stale validation or fabricated proof:** Mitigated by `CandidateSnapshot` (HEAD SHA + porcelain status + diff digest) captured before/after `validate.run` and re-verified in `obtain_proof` alongside live `workspace.status`.
+- **Unbounded loops or runaway commands:** Mitigated by `max_turns` cap, command timeout/output caps, and cooperative `AtomicBool` cancellation.
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -80,7 +85,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `536d1297842bf41d36a9214689a2e51976cacb6987c0f609b121b033617eaf37`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (2 files)
+- Repository signal fingerprint: `7f2119c189b2f0f1e21d358b1bf9b90a0ba1937b6aebf130b7659f2bd65401db`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (27 files), `tests/` (3 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
