@@ -203,7 +203,7 @@ struct SubmitIntentBody {
     run_project_tests: bool,
     #[serde(default)]
     synchronous: bool,
-    #[serde(default)]
+    #[serde(default, alias = "mode")]
     request_mode: RequestMode,
     #[serde(default)]
     selection_context: Option<SelectionContext>,
@@ -231,7 +231,7 @@ struct MessageBody {
     repo: String,
     #[serde(alias = "text", alias = "content")]
     message: String,
-    #[serde(default)]
+    #[serde(default, alias = "mode")]
     request_mode: Option<RequestMode>,
     #[serde(default)]
     selection_context: Option<SelectionContext>,
@@ -246,7 +246,7 @@ struct RepoBody {
 struct ResumeBody {
     repo: String,
     message: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "mode")]
     request_mode: Option<RequestMode>,
     #[serde(default)]
     selection_context: Option<SelectionContext>,
@@ -266,6 +266,7 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/v1/events", get(handle_events_sse))
         .route("/v1/stream", get(handle_events_sse))
         .route("/v1/intents", post(handle_submit_intent))
+        .route("/v1/explain", post(handle_explain))
         .route("/v1/runs/{run_id}/decisions", post(handle_decision))
         .route("/v1/runs/{run_id}/message", post(handle_message))
         .route("/v1/runs/{run_id}/cancel", post(handle_cancel))
@@ -437,6 +438,15 @@ async fn handle_submit_intent(
         StatusCode::CREATED,
         Json(serde_json::to_value(detail).unwrap_or_default()),
     ))
+}
+
+async fn handle_explain(
+    state: State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Json(mut body): Json<SubmitIntentBody>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    body.request_mode = RequestMode::ReadOnly;
+    handle_submit_intent(state, headers, Json(body)).await
 }
 
 async fn handle_decision(
