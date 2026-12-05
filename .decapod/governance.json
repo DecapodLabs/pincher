@@ -147,6 +147,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-16-spec-operations",
+      "summary": "chore(specs): refresh OPERATIONS.md codebase attestation (#12)",
+      "input_digest": "sha256:66c9f665e1bd07550b1e8a0282e0d495a200368c9a553a1d1c98f485651d76fc",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
