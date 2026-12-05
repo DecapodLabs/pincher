@@ -1,22 +1,44 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "fce5a8ee8a9aa661b0ac3e58384377a5bdbffd14"
+    "accepted_commit": "7b07aff0f35cfae0d24cb2a1284e5e1e4b335de9",
+    "release": "v0.2.0"
   },
   "change": {
-    "id": "change_01M92Y3976878E9BF4A3VTPXR2",
-    "base_commit": "fce5a8ee8a9aa661b0ac3e58384377a5bdbffd14",
+    "id": "change_01M93AJDT3V318Q6NZTQRGMJN7",
+    "base_commit": "7b07aff0f35cfae0d24cb2a1284e5e1e4b335de9",
     "target_base": "origin/main"
+  },
+  "claims": {
+    "claim-pincher-12-binary-free": {
+      "statement": "Pincher compiles directly against the verified Decapod #2214 Rust library seam (9122ff9a7, 0.175.0) and executes discovery, Local init, caller-isolated session, custody, context, real failed check -> repair -> fresh candidate-bound proof -> Ready without any external decapod binary on PATH.",
+      "falsifier": "test_1_binary_free_e2e_governed_lifecycle_failed_check_repair_and_proof or test_4_compiled_pincher_binary_probe_without_decapod_on_path fails when decapod is stripped from PATH.",
+      "status": "supported",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
+    },
+    "claim-pincher-12-negative-and-parity": {
+      "statement": "Negative controls (denied custody, stale evidence, competing claim, incompatible kernel version, cooperative cancellation, unqualified RPC op) fail closed before provider inference, cold resume preserves canonical state, and NativeDecapodControlPlane matches ProcessDecapodControlPlane against the same canonical .decapod/ governing state.",
+      "falsifier": "test_2a, test_2b, test_2c, or test_3 in tests/native_decapod_control_plane_12.rs fails or invokes provider inference past a denied gate.",
+      "status": "supported",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
+    }
   },
   "checkpoints": [
     {
-      "id": "cp-pincher-v020",
-      "summary": "Pincher v0.2.0 native runtime, living specs, and proof profile",
-      "input_digest": "sha256:c880ccc2a2a9d507538524ceeaedd87a47d3d997152d553a9aa8369529f4c0a4"
+      "id": "chk-01-cargo-toml",
+      "summary": "build(deps): pin decapod_kernel to verified #2214 embedded-seam commit 9122ff9a7 (#12)",
+      "input_digest": "sha256:6c0c59a0c1441ccf02e4583ef1da5b6db9c9d1f159bed3ec7167b0f5218e1f3e",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01M92Y3976878E9BF4A3VTPXR2": {
+    "intent:change_01M93AJDT3V318Q6NZTQRGMJN7": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -26,14 +48,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M92Y3976878E9BF4A3VTPXR2",
+      "id": "intent:change_01M93AJDT3V318Q6NZTQRGMJN7",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Deliver governed Pincher agent runtime with native Decapod embedding, streaming provider, and pincher.host.v1 contract",
-      "refined_intent": "Deliver governed Pincher agent runtime with native Decapod embedding, streaming provider, and pincher.host.v1 contract",
+      "raw_intent": "Prove compiled-in Decapod #2214 kernel through Pincher governed-run port (#12)",
+      "refined_intent": "Prove compiled-in Decapod #2214 kernel through Pincher governed-run port (#12)",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -46,61 +68,162 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Compile Decapod natively into Pincher, add OpenAI-compatible streaming provider, confined tools/patches, autonomous validation/repair, cancellation/resume, and authenticated pincher serve.",
+      "intent": "Prove compiled-in Decapod #2214 kernel through Pincher governed-run port (#12)",
       "phases": [],
-      "proof_hooks": [],
+      "proof_hooks": [
+        "decapod validate"
+      ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Documented #2214 compiled-in Decapod library seam pin (9122ff9a7 / 0.175.0), Native vs Process control plane architecture, candidate freshness binding, and upstream workspace.status env note.",
+          "reviewed_code_fingerprint": "7f2119c189b2f0f1e21d358b1bf9b90a0ba1937b6aebf130b7659f2bd65401db",
+          "spec_material_hash": "b36e881561758f2715aeecacc114e9884bfa3c82d8a6f0721163e8629737ee4b"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Documented NativeDecapodControlPlane, ProcessDecapodControlPlane, DecapodTransport, ProviderEvidenceKind, AdapterProvenance, ControlPlaneProbeReport, and pincher probe CLI for #12.",
+          "reviewed_code_fingerprint": "7f2119c189b2f0f1e21d358b1bf9b90a0ba1937b6aebf130b7659f2bd65401db",
+          "spec_material_hash": "bdc57c41527398f90f7739dc07e4175671ced7dc8f715d382fbb6c4e408c3fb3"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Documented zero direct store access, fail-closed version negotiation, redacted Debug, credential scrubbing, and fresh candidate HEAD/tree proof verification for #12.",
+          "reviewed_code_fingerprint": "7f2119c189b2f0f1e21d358b1bf9b90a0ba1937b6aebf130b7659f2bd65401db",
+          "spec_material_hash": "934824bca23d6615b53aa749b40b159f4b35d566390b5f8dec2495c4f084317c"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Pincher v0.2.0 intrinsically governed runtime with native Decapod embedding",
-      "todo_ids": [],
+      "title": "Prove compiled-in Decapod #2214 kernel through Pincher governed-run port (#12)",
+      "todo_ids": [
+        "code_01m93afcsxar225p"
+      ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796470796Z"
+      "updated_at": "1796484480Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:9d08150d4b8d7fb3a53a2dc376f922c8d2e928ec869271c538f9a6889813e826",
-      "checks": [],
+      "artifact_hash": "sha256:c6d8aa404881bb886400919c22b4491813c57048dff39c1bb0f14230ce086636",
+      "checks": [
+        {
+          "name": "cargo-clippy",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-test",
+          "status": "passed"
+        }
+      ],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M92Y3976878E9BF4A3VTPXR2",
+            "intent_id": "intent:change_01M93AJDT3V318Q6NZTQRGMJN7",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M92Y3976878E9BF4A3VTPXR2",
+            "intent_id": "intent:change_01M93AJDT3V318Q6NZTQRGMJN7",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01M93AJDXAZQ2J92QXC38FSJ90",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01M93AJDT3V318Q6NZTQRGMJN7",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01M93AJDXAZQ2J92QXC38FSJ90": {
+            "evidence_only": true,
+            "id": "branch_01M93AJDXAZQ2J92QXC38FSJ90",
+            "intent_id": "intent:change_01M93AJDT3V318Q6NZTQRGMJN7",
+            "steps": [
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "Cargo.toml",
+                  "src/governed_run.rs",
+                  "src/decapod/mod.rs",
+                  "src/main.rs",
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  "src/decapod/control_plane.rs",
+                  "src/decapod/native.rs",
+                  "src/decapod/process.rs",
+                  "src/decapod/mod.rs",
+                  "src/lib.rs",
+                  "src/main.rs",
+                  "tests/native_decapod_control_plane_12.rs",
+                  "tests/runtime_mvp.rs"
+                ],
+                "proof_refs": [
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "cargo-test"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [],
-      "inspected_files": [],
-      "intent_id": "intent:change_01M92Y3976878E9BF4A3VTPXR2",
-      "modified_files": [],
+      "inspected_files": [
+        "Cargo.toml",
+        "src/decapod/mod.rs",
+        "src/governed_run.rs",
+        "src/main.rs"
+      ],
+      "intent_id": "intent:change_01M93AJDT3V318Q6NZTQRGMJN7",
+      "modified_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "src/decapod/control_plane.rs",
+        "src/decapod/mod.rs",
+        "src/decapod/native.rs",
+        "src/decapod/process.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "tests/native_decapod_control_plane_12.rs",
+        "tests/runtime_mvp.rs"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M92Y39E84ZYJEF04E1CAJ6G7",
+      "run_id": "branch_01M93AJDXAZQ2J92QXC38FSJ90",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01m92xxp3t7y3ahs",
+      "task_id": "code_01m93afcsxar225p",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

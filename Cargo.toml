@@ -2,7 +2,7 @@
 name = "pincher"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.96"
+rust-version = "1.96.1"
 
 description = "A Rust-first intrinsically governed agent runtime powered by Decapod"
 readme = "README.md"
@@ -13,7 +13,10 @@ keywords = ["agent", "ai", "decapod", "governance", "llm"]
 categories = ["artificial-intelligence", "development-tools"]
 
 [dependencies]
-decapod_kernel = { package = "decapod", git = "https://github.com/DecapodLabs/decapod.git", tag = "v0.174.3", default-features = false }
+# Pinned to the verified Decapod #2214 embedded-library-seam candidate commit
+# (`0.175.0`, `library_seam` API). Update to the published crates.io semver
+# version once Decapod #2214 merges and releases.
+decapod_kernel = { package = "decapod", git = "https://github.com/DecapodLabs/decapod.git", rev = "9122ff9a7acb52cd003eb976529827b74aab997f", default-features = false }
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
