@@ -59,6 +59,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-05-process-control-plane",
+      "summary": "feat(decapod): implement ProcessDecapodControlPlane CLI/RPC parity adapter (#12)",
+      "input_digest": "sha256:91aad3e4a224cb9b4587e0f815b03667e668ffe2125d1f34d98403aee5264eef",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
