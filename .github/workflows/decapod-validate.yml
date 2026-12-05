@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -21,19 +23,24 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Rust Tests
         run: cargo test
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
       - name: Cache Decapod
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/decapod
-          key: ${{ runner.os }}-decapod-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          key: ${{ runner.os }}-decapod-${{ hashFiles('AGENTS.md') }}
       - name: Install Decapod
         run: |
           if ! command -v decapod &> /dev/null; then
-            cargo install decapod
+            cargo binstall --no-confirm decapod
           fi
       - name: Decapod Validate
         env:
+          CHANGE_EVENT: ${{ github.event_name }}
+          CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DECAPOD_VALIDATE_REQUIRE_CHANGE_CONTEXT: 1
           DECAPOD_VALIDATE_SKIP_GIT_GATES: 1
         run: |
-          decapod init --proof --force
-          decapod validate
+          decapod validate --refresh-specs
