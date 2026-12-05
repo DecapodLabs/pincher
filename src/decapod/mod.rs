@@ -3,9 +3,12 @@ pub mod broker;
 pub mod capabilities;
 pub mod cli;
 pub mod commitment;
+pub mod control_plane;
 pub mod coordination;
 pub mod docs;
 pub mod governance;
+pub mod native;
+pub mod process;
 pub mod rpc;
 pub mod session;
 pub mod todo;
@@ -17,6 +20,12 @@ pub use anyhow::Error as DecapodError;
 pub use anyhow::Result;
 
 pub use cli::DecapodCli;
+pub use control_plane::{
+    AdapterProvenance, ControlPlaneProbeReport, DecapodTransport, ProviderEvidenceKind,
+    TaskCreationOutcome, WorkspaceEnsureOutcome, default_host_contract, default_required_ops,
+};
+pub use native::NativeDecapodControlPlane;
+pub use process::ProcessDecapodControlPlane;
 pub use session::Session;
 
 pub struct Decapod {

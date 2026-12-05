@@ -67,6 +67,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-06-decapod-mod",
+      "summary": "feat(decapod): export NativeDecapodControlPlane, ProcessDecapodControlPlane, and provenance types (#12)",
+      "input_digest": "sha256:963838b41ef52f9afc5e74d17e7211aec4df024da0634c43559fcdc8c4d43fea",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
