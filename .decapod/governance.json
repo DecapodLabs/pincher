@@ -155,6 +155,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-17-spec-readme",
+      "summary": "chore(specs): refresh README.md codebase attestation (#12)",
+      "input_digest": "sha256:22942712f295819d1bb4e9ceb5f513bf72164ddc8c83b3a9c8c2a2240c0f0d4a",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
