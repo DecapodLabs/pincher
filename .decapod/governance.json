@@ -139,6 +139,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-15-spec-security",
+      "summary": "docs(specs): update SECURITY.md with native seam and credential-scrubbing invariants (#12)",
+      "input_digest": "sha256:41e90170df70bbe99009c21b4416e015a1b3f0718034111d6b680b6c029ee9e9",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {

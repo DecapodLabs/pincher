@@ -12,6 +12,8 @@
 ## Authorization
 - `--allowed-repo` enforces canonical repository allowlisting (`403` on unlisted paths).
 - Decapod remains the sole authority for custody, action admission, approvals, validation, and proof readiness; Pincher never self-attests completion.
+- `NativeDecapodControlPlane` (`src/decapod/native.rs`) calls only the qualified `#2214` public library seam with fail-closed version negotiation, zero direct `.decapod/data/*.db` access, zero provider credential forwarding, redacted `Debug` output, and fresh candidate HEAD/tree verification before `obtain_proof`.
+- `ProcessDecapodControlPlane` (`src/decapod/process.rs`) scrubs all provider credentials (`SCRUBBED_PROVIDER_ENV_VARS`) and passes session secrets strictly via child environment variables (never `argv`).
 
 ## Data Classification
 - API keys and session secrets exist only in `SecretString` memory or 0600 user-level `~/.config/pincher/provider.json` and are never written to repositories, logs, `HostEvent`, or `GET /v1/provider` responses.
@@ -45,7 +47,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `536d1297842bf41d36a9214689a2e51976cacb6987c0f609b121b033617eaf37`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (2 files)
+- Repository signal fingerprint: `7f2119c189b2f0f1e21d358b1bf9b90a0ba1937b6aebf130b7659f2bd65401db`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (27 files), `tests/` (3 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
