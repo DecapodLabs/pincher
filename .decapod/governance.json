@@ -35,6 +35,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-02-cargo-lock",
+      "summary": "build(lock): update Cargo.lock for decapod 0.175.0 (#2214) (#12)",
+      "input_digest": "sha256:8b65ca0c52a5ba66a0060d6b475845c6149750e30348c4acb557d21e26917432",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {

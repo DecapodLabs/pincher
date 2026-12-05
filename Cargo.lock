@@ -389,9 +389,9 @@ dependencies = [
 
 [[package]]
 name = "dactyl-db"
-version = "0.23.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ee3db703c328308dea40f9907452187c07b7fe33d8c732e644544deb3cf9628"
+checksum = "8abca9a585a785e42d55ec20e899b494362164c1953de8c8c4894dd35ee6810c"
 dependencies = [
  "hyper-rustls",
  "hyper-util",
@@ -414,8 +414,8 @@ dependencies = [
 
 [[package]]
 name = "decapod"
-version = "0.174.3"
-source = "git+https://github.com/DecapodLabs/decapod.git?tag=v0.174.3#acfc11c55d69e29a196977b8bf394d836b928a01"
+version = "0.175.0"
+source = "git+https://github.com/DecapodLabs/decapod.git?rev=9122ff9a7acb52cd003eb976529827b74aab997f#9122ff9a7acb52cd003eb976529827b74aab997f"
 dependencies = [
  "anyhow",
  "async-trait",
