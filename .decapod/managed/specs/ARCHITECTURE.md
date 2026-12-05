@@ -1,11 +1,11 @@
 # Architecture
 
 ## Direction
-Pincher (`v0.2.0`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (`DecapodLabs/decapod` `v0.174.3`, `default-features = false`) directly in-process while retaining `ProcessDecapodAdapter` for process-based CLI/RPC interoperability.
+Pincher (`v0.3.0`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (`DecapodLabs/decapod` `v0.174.4`, `default-features = false`) directly in-process while retaining `ProcessDecapodAdapter` qualified against the exact same `v0.174.4` semantics for CLI/RPC parity.
 
 ## Current Facts
-- Compiles `decapod_kernel` natively via Cargo without requiring an external `decapod` executable on `PATH`.
-- Exposes both a foreground CLI (`pincher run|resume|decide|cancel|runs|events|version`) and an authenticated loopback HTTP/SSE runtime server (`pincher serve --listen 127.0.0.1:<port> --auth-token-stdin`) owned by local hosts such as Darkmatter and Amnion.
+- Compiles `decapod_kernel` `v0.174.4` natively via Cargo without requiring an external `decapod` executable on `PATH`, and dispatches supervised `DECAPOD_VALIDATE_WORKER=1` / `__project-check-worker` invocations in `src/main.rs` directly to `decapod_kernel::run()` for multi-actor validation isolation without process-global env mutation.
+- Exposes both a foreground CLI (`pincher run [--read-only]|resume|decide|cancel|runs|events|version`) and an authenticated loopback HTTP/SSE runtime server (`pincher serve --listen 127.0.0.1:<port> --auth-token-stdin`) with portfolio-wide `GET /v1/inbox` owned by local hosts such as Darkmatter and Amnion.
 
 ## Topology
 ```text
@@ -26,12 +26,12 @@ Amnion TUI / Darkmatter Bridge
 ```
 
 ## Execution Path
-1. **Prompt Safety Gate:** `NativeDecapodAdapter::evaluate_prompt` calls `decapod_kernel::evaluate_prompt_library` before any inference or state mutation; blocked prompts terminate immediately with typed denial.
-2. **Custody & Isolation:** Auto-discovers/initializes Local `.decapod/` if authorized, creates & exclusively claims a Decapod todo, and ensures an isolated Git worktree branch via `decapod_kernel::core::{todo, workspace}`.
-3. **Bounded Context & Streaming Inference:** Resolves Decapod context + repo inventory and calls `OpenAiCompatibleProvider` (SSE streaming + OpenAI `tools`/`tool_calls`, cooperative cancellation, timeout, secret redaction).
-4. **Confined Execution & Decisions:** Every mutating tool (`write_file`, `edit_file`, `run_command`) passes worktree canonical-path confinement, `.decapod/` guard, and command policy admission; denied actions emit `action.denied`, and `request_human_decision` pauses cleanly in `AwaitingApproval` until receipt-backed resolution (`decide`).
-5. **Validation, Correction & Proof:** `validate_and_commit` stages, commits in the worktree, runs `decapod_kernel::core::{governance_document::checkpoint, validate::run_validation}` plus project proof checks; failures return exact diagnostics to the model for autonomous repair until verified `Ready`.
-6. **Recovery:** Reconstructs interrupted runs from canonical Decapod state + bounded `~/.cache/pincher/runs/<repo-hash>/<run-id>.jsonl` observations and safely resumes worktree execution.
+1. **Prompt Safety Gate & Mode Selection:** `NativeDecapodAdapter::evaluate_prompt` calls `decapod_kernel::evaluate_prompt_library` before any inference or state mutation; blocked prompts terminate immediately as `Blocked` (`AuthorityStatus::Blocked`, `ProofApplicability::Denied`). `RequestMode::ReadOnly` runs skip task/worktree creation and refuse all mutating tools at admission (`READ_ONLY_INQUIRY_MUTATION_DENIED`).
+2. **Custody & Isolation (`GovernedChange`):** Initializes Local `.decapod/` if authorized (surfacing all store/governance errors truthfully), creates & exclusively claims a Decapod todo, and ensures an isolated Git worktree branch via `decapod_kernel::core::{todo, workspace}`.
+3. **Bounded Context, Selection Orientation & Streaming Inference:** Resolves Decapod context + repo inventory, appends any `SelectionContext` (`selection.context.v1`) explicitly marked as read-only orientation (never authorization), and calls `OpenAiCompatibleProvider`.
+4. **Mediated Writes & Decisions:** Local path confinement runs as defense-in-depth; `write_file` and `edit_file` execute through Decapod's authoritative 3-step mediated write pipeline (`execute_mediated_workspace_write` in native mode / `decapod action write --from-file` in process mode), persisting `KernelExecutionWitness` and `ActionEffectReceipt` without raw-write fallback. `request_human_decision` pauses cleanly in `AwaitingApproval` until receipt-backed resolution (`DecisionReceipt` with `receipt_sha256`, `subject_rev`, `operation`, `scope`, `custody_id`, `request_id`, `freshness`).
+5. **Exact-Candidate Validation & Canonical Receipts:** `validate_and_commit` stages, records a Decapod checkpoint, commits in the isolated worktree, and runs Decapod validation with ZERO failure filtering. Canonical `ValidationReceipt` integrity (`validate_integrity()`) and `receipt_hash` are persisted in `.decapod/governance.json` only on zero-failure verification; unsupported profiles, unapproved plans, and failed checks remain honestly classified (`Blocked` / `Failed` / `Incomplete`) with `kernel_receipt_sha256: None`.
+6. **Independent Authority Reconciliation & Recovery:** `reconcile_run_authority` independently re-reads live Git HEAD, tree SHA, dirty source files, accepted base SHA, live task lease custody (`todo::capture_execution_custody`), and cryptographic `ValidationReceipt` integrity from `.decapod/governance.json`, rejecting missing, forged, tampered, foreign, stale, historical, wrong-base, or expired-custody claims on load/restart and feeding `GET /v1/inbox`.
 
 ## Concurrency and Runtime Model
 - Tokio async runtime managing concurrent per-repo runs with per-run `AtomicBool` cooperative cancellation, broadcast SSE fan-out, and graceful `SIGINT`/`SIGTERM` shutdown cancelling active runs cleanly.
@@ -80,7 +80,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `536d1297842bf41d36a9214689a2e51976cacb6987c0f609b121b033617eaf37`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (2 files)
+- Repository signal fingerprint: `2c607b87c21ebe1975427119cfaf5bc03715fa863b24543ec779f612b8407342`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (3 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

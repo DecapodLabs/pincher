@@ -1,12 +1,12 @@
 # Interfaces
 
 ## Inbound Contracts
-- **CLI (`src/main.rs`):** `pincher version [--json]`, `pincher run --repo <path> --intent "<prompt>" [--transport native|process] [--events-jsonl]`, `pincher resume --repo <path> --run-id <id> [--message "..."]`, `pincher decide --repo <path> --run-id <id> --decision-id <id> --action approve|deny|respond [--comment "..."]`, `pincher cancel --repo <path> --run-id <id>`, `pincher runs --repo <path> [--json]`, `pincher events --repo <path> --run-id <id> [--after-seq N]`, `pincher serve --listen 127.0.0.1:<port> --auth-token-stdin [--allowed-repo <path>...]`.
-- **Authenticated Loopback HTTP + SSE (`src/server.rs`):** Constant-time `Authorization: Bearer <token>` on every route: `GET /v1/health`, `GET/POST /v1/provider`, `GET /v1/runs`, `GET /v1/runs/{run_id}`, `GET /v1/events` (alias `/v1/stream`), `POST /v1/intents`, `POST /v1/runs/{run_id}/{decisions,message,cancel,resume}`.
-- **Host Event Contract (`pincher.host.v1`, `src/host_contract.rs`):** Typed JSON envelopes (`schema_version`, `event_id`, `sequence`, `event_type`, `source_timestamp`, `source_type`, `freshness`, `intent_id`, `run_id`, `correlation_id`, `decapod_session_id`, `agent_id`, `todo_id`, `work_unit_id`, `transport`, `payload`) with 11 versioned fixtures in `fixtures/host_contract_v1/`.
+- **CLI (`src/main.rs`):** `pincher version [--json]`, `pincher run --repo <path> --intent "<prompt>" [--read-only] [--transport native|process] [--events-jsonl]`, `pincher resume --repo <path> --run-id <id> [--message "..."]`, `pincher decide --repo <path> --run-id <id> --decision-id <id> --action approve|deny|respond [--comment "..."]`, `pincher cancel --repo <path> --run-id <id>`, `pincher runs --repo <path> [--json]`, `pincher events --repo <path> --run-id <id> [--after-seq N]`, `pincher serve --listen 127.0.0.1:<port> --auth-token-stdin [--allowed-repo <path>...]`. Also dispatches `DECAPOD_VALIDATE_WORKER=1` / `__project-check-worker` directly to `decapod_kernel::run()`.
+- **Authenticated Loopback HTTP + SSE (`src/server.rs`):** Constant-time `Authorization: Bearer <token>` on every route: `GET /v1/health`, `GET/POST /v1/provider`, `GET /v1/runs`, `GET /v1/inbox` (portfolio-wide deduplicated attention & decision inbox across allowed repos), `GET /v1/runs/{run_id}`, `GET /v1/events` (alias `/v1/stream`), `POST /v1/intents` (optional `request_mode`, `selection_context`, `plan_approved`), `POST /v1/runs/{run_id}/{decisions,message,cancel,resume}`.
+- **Host Event & Authority Contract (`pincher.host.v1` + `selection.context.v1`, `src/host_contract.rs`):** `RunSummary`, `ValidationRecord`, and `ProofRecord` expose `authority_status`, `proof_applicability`, `publication_ready`, `validation_scope`, `kernel_receipt_id`, `kernel_receipt_sha256`, `candidate_tree_sha`, `accepted_base_sha`, `request_mode`, and `selection_context`. `DecisionReceipt` exposes `receipt_id`, `receipt_sha256`, `actor`, `subject_rev`, `operation`, `scope`, `custody_id`, `request_id`, and `freshness`. Updated shared fixtures live in `fixtures/host_contract_v1/`.
 
 ## Outbound Dependencies
-- **Compiled-in `decapod_kernel` (`v0.174.3`, `src/kernel_adapter.rs`):** Native in-process governance kernel plus `ProcessDecapodAdapter` (`decapod eval --stdin`, `decapod rpc --stdin`).
+- **Compiled-in `decapod_kernel` (`v0.174.4`, `src/kernel_adapter.rs`):** Native in-process governance kernel (`evaluate_prompt_library`, `execute_mediated_workspace_write`, `governance_document`, `todo::capture_execution_custody`, `validate::run_validation` / `ValidationReceipt`, `execute_library_rpc`) plus `ProcessDecapodAdapter` (`decapod eval --stdin`, `decapod rpc --stdin`, `decapod action write --from-file`, `decapod validate --format json`).
 - **OpenAI-Compatible Model Provider (`src/provider.rs`):** HTTPS SSE streaming `/chat/completions` with `tools`/`tool_calls` (NVIDIA NIM, OpenAI, OpenRouter, custom/Ollama).
 
 ## Data Ownership
@@ -48,7 +48,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `536d1297842bf41d36a9214689a2e51976cacb6987c0f609b121b033617eaf37`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (2 files)
+- Repository signal fingerprint: `2c607b87c21ebe1975427119cfaf5bc03715fa863b24543ec779f612b8407342`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (3 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

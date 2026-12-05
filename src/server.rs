@@ -7,7 +7,9 @@
 //! - Enforces canonical repository allowlist when `--allowed-repo` is supplied.
 //! - NEVER returns API keys or bearer tokens in any response or error payload.
 
-use crate::host_contract::{HOST_CONTRACT_SCHEMA_VERSION, HostEvent, redact_secrets};
+use crate::host_contract::{
+    HOST_CONTRACT_SCHEMA_VERSION, HostEvent, RequestMode, SelectionContext, redact_secrets,
+};
 use crate::provider::{
     OpenAiCompatibleProvider, ProviderStatus, ProviderUpdateRequest, SecretString,
 };
@@ -178,6 +180,11 @@ struct RepoQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct InboxQuery {
+    repo: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct EventsQuery {
     repo: String,
     run_id: Option<String>,
@@ -196,6 +203,12 @@ struct SubmitIntentBody {
     run_project_tests: bool,
     #[serde(default)]
     synchronous: bool,
+    #[serde(default)]
+    request_mode: RequestMode,
+    #[serde(default)]
+    selection_context: Option<SelectionContext>,
+    #[serde(default)]
+    plan_approved: bool,
 }
 
 fn default_true() -> bool {
@@ -218,6 +231,10 @@ struct MessageBody {
     repo: String,
     #[serde(alias = "text", alias = "content")]
     message: String,
+    #[serde(default)]
+    request_mode: Option<RequestMode>,
+    #[serde(default)]
+    selection_context: Option<SelectionContext>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,6 +246,10 @@ struct RepoBody {
 struct ResumeBody {
     repo: String,
     message: Option<String>,
+    #[serde(default)]
+    request_mode: Option<RequestMode>,
+    #[serde(default)]
+    selection_context: Option<SelectionContext>,
 }
 
 /// Build the Axum router for `pincher serve`.
@@ -240,6 +261,7 @@ pub fn build_router(state: ServerState) -> Router {
             get(handle_get_provider).post(handle_post_provider),
         )
         .route("/v1/runs", get(handle_list_runs))
+        .route("/v1/inbox", get(handle_inbox))
         .route("/v1/runs/{run_id}", get(handle_get_run))
         .route("/v1/events", get(handle_events_sse))
         .route("/v1/stream", get(handle_events_sse))
@@ -343,6 +365,24 @@ async fn handle_list_runs(
     })))
 }
 
+async fn handle_inbox(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Query(q): Query<InboxQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state.verify_bearer(&headers)?;
+    let repos = if let Some(ref raw_repo) = q.repo {
+        vec![state.verify_repo_allowed(raw_repo)?]
+    } else {
+        state.allowed_repos.clone()
+    };
+    let inbox = state
+        .runtime
+        .build_inbox(&repos)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::to_value(inbox).unwrap_or_default()))
+}
+
 async fn handle_get_run(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
@@ -376,6 +416,9 @@ async fn handle_submit_intent(
         auto_init_local: body.auto_init_local,
         max_turns: 24,
         run_project_tests: body.run_project_tests,
+        request_mode: body.request_mode,
+        selection_context: body.selection_context,
+        plan_approved: body.plan_approved,
     };
     let detail = if body.synchronous {
         state
@@ -430,7 +473,13 @@ async fn handle_message(
     let repo = state.verify_repo_allowed(&body.repo)?;
     let detail = state
         .runtime
-        .send_message(&repo, &run_id, &body.message)
+        .send_message_with_options(
+            &repo,
+            &run_id,
+            &body.message,
+            body.request_mode,
+            body.selection_context,
+        )
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
@@ -461,7 +510,13 @@ async fn handle_resume(
     let repo = state.verify_repo_allowed(&body.repo)?;
     let detail = state
         .runtime
-        .resume_run(&repo, &run_id, body.message.as_deref())
+        .resume_run_with_options(
+            &repo,
+            &run_id,
+            body.message.as_deref(),
+            body.request_mode,
+            body.selection_context,
+        )
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))

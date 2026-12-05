@@ -30,17 +30,19 @@ pub use governed_run::{
 };
 
 pub use host_contract::{
-    CommandCheckResult, ConversationMessage, DecisionOption, DecisionReceipt, DeniedActionRecord,
-    HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostEvent, HostFreshness, HostRunState,
-    HostSourceType, PendingDecision, ProofRecord, RunDetail, RunEventStore, RunSummary,
-    ValidationRecord, canonical_v1_fixtures, event_types, redact_secrets,
+    AuthorityStatus, CommandCheckResult, ConversationMessage, DecisionOption, DecisionReceipt,
+    DeniedActionRecord, HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostEvent,
+    HostFreshness, HostRunState, HostSourceType, InboxCategory, InboxItem, InboxResponse,
+    PendingDecision, ProofApplicability, ProofRecord, RequestMode, RunDetail, RunEventStore,
+    RunSummary, SELECTION_CONTEXT_SCHEMA_VERSION, SelectionContext, ValidationRecord,
+    canonical_v1_fixtures, event_types, redact_secrets,
 };
 
 pub use kernel_adapter::{
     ActionAdmissionOutcome, AuthorityReconciliation, BoundedContextBundle,
-    CheckpointValidationOutcome, GovernanceKernel, GovernanceTransport, NativeDecapodAdapter,
-    ProcessDecapodAdapter, PromptAdmission, ProposedAction, TaskHandle, WorktreeHandle,
-    build_governance_kernel,
+    CheckpointValidationOutcome, GovernanceKernel, GovernanceTransport, MediatedWriteOutcome,
+    NativeDecapodAdapter, ProcessDecapodAdapter, PromptAdmission, ProposedAction, TaskHandle,
+    WorktreeHandle, build_governance_kernel,
 };
 
 pub use provider::{

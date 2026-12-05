@@ -1,6 +1,6 @@
 [package]
 name = "pincher"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.96"
 
@@ -13,7 +13,7 @@ keywords = ["agent", "ai", "decapod", "governance", "llm"]
 categories = ["artificial-intelligence", "development-tools"]
 
 [dependencies]
-decapod_kernel = { package = "decapod", git = "https://github.com/DecapodLabs/decapod.git", tag = "v0.174.3", default-features = false }
+decapod_kernel = { package = "decapod", git = "https://github.com/DecapodLabs/decapod.git", tag = "v0.174.4", default-features = false }
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"

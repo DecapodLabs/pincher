@@ -3,7 +3,7 @@
 ## Proof Surfaces
 1. `cargo fmt --check` — formatting gate.
 2. `cargo clippy --all-targets -- -D warnings` — zero warnings with `unsafe_code = "forbid"`.
-3. `cargo test` — 31/31 tests across `src/governed_run.rs`, `tests/governed_run_contract.rs` (19 contract tests), and `tests/runtime_mvp.rs` (11 end-to-end tests covering zero-`decapod`-on-`PATH` native execution, SSE streaming + secret redaction, native/process parity, confined tool denials, failed validation -> correction -> pass, human decision pause/approve/resume, cancellation -> restart -> safe resume, and authenticated HTTP/SSE `pincher serve`).
+3. `cargo test` — 37/37 tests across `src/governed_run.rs` (1 unit test), `tests/governed_run_contract.rs` (19 contract tests), `tests/runtime_mvp.rs` (13 end-to-end tests covering zero-`decapod`-on-`PATH` native execution, SSE streaming + secret redaction, strict `RequestMode::ReadOnly` mutation refusal, `SelectionContext` orientation, portfolio `GET /v1/inbox`, receipt-backed decisions, confined tool denials, failed validation -> correction -> canonical receipt, and authenticated HTTP/SSE `pincher serve`), and `tests/authority_parity.rs` (4 Native-vs-Process `v0.174.4` parity suites covering mediated writes, custody denial, unfiltered validation failures, missing/forged/tampered/foreign/stale/historical/wrong-base/expired-custody reconciliation, and restart readback).
 4. `decapod validate` — repository governance, living specs, and `repo.pr-readiness.v1` profile check.
 
 ## Promotion Gates
@@ -40,14 +40,14 @@ These declarations select authoring and proof obligations; they do not attest im
 ## Codebase Contract Snapshot
 
 - CI workflows (1): `.github/workflows/decapod-validate.yml`
-- Integration test targets (2): `tests/governed_run_contract.rs`, `tests/runtime_mvp.rs`
+- Integration test targets (3): `tests/authority_parity.rs`, `tests/governed_run_contract.rs`, `tests/runtime_mvp.rs`
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `536d1297842bf41d36a9214689a2e51976cacb6987c0f609b121b033617eaf37`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (2 files)
+- Repository signal fingerprint: `2c607b87c21ebe1975427119cfaf5bc03715fa863b24543ec779f612b8407342`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (3 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
