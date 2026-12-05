@@ -46,7 +46,7 @@ impl CapabilitiesManager {
 
     pub async fn discover(&self, format: Option<&str>) -> anyhow::Result<Capabilities> {
         let mut args = vec!["capabilities"];
-        
+
         if let Some(f) = format {
             args.push("--format");
             args.push(f);
@@ -67,7 +67,7 @@ impl CapabilitiesManager {
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        
+
         if let Ok(caps) = serde_json::from_str(&stdout) {
             return Ok(caps);
         }
@@ -81,7 +81,7 @@ impl CapabilitiesManager {
 
     pub async fn schema(&self, deterministic: bool) -> anyhow::Result<SchemaInfo> {
         let mut args = vec!["data", "schema"];
-        
+
         if deterministic {
             args.push("--deterministic");
         }
@@ -101,7 +101,7 @@ impl CapabilitiesManager {
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        
+
         if let Ok(schema) = serde_json::from_str(&stdout) {
             return Ok(schema);
         }

@@ -1,5 +1,7 @@
 # Pincher
 
+[![🦀 Decapod](https://img.shields.io/badge/🦀%20Decapod-v0.171.0-dc2626)](https://github.com/DecapodLabs/decapod)
+
 Pincher is a Rust library/runtime for one Decapod-governed inference and
 execution loop. It is not a TUI, chat application, provider launcher, or
 governance store.

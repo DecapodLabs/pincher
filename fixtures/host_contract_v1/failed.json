@@ -1,0 +1,71 @@
+{
+  "schema_version": "pincher.host.v1",
+  "fixture_name": "failed",
+  "description": "Run failed with typed non-secret error details",
+  "summary": {
+    "schema_version": "pincher.host.v1",
+    "run_id": "run_failed",
+    "intent_id": "intent_run_failed",
+    "intent": "Fixture intent for run_failed",
+    "state": "failed",
+    "source_type": "pincher",
+    "freshness": "fresh",
+    "authoritative": false,
+    "repo_path": "/workspace/example-repo",
+    "worktree_path": "/workspace/example-repo/.decapod/workspaces/pincher-run_failed",
+    "branch": "agent/pincher-fixture/run_failed",
+    "head_sha": "1111111111111111111111111111111111111111",
+    "agent_id": "pincher-fixture",
+    "todo_id": "code_run_failed",
+    "work_unit_id": "wu_run_failed",
+    "transport": "native-library",
+    "pending_decisions": 0,
+    "denied_actions": 0,
+    "validation_passed": false,
+    "proof_verified": false,
+    "event_count": 2,
+    "created_at": "2026-01-15T12:00:00Z",
+    "updated_at": "2026-01-15T12:00:02Z",
+    "error_message": "Provider request timed out after 60s"
+  },
+  "events": [
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_failed_0001",
+      "sequence": 1,
+      "event_type": "run.started",
+      "source_timestamp": "2026-01-15T12:00:01Z",
+      "source_type": "decapod",
+      "freshness": "fresh",
+      "intent_id": "intent_run_failed",
+      "run_id": "run_failed",
+      "correlation_id": "corr_run_failed",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_failed",
+      "work_unit_id": "wu_run_failed",
+      "transport": "native-library",
+      "payload": {}
+    },
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_failed_0002",
+      "sequence": 2,
+      "event_type": "run.failed",
+      "source_timestamp": "2026-01-15T12:00:02Z",
+      "source_type": "pincher",
+      "freshness": "fresh",
+      "intent_id": "intent_run_failed",
+      "run_id": "run_failed",
+      "correlation_id": "corr_run_failed",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_failed",
+      "work_unit_id": "wu_run_failed",
+      "transport": "native-library",
+      "payload": {
+        "error": "Provider request timed out after 60s"
+      }
+    }
+  ]
+}

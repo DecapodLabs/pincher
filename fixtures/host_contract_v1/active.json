@@ -1,0 +1,112 @@
+{
+  "schema_version": "pincher.host.v1",
+  "fixture_name": "active",
+  "description": "Active governed run streaming model tokens inside an isolated worktree",
+  "summary": {
+    "schema_version": "pincher.host.v1",
+    "run_id": "run_active",
+    "intent_id": "intent_run_active",
+    "intent": "Fixture intent for run_active",
+    "state": "active",
+    "source_type": "pincher",
+    "freshness": "fresh",
+    "authoritative": false,
+    "repo_path": "/workspace/example-repo",
+    "worktree_path": "/workspace/example-repo/.decapod/workspaces/pincher-run_active",
+    "branch": "agent/pincher-fixture/run_active",
+    "head_sha": "1111111111111111111111111111111111111111",
+    "agent_id": "pincher-fixture",
+    "todo_id": "code_run_active",
+    "work_unit_id": "wu_run_active",
+    "transport": "native-library",
+    "pending_decisions": 0,
+    "denied_actions": 0,
+    "validation_passed": null,
+    "proof_verified": null,
+    "event_count": 4,
+    "created_at": "2026-01-15T12:00:00Z",
+    "updated_at": "2026-01-15T12:00:04Z"
+  },
+  "events": [
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_active_0001",
+      "sequence": 1,
+      "event_type": "intent.created",
+      "source_timestamp": "2026-01-15T12:00:01Z",
+      "source_type": "pincher",
+      "freshness": "fresh",
+      "intent_id": "intent_run_active",
+      "run_id": "run_active",
+      "correlation_id": "corr_run_active",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_active",
+      "work_unit_id": "wu_run_active",
+      "transport": "native-library",
+      "payload": {
+        "intent": "Add greeting helper"
+      }
+    },
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_active_0002",
+      "sequence": 2,
+      "event_type": "run.started",
+      "source_timestamp": "2026-01-15T12:00:02Z",
+      "source_type": "decapod",
+      "freshness": "fresh",
+      "intent_id": "intent_run_active",
+      "run_id": "run_active",
+      "correlation_id": "corr_run_active",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_active",
+      "work_unit_id": "wu_run_active",
+      "transport": "native-library",
+      "payload": {
+        "branch": "agent/pincher-fixture/run_active"
+      }
+    },
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_active_0003",
+      "sequence": 3,
+      "event_type": "context.resolved",
+      "source_timestamp": "2026-01-15T12:00:03Z",
+      "source_type": "decapod",
+      "freshness": "fresh",
+      "intent_id": "intent_run_active",
+      "run_id": "run_active",
+      "correlation_id": "corr_run_active",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_active",
+      "work_unit_id": "wu_run_active",
+      "transport": "native-library",
+      "payload": {
+        "files_indexed": 12
+      }
+    },
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_active_0004",
+      "sequence": 4,
+      "event_type": "assistant.delta",
+      "source_timestamp": "2026-01-15T12:00:04Z",
+      "source_type": "pincher",
+      "freshness": "fresh",
+      "intent_id": "intent_run_active",
+      "run_id": "run_active",
+      "correlation_id": "corr_run_active",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_active",
+      "work_unit_id": "wu_run_active",
+      "transport": "native-library",
+      "payload": {
+        "delta": "Inspecting src/lib.rs..."
+      }
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "schema_version": "pincher.host.v1",
+  "fixture_name": "blocked",
+  "description": "Run blocked by prompt admission or human denial",
+  "summary": {
+    "schema_version": "pincher.host.v1",
+    "run_id": "run_blocked",
+    "intent_id": "intent_run_blocked",
+    "intent": "Fixture intent for run_blocked",
+    "state": "blocked",
+    "source_type": "decapod",
+    "freshness": "fresh",
+    "authoritative": true,
+    "repo_path": "/workspace/example-repo",
+    "worktree_path": "/workspace/example-repo/.decapod/workspaces/pincher-run_blocked",
+    "branch": "agent/pincher-fixture/run_blocked",
+    "head_sha": "1111111111111111111111111111111111111111",
+    "agent_id": "pincher-fixture",
+    "todo_id": "code_run_blocked",
+    "work_unit_id": "wu_run_blocked",
+    "transport": "native-library",
+    "pending_decisions": 0,
+    "denied_actions": 1,
+    "validation_passed": null,
+    "proof_verified": null,
+    "event_count": 2,
+    "created_at": "2026-01-15T12:00:00Z",
+    "updated_at": "2026-01-15T12:00:02Z",
+    "error_message": "Prompt rejected by Decapod prompt safety gate"
+  },
+  "events": [
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_blocked_0001",
+      "sequence": 1,
+      "event_type": "action.denied",
+      "source_timestamp": "2026-01-15T12:00:01Z",
+      "source_type": "decapod",
+      "freshness": "fresh",
+      "intent_id": "intent_run_blocked",
+      "run_id": "run_blocked",
+      "correlation_id": "corr_run_blocked",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_blocked",
+      "work_unit_id": "wu_run_blocked",
+      "transport": "native-library",
+      "payload": {
+        "code": "PROMPT_BLOCKED",
+        "reason": "Prompt injection marker detected"
+      }
+    },
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_blocked_0002",
+      "sequence": 2,
+      "event_type": "run.state.changed",
+      "source_timestamp": "2026-01-15T12:00:02Z",
+      "source_type": "decapod",
+      "freshness": "fresh",
+      "intent_id": "intent_run_blocked",
+      "run_id": "run_blocked",
+      "correlation_id": "corr_run_blocked",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_blocked",
+      "work_unit_id": "wu_run_blocked",
+      "transport": "native-library",
+      "payload": {
+        "from": "created",
+        "to": "blocked"
+      }
+    }
+  ]
+}

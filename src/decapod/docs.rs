@@ -43,7 +43,7 @@ impl DocsManager {
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        
+
         if let Ok(result) = serde_json::from_str(&stdout) {
             return Ok(result);
         }
@@ -73,9 +73,15 @@ impl DocsManager {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
     }
 
-    pub async fn search(&self, query: &str, op: Option<&str>, path: Option<&str>, tag: Option<&str>) -> anyhow::Result<DocSearchResult> {
+    pub async fn search(
+        &self,
+        query: &str,
+        op: Option<&str>,
+        path: Option<&str>,
+        tag: Option<&str>,
+    ) -> anyhow::Result<DocSearchResult> {
         let mut args = vec!["docs", "search", "--query", query];
-        
+
         if let Some(op) = op {
             args.push("--op");
             args.push(op);
@@ -104,7 +110,7 @@ impl DocsManager {
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        
+
         if let Ok(result) = serde_json::from_str(&stdout) {
             return Ok(result);
         }
@@ -118,7 +124,7 @@ impl DocsManager {
 
     pub async fn list(&self, path: Option<&str>) -> anyhow::Result<Vec<DocEntry>> {
         let mut args = vec!["docs", "list"];
-        
+
         if let Some(path) = path {
             args.push(path);
         }
@@ -138,7 +144,7 @@ impl DocsManager {
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        
+
         if let Ok(result) = serde_json::from_str(&stdout) {
             return Ok(result);
         }

@@ -1,39 +1,55 @@
-//! Pincher is the Rust governed inference loop owned by the Pincher project.
+//! Pincher is the Rust-first intrinsically governed agent runtime powered by
+//! Decapod.
 //!
-//! Amnion owns the soft terminal UI/UX. Decapod owns authoritative repository
-//! custody, governed context, approvals, validation, proof, and promotion
-//! state. Pincher does not replace either boundary.
-//!
-//! The canonical host boundary is [`governed_run::GovernedRunEngine`]. Its
-//! `RunRequest` requires explicit session, task, work-unit, repository, and
-//! workspace references. The provider port cannot be reached until Decapod
-//! custody and context evidence have been resolved. A run becomes `Ready` only
-//! after Decapod supplies successful validation and proof evidence references.
-//! Provider output is an untrusted proposal and ordinary events contain no raw
-//! prompts, resolved context, or credentials.
-//!
-//! Real provider adapters, tool and patch execution, transport, persistence,
-//! retries/recovery, and multi-agent operation are deferred from governed-run
-//! contract version 1.0.0. Deterministic fake ports in the integration tests
-//! prove the boundary without credentials or a live provider.
+//! Amnion owns the soft terminal/desktop UI/UX. Decapod owns authoritative
+//! repository custody, governed context, approvals, validation, proof, and
+//! promotion state — compiled directly into Pincher via `decapod_kernel` with
+//! an optional process CLI/RPC adapter.
 
 pub mod decapod;
 pub mod governed_run;
+pub mod host_contract;
+pub mod kernel_adapter;
+pub mod provider;
+pub mod runtime;
+pub mod server;
+pub mod tools;
 
 pub use governed_run::{
     AdvisoryEvidence, ApprovalEvidence, ApprovalInterlockRef, ApprovalStatus, BlockedReason,
     ContextEvidence, ContextEvidenceRef, ContractError, ContractIdentity, CorrelationId,
     CustodyBinding, CustodyEvidence, CustodyFailure, CustodyField, CustodyReceiptRef,
     DecapodControlPlane, DecapodPortError, EventCustody, EventId, EventKind, EventSink,
-    EventSinkError, FailureCode, GOVERNED_RUN_CONTRACT_ID,
-    GOVERNED_RUN_CONTRACT_VERSION, GovernedInferenceRequest, GovernedRunEngine, IdempotencyKey,
-    InMemoryEventSink, IntentId, InterlockDecision, InvalidRequestReason, ProofEvidence,
-    ProofEvidenceRef, ProofFailure, ProviderError, ProviderProposal, ProviderProposalRef,
-    ProviderTurn, Remediation, RepositoryRef, RunError, RunEvent, RunFailure, RunId, RunOutcome,
-    RunRequest, RunSnapshot, RunState, SessionRef, StateTransition, TaskRef,
-    UnsupportedDecapodControlPlane, ValidationEvidence, ValidationEvidenceRef, ValidationFailure,
-    WorkUnitRef, WorkspaceRef,
+    EventSinkError, FailureCode, GOVERNED_RUN_CONTRACT_ID, GOVERNED_RUN_CONTRACT_VERSION,
+    GovernedInferenceRequest, GovernedRunEngine, IdempotencyKey, InMemoryEventSink, IntentId,
+    InterlockDecision, InvalidRequestReason, ProofEvidence, ProofEvidenceRef, ProofFailure,
+    ProviderError, ProviderProposal, ProviderProposalRef, ProviderTurn, Remediation, RepositoryRef,
+    RunError, RunEvent, RunFailure, RunId, RunOutcome, RunRequest, RunSnapshot, RunState,
+    SessionRef, StateTransition, TaskRef, UnsupportedDecapodControlPlane, ValidationEvidence,
+    ValidationEvidenceRef, ValidationFailure, WorkUnitRef, WorkspaceRef,
 };
+
+pub use host_contract::{
+    CommandCheckResult, ConversationMessage, DecisionOption, DecisionReceipt, DeniedActionRecord,
+    HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostEvent, HostFreshness, HostRunState,
+    HostSourceType, PendingDecision, ProofRecord, RunDetail, RunEventStore, RunSummary,
+    ValidationRecord, canonical_v1_fixtures, event_types, redact_secrets,
+};
+
+pub use kernel_adapter::{
+    ActionAdmissionOutcome, AuthorityReconciliation, BoundedContextBundle,
+    CheckpointValidationOutcome, GovernanceKernel, GovernanceTransport, NativeDecapodAdapter,
+    ProcessDecapodAdapter, PromptAdmission, ProposedAction, TaskHandle, WorktreeHandle,
+    build_governance_kernel,
+};
+
+pub use provider::{
+    ChatMessage, ModelCompletion, ModelProvider, ModelToolCall, OpenAiCompatibleProvider,
+    ProviderConfig, ProviderStatus, ProviderUpdateRequest, ScriptedProvider, ScriptedTurn,
+    SecretString, ToolDefinition,
+};
+
+pub use runtime::{PincherRuntime, StartIntentOptions};
 
 pub use decapod::{
     Decapod, DecapodError,

@@ -1,10 +1,10 @@
 [package]
 name = "pincher"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.96"
 
-description = "A Rust-first governed loop engine for Decapod-managed agent work"
+description = "A Rust-first intrinsically governed agent runtime powered by Decapod"
 readme = "README.md"
 license = "MIT"
 authors = ["Pincher Team"]
@@ -13,9 +13,15 @@ keywords = ["agent", "ai", "decapod", "governance", "llm"]
 categories = ["artificial-intelligence", "development-tools"]
 
 [dependencies]
+decapod_kernel = { package = "decapod", git = "https://github.com/DecapodLabs/decapod.git", tag = "v0.174.3", default-features = false }
 tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = "0.8"
 thiserror = "2"
 anyhow = "1"
 tracing = "0.1"
@@ -24,7 +30,7 @@ tracing-appender = "0.2"
 uuid = { version = "1", features = ["v4"] }
 ulid = "1"
 chrono = { version = "0.4", features = ["serde"] }
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", features = ["json", "stream"] }
 tempfile = "3"
 dirs = "6"
 hostname = "0.4"
