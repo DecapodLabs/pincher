@@ -163,6 +163,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-18-spec-semantics",
+      "summary": "chore(specs): refresh SEMANTICS.md codebase attestation (#12)",
+      "input_digest": "sha256:4d9cfe6915d1a6c60b46fb4ab321dfaaa8a1c72aec25ecc341940c7ad306ecb2",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
