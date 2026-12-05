@@ -43,6 +43,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-03-control-plane",
+      "summary": "feat(decapod): add explicit DecapodTransport, AdapterProvenance, and RPC envelope helpers (#12)",
+      "input_digest": "sha256:9c32f5c1a9c38004e22b8602a500ef62493775f51191f124ac049b01d745a5c3",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
