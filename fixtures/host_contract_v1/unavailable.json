@@ -1,0 +1,54 @@
+{
+  "schema_version": "pincher.host.v1",
+  "fixture_name": "unavailable",
+  "description": "Underlying runtime or Decapod source temporarily unavailable",
+  "summary": {
+    "schema_version": "pincher.host.v1",
+    "run_id": "run_unavailable",
+    "intent_id": "intent_run_unavailable",
+    "intent": "Fixture intent for run_unavailable",
+    "state": "interrupted",
+    "source_type": "pincher",
+    "freshness": "unavailable",
+    "authoritative": false,
+    "repo_path": "/workspace/example-repo",
+    "worktree_path": "/workspace/example-repo/.decapod/workspaces/pincher-run_unavailable",
+    "branch": "agent/pincher-fixture/run_unavailable",
+    "head_sha": "1111111111111111111111111111111111111111",
+    "agent_id": "pincher-fixture",
+    "todo_id": "code_run_unavailable",
+    "work_unit_id": "wu_run_unavailable",
+    "transport": "native-library",
+    "pending_decisions": 0,
+    "denied_actions": 0,
+    "validation_passed": null,
+    "proof_verified": null,
+    "event_count": 1,
+    "created_at": "2026-01-15T12:00:00Z",
+    "updated_at": "2026-01-15T12:00:01Z",
+    "error_message": "Decapod store unavailable"
+  },
+  "events": [
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_unavailable_0001",
+      "sequence": 1,
+      "event_type": "source.unavailable",
+      "source_timestamp": "2026-01-15T12:00:01Z",
+      "source_type": "pincher",
+      "freshness": "unavailable",
+      "intent_id": "intent_run_unavailable",
+      "run_id": "run_unavailable",
+      "correlation_id": "corr_run_unavailable",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_unavailable",
+      "work_unit_id": "wu_run_unavailable",
+      "transport": "native-library",
+      "payload": {
+        "reason": "store unreachable",
+        "source": "decapod"
+      }
+    }
+  ]
+}

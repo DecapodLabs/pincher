@@ -61,7 +61,11 @@ impl Validator {
             return Err(anyhow::anyhow!("validate produced no output"));
         }
 
-        let output_str = if !stdout.trim().is_empty() { stdout } else { stderr };
+        let output_str = if !stdout.trim().is_empty() {
+            stdout
+        } else {
+            stderr
+        };
 
         if let Ok(result) = serde_json::from_str(&output_str) {
             return Ok(result);
@@ -102,8 +106,7 @@ impl Validator {
             .output()
             .await?;
 
-        let output_str = String::from_utf8_lossy(&output.stdout)
-            .to_string();
+        let output_str = String::from_utf8_lossy(&output.stdout).to_string();
 
         if let Ok(result) = serde_json::from_str(&output_str) {
             return Ok(result);
@@ -122,7 +125,11 @@ impl Validator {
         if !result.passed {
             panic!(
                 "Validation failed: {:?}",
-                result.errors.iter().map(|e| e.message.clone()).collect::<Vec<_>>()
+                result
+                    .errors
+                    .iter()
+                    .map(|e| e.message.clone())
+                    .collect::<Vec<_>>()
             );
         }
     }

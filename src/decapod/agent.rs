@@ -18,7 +18,7 @@ pub struct AgentConfig {
     pub governance: GovernanceConfig,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[deprecated(note = "provider configuration is deferred; use governed_run::ProviderTurn")]
 pub struct ModelConfig {
     pub provider: String,
@@ -29,6 +29,19 @@ pub struct ModelConfig {
     pub base_url: Option<String>,
     pub max_tokens: Option<usize>,
     pub temperature: Option<f32>,
+}
+
+impl std::fmt::Debug for ModelConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModelConfig")
+            .field("provider", &self.provider)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("base_url", &self.base_url)
+            .field("max_tokens", &self.max_tokens)
+            .field("temperature", &self.temperature)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

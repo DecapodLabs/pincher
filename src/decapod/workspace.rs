@@ -39,9 +39,7 @@ impl WorkspaceManager {
 
     async fn run_command(&self, args: &[&str]) -> anyhow::Result<String> {
         let mut cmd = Command::new(&self.binary_path);
-        cmd.args(args)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
 
         if let Some(ref token) = self.session_token {
             cmd.env("DECAPOD_SESSION_PASSWORD", token);
@@ -61,14 +59,14 @@ impl WorkspaceManager {
 
     pub async fn ensure(&self, name: Option<&str>) -> anyhow::Result<Workspace> {
         let mut args = vec!["workspace", "ensure"];
-        
+
         if let Some(n) = name {
             args.push("--name");
             args.push(n);
         }
 
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(ws) = serde_json::from_str(&output) {
             return Ok(ws);
         }
@@ -79,7 +77,7 @@ impl WorkspaceManager {
     pub async fn status(&self) -> anyhow::Result<WorkspaceStatusResponse> {
         let args = vec!["workspace", "status"];
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(status) = serde_json::from_str(&output) {
             return Ok(status);
         }
@@ -94,7 +92,7 @@ impl WorkspaceManager {
     pub async fn list(&self) -> anyhow::Result<Vec<Workspace>> {
         let args = vec!["workspace", "list"];
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(workspaces) = serde_json::from_str(&output) {
             return Ok(workspaces);
         }
@@ -112,7 +110,7 @@ impl WorkspaceManager {
     pub async fn enter(&self, name: &str) -> anyhow::Result<Workspace> {
         let args = vec!["workspace", "enter", "--name", name];
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(ws) = serde_json::from_str(&output) {
             return Ok(ws);
         }
@@ -134,7 +132,7 @@ impl WorkspaceManager {
 
     pub async fn delete(&self, name: &str, force: bool) -> anyhow::Result<()> {
         let mut args = vec!["workspace", "delete", "--name", name];
-        
+
         if force {
             args.push("--force");
         }
@@ -146,7 +144,7 @@ impl WorkspaceManager {
     pub async fn get_path(&self, name: &str) -> anyhow::Result<String> {
         let args = vec!["workspace", "path", "--name", name];
         let output = self.run_command(&args).await?;
-        
+
         Ok(output.trim().to_string())
     }
 }

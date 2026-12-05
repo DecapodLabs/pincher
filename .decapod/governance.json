@@ -1,0 +1,108 @@
+{
+  "schema_version": "1.0.0",
+  "baseline": {
+    "accepted_commit": "fce5a8ee8a9aa661b0ac3e58384377a5bdbffd14"
+  },
+  "change": {
+    "id": "change_01M92Y3976878E9BF4A3VTPXR2",
+    "base_commit": "fce5a8ee8a9aa661b0ac3e58384377a5bdbffd14",
+    "target_base": "origin/main"
+  },
+  "checkpoints": [
+    {
+      "id": "cp-pincher-v020",
+      "summary": "Pincher v0.2.0 native runtime, living specs, and proof profile",
+      "input_digest": "sha256:c880ccc2a2a9d507538524ceeaedd87a47d3d997152d553a9aa8369529f4c0a4"
+    }
+  ],
+  "intents": {
+    "intent:change_01M92Y3976878E9BF4A3VTPXR2": {
+      "acceptance_criteria": [],
+      "assumptions": [],
+      "boundaries": [
+        "Current claimed task and isolated work branch"
+      ],
+      "constraints": [
+        "root"
+      ],
+      "created_sequence": 1,
+      "id": "intent:change_01M92Y3976878E9BF4A3VTPXR2",
+      "instruction_origin": {
+        "source_ref": "caller:unverified"
+      },
+      "out_of_scope": [],
+      "proof_requirements": [],
+      "raw_intent": "Deliver governed Pincher agent runtime with native Decapod embedding, streaming provider, and pincher.host.v1 contract",
+      "refined_intent": "Deliver governed Pincher agent runtime with native Decapod embedding, streaming provider, and pincher.host.v1 contract",
+      "status": "refined",
+      "updated_sequence": 3
+    }
+  },
+  "sections": {
+    "plan": {
+      "constraints": {
+        "file_touch_budget": null,
+        "forbidden_paths": []
+      },
+      "deferred_questions": [],
+      "human_questions": [],
+      "intent": "Compile Decapod natively into Pincher, add OpenAI-compatible streaming provider, confined tools/patches, autonomous validation/repair, cancellation/resume, and authenticated pincher serve.",
+      "phases": [],
+      "proof_hooks": [],
+      "schema_version": "1.1.0",
+      "state": "APPROVED",
+      "stop_conditions": [],
+      "title": "Pincher v0.2.0 intrinsically governed runtime with native Decapod embedding",
+      "todo_ids": [],
+      "unknowns": [],
+      "unresolved_contradictions": [],
+      "updated_at": "1796470796Z"
+    },
+    "trajectory": {
+      "active_boundaries": [
+        "Current claimed task and isolated work branch"
+      ],
+      "artifact_hash": "sha256:9d08150d4b8d7fb3a53a2dc376f922c8d2e928ec869271c538f9a6889813e826",
+      "checks": [],
+      "current_phase": "intent",
+      "custody": {
+        "events": [
+          {
+            "event_id": "event:2",
+            "intent_id": "intent:change_01M92Y3976878E9BF4A3VTPXR2",
+            "kind": "created",
+            "sequence": 2
+          },
+          {
+            "event_id": "event:3",
+            "intent_id": "intent:change_01M92Y3976878E9BF4A3VTPXR2",
+            "kind": "refined",
+            "sequence": 3
+          }
+        ],
+        "knowledge_candidates": [],
+        "next_sequence": 3,
+        "schema_version": "1.1.0",
+        "trajectories": {}
+      },
+      "declared_commands": [],
+      "destination": "pull request",
+      "evidence": [],
+      "inspected_files": [],
+      "intent_id": "intent:change_01M92Y3976878E9BF4A3VTPXR2",
+      "modified_files": [],
+      "next_transitions": [
+        "Refine plan and declare falsifiable checks"
+      ],
+      "repo_scope": [
+        "root"
+      ],
+      "run_id": "branch_01M92Y39E84ZYJEF04E1CAJ6G7",
+      "schema_version": "1.1.0",
+      "shortcut_risk_signals": [],
+      "task_id": "code_01m92xxp3t7y3ahs",
+      "tool_calls": [],
+      "unresolved_assumptions": []
+    }
+  }
+}

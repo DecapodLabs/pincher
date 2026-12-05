@@ -1,14 +1,27 @@
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use tokio::process::Command;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Session {
+    #[serde(skip_serializing, default)]
     pub token: String,
     pub session_id: String,
     pub expires_at: Option<String>,
     pub created_at: String,
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Session")
+            .field("token", &"[REDACTED]")
+            .field("session_id", &self.session_id)
+            .field("expires_at", &self.expires_at)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
 }
 
 impl Session {
@@ -29,7 +42,7 @@ impl Session {
         }
 
         let output_str = String::from_utf8_lossy(&output.stdout);
-        
+
         if let Ok(session) = serde_json::from_str::<Session>(&output_str) {
             return Ok(session);
         }
@@ -73,11 +86,22 @@ impl Session {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct SessionConfig {
+    #[serde(skip_serializing, default)]
     pub password: Option<String>,
     pub ttl_secs: Option<u64>,
     pub persist_path: Option<PathBuf>,
+}
+
+impl fmt::Debug for SessionConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionConfig")
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .field("ttl_secs", &self.ttl_secs)
+            .field("persist_path", &self.persist_path)
+            .finish()
+    }
 }
 
 impl SessionConfig {

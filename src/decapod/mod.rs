@@ -34,9 +34,9 @@ impl Decapod {
 
     pub async fn run(&self) -> Result<()> {
         tracing::info!("Pincher agent engine starting...");
-        
+
         if let Some(ref session) = self.session {
-            tracing::info!("Session active: {}", session.token);
+            tracing::info!("Session active: session_id={}", session.session_id());
         }
 
         Ok(())
@@ -53,7 +53,7 @@ impl Decapod {
 
 pub fn find_project_root() -> Option<std::path::PathBuf> {
     let mut path = std::env::current_dir().ok()?;
-    
+
     loop {
         if path.join(".decapod").exists() {
             return Some(path);

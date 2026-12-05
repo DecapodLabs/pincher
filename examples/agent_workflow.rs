@@ -4,10 +4,11 @@
 //!
 //! Run with: DECAPOD_SESSION_PASSWORD=your_password cargo run --example agent_workflow
 
+use pincher::Result;
 use pincher::decapod::{
     broker::EventEmitter,
     capabilities::CapabilitiesManager,
-    coordination::{CoordinationManager, AgentType},
+    coordination::{AgentType, CoordinationManager},
     rpc::RpcClient,
     session::Session,
     todo::TodoManager,
@@ -15,7 +16,6 @@ use pincher::decapod::{
     workspace::WorkspaceManager,
     workunit::WorkUnitManager,
 };
-use pincher::Result;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -31,12 +31,12 @@ async fn main() -> Result<()> {
 
     // Step 2: Acquire session
     println!("\n[2] Acquiring Decapod session...");
-    let password = std::env::var("DECAPOD_SESSION_PASSWORD")
-        .expect("DECAPOD_SESSION_PASSWORD must be set");
-    
+    let password =
+        std::env::var("DECAPOD_SESSION_PASSWORD").expect("DECAPOD_SESSION_PASSWORD must be set");
+
     let session = Session::acquire(&password).await?;
     println!("    Session ID: {}", session.session_id());
-    println!("    Token: {}...", &session.token()[..20.min(session.token().len())]);
+    println!("    Session acquired (credentials redacted)");
 
     // Step 3: Create RPC client with session
     let rpc = RpcClient::new().with_session(session.token());
@@ -44,21 +44,25 @@ async fn main() -> Result<()> {
     // Step 4: Initialize agent
     println!("\n[3] Initializing agent...");
     let init_response = rpc.agent_init("pincher-example").await?;
-    println!("    Agent initialized: {:?}", init_response.allowed_next_ops);
+    println!(
+        "    Agent initialized: {:?}",
+        init_response.allowed_next_ops
+    );
 
     // Step 5: Resolve context
     println!("\n[4] Resolving governance context...");
-    let context = rpc
-        .context_resolve(vec!["core", "interfaces"])
-        .await?;
-    println!("    Context capsule: {:?}", context.context_capsule.map(|c| c.scope));
+    let context = rpc.context_resolve(vec!["core", "interfaces"]).await?;
+    println!(
+        "    Context capsule: {:?}",
+        context.context_capsule.map(|c| c.scope)
+    );
 
     // Step 6: Validate project
     println!("\n[5] Running validation gates...");
     let validator = Validator::new();
     let validation = validator.run().await?;
     println!("    Validation passed: {}", validation.passed);
-    
+
     if !validation.errors.is_empty() {
         println!("    Errors: {:?}", validation.errors);
     }
@@ -85,18 +89,20 @@ async fn main() -> Result<()> {
     // Step 10: Initialize workunit
     println!("\n[9] Initializing workunit...");
     let workunit_mgr = WorkUnitManager::new().with_session(session.token());
-    let workunit = workunit_mgr
-        .init(&task.id, "example-intent-ref")
-        .await?;
+    let workunit = workunit_mgr.init(&task.id, "example-intent-ref").await?;
     println!("    WorkUnit created: {}", workunit.id);
 
     // Step 11: Emit events
     println!("\n[10] Emitting events...");
-    let emitter = EventEmitter::new("pincher-example", "executor")
-        .with_session(session.session_id());
-    
+    let emitter =
+        EventEmitter::new("pincher-example", "executor").with_session(session.session_id());
+
     let event = emitter.task_created(&task.id, "Complete integration example");
-    println!("    Event: {} - {}", event.id, serde_json::to_string(&event.event_type)?);
+    println!(
+        "    Event: {} - {}",
+        event.id,
+        serde_json::to_string(&event.event_type)?
+    );
 
     // Step 12: Multi-agent coordination
     println!("\n[11] Setting up coordination...");
@@ -106,12 +112,15 @@ async fn main() -> Result<()> {
         ("Write core integration", "executor"),
         ("Review and validate", "reviewer"),
     ]);
-    println!("    Coordination plan: {} sub-agents", plan.sub_agents.len());
+    println!(
+        "    Coordination plan: {} sub-agents",
+        plan.sub_agents.len()
+    );
 
     // Step 13: Check governance response
     println!("\n[12] Checking governance...");
     let gov_response = rpc.context_scope("integration validation", Some(5)).await?;
-    
+
     if gov_response.is_blocked() {
         println!("    ⛔ Governance: Blocked");
     } else if gov_response.has_advisory() {
@@ -122,13 +131,19 @@ async fn main() -> Result<()> {
 
     // Step 14: Complete task
     println!("\n[13] Completing task...");
-    let completed = todo_mgr.complete(&task.id, Some("Integration example complete")).await?;
+    let completed = todo_mgr
+        .complete(&task.id, Some("Integration example complete"))
+        .await?;
     println!("    Task status: {:?}", completed.status);
 
     // Step 15: Stop agent
     println!("\n[14] Stopping agent...");
     let stop_event = emitter.agent_stopped(Some("workflow complete"));
-    println!("    Event: {} - {}", stop_event.id, serde_json::to_string(&stop_event.event_type)?);
+    println!(
+        "    Event: {} - {}",
+        stop_event.id,
+        serde_json::to_string(&stop_event.event_type)?
+    );
 
     println!("\n🦞 Pincher Agent Engine - Complete!");
     println!("    All governance gates passed successfully.");

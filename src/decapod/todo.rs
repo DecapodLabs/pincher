@@ -46,9 +46,7 @@ impl TodoManager {
 
     async fn run_command(&self, args: &[&str]) -> anyhow::Result<String> {
         let mut cmd = Command::new(&self.binary_path);
-        cmd.args(args)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
 
         if let Some(ref token) = self.session_token {
             cmd.env("DECAPOD_SESSION_PASSWORD", token);
@@ -68,9 +66,7 @@ impl TodoManager {
 
     async fn run_command_strings(&self, args: &[String]) -> anyhow::Result<String> {
         let mut cmd = Command::new(&self.binary_path);
-        cmd.args(args)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
 
         if let Some(ref token) = self.session_token {
             cmd.env("DECAPOD_SESSION_PASSWORD", token);
@@ -88,14 +84,19 @@ impl TodoManager {
         }
     }
 
-    pub async fn add(&self, content: &str, priority: Option<&str>, tags: Option<Vec<&str>>) -> anyhow::Result<Task> {
+    pub async fn add(
+        &self,
+        content: &str,
+        priority: Option<&str>,
+        tags: Option<Vec<&str>>,
+    ) -> anyhow::Result<Task> {
         let mut args = vec!["todo", "add", content];
-        
+
         if let Some(p) = priority {
             args.push("--priority");
             args.push(p);
         }
-        
+
         if let Some(ref tags) = tags {
             for tag in tags {
                 args.push("--tag");
@@ -104,7 +105,7 @@ impl TodoManager {
         }
 
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(task) = serde_json::from_str(&output) {
             return Ok(task);
         }
@@ -121,7 +122,7 @@ impl TodoManager {
     pub async fn claim(&self, task_id: &str) -> anyhow::Result<Task> {
         let args = vec!["todo", "claim", "--id", task_id];
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(task) = serde_json::from_str(&output) {
             return Ok(task);
         }
@@ -138,7 +139,7 @@ impl TodoManager {
     pub async fn release(&self, task_id: &str) -> anyhow::Result<Task> {
         let args = vec!["todo", "release", "--id", task_id];
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(task) = serde_json::from_str(&output) {
             return Ok(task);
         }
@@ -148,14 +149,14 @@ impl TodoManager {
 
     pub async fn complete(&self, task_id: &str, resolution: Option<&str>) -> anyhow::Result<Task> {
         let mut args = vec!["todo", "complete", "--id", task_id];
-        
+
         if let Some(r) = resolution {
             args.push("--resolution");
             args.push(r);
         }
 
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(task) = serde_json::from_str(&output) {
             return Ok(task);
         }
@@ -163,14 +164,19 @@ impl TodoManager {
         Err(anyhow::anyhow!("failed to complete task"))
     }
 
-    pub async fn list(&self, status: Option<&str>, owner: Option<&str>, limit: Option<usize>) -> anyhow::Result<Vec<Task>> {
+    pub async fn list(
+        &self,
+        status: Option<&str>,
+        owner: Option<&str>,
+        limit: Option<usize>,
+    ) -> anyhow::Result<Vec<Task>> {
         let mut args: Vec<String> = vec!["todo".to_string(), "list".to_string()];
-        
+
         if let Some(s) = status {
             args.push("--status".to_string());
             args.push(s.to_string());
         }
-        
+
         if let Some(o) = owner {
             args.push("--owner".to_string());
             args.push(o.to_string());
@@ -182,7 +188,7 @@ impl TodoManager {
         }
 
         let output = self.run_command_strings(&args).await?;
-        
+
         if let Ok(tasks) = serde_json::from_str(&output) {
             return Ok(tasks);
         }
@@ -200,7 +206,7 @@ impl TodoManager {
     pub async fn get(&self, task_id: &str) -> anyhow::Result<Task> {
         let args = vec!["todo", "get", "--id", task_id];
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(task) = serde_json::from_str(&output) {
             return Ok(task);
         }
@@ -211,7 +217,7 @@ impl TodoManager {
     pub async fn handoff(&self, task_id: &str, to_agent: &str) -> anyhow::Result<Task> {
         let args = vec!["todo", "handoff", "--id", task_id, "--to", to_agent];
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(task) = serde_json::from_str(&output) {
             return Ok(task);
         }
@@ -219,21 +225,26 @@ impl TodoManager {
         Err(anyhow::anyhow!("failed to handoff task"))
     }
 
-    pub async fn update(&self, task_id: &str, content: Option<&str>, priority: Option<&str>) -> anyhow::Result<Task> {
+    pub async fn update(
+        &self,
+        task_id: &str,
+        content: Option<&str>,
+        priority: Option<&str>,
+    ) -> anyhow::Result<Task> {
         let mut args = vec!["todo", "update", "--id", task_id];
-        
+
         if let Some(c) = content {
             args.push("--content");
             args.push(c);
         }
-        
+
         if let Some(p) = priority {
             args.push("--priority");
             args.push(p);
         }
 
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(task) = serde_json::from_str(&output) {
             return Ok(task);
         }
@@ -249,14 +260,14 @@ impl TodoManager {
 
     pub async fn blocks(&self, task_id: &str, blocked_by: Vec<&str>) -> anyhow::Result<Task> {
         let mut args = vec!["todo", "blocks", "--id", task_id];
-        
+
         for blocked in blocked_by {
             args.push("--blocked-by");
             args.push(blocked);
         }
 
         let output = self.run_command(&args).await?;
-        
+
         if let Ok(task) = serde_json::from_str(&output) {
             return Ok(task);
         }

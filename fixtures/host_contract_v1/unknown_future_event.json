@@ -1,0 +1,54 @@
+{
+  "schema_version": "pincher.host.v1",
+  "fixture_name": "unknown_future_event",
+  "description": "Forward-compatibility envelope with an unknown future event type",
+  "summary": {
+    "schema_version": "pincher.host.v1",
+    "run_id": "run_future_evt",
+    "intent_id": "intent_run_future_evt",
+    "intent": "Fixture intent for run_future_evt",
+    "state": "active",
+    "source_type": "pincher",
+    "freshness": "unknown",
+    "authoritative": false,
+    "repo_path": "/workspace/example-repo",
+    "worktree_path": "/workspace/example-repo/.decapod/workspaces/pincher-run_future_evt",
+    "branch": "agent/pincher-fixture/run_future_evt",
+    "head_sha": "1111111111111111111111111111111111111111",
+    "agent_id": "pincher-fixture",
+    "todo_id": "code_run_future_evt",
+    "work_unit_id": "wu_run_future_evt",
+    "transport": "native-library",
+    "pending_decisions": 0,
+    "denied_actions": 0,
+    "validation_passed": null,
+    "proof_verified": null,
+    "event_count": 1,
+    "created_at": "2026-01-15T12:00:00Z",
+    "updated_at": "2026-01-15T12:00:01Z"
+  },
+  "events": [
+    {
+      "schema_version": "pincher.host.v1",
+      "event_id": "evt_fixture_run_future_evt_0001",
+      "sequence": 1,
+      "event_type": "future.extension.telemetry_v2",
+      "source_timestamp": "2026-01-15T12:00:01Z",
+      "source_type": "pincher",
+      "freshness": "unknown",
+      "intent_id": "intent_run_future_evt",
+      "run_id": "run_future_evt",
+      "correlation_id": "corr_run_future_evt",
+      "decapod_session_id": "sess_fixture_01",
+      "agent_id": "pincher-fixture",
+      "todo_id": "code_run_future_evt",
+      "work_unit_id": "wu_run_future_evt",
+      "transport": "native-library",
+      "payload": {
+        "opaque": {
+          "version": 2
+        }
+      }
+    }
+  ]
+}
