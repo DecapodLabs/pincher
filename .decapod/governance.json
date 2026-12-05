@@ -131,6 +131,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-14-spec-validation",
+      "summary": "docs(specs): update VALIDATION.md with 37/37 tests and binary-free guardrails (#12)",
+      "input_digest": "sha256:f577de6297b1c4839685937f3520ed50a4b2ccafe7b6061844e1f25fcb2646b1",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
