@@ -1008,7 +1008,10 @@ fn cli_works_with_zero_external_decapod_binary_on_path() {
     let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(parsed["version"], "0.2.0");
     assert_eq!(parsed["protocol"], HOST_CONTRACT_SCHEMA_VERSION);
-    assert_eq!(parsed["decapod_kernel_version"], "0.174.3");
+    assert_eq!(
+        parsed["decapod_kernel_version"],
+        decapod_kernel::library_version()
+    );
 
     // Also prove blocked prompt admission via CLI with ZERO decapod on PATH!
     let repo = init_temp_git_repo(false);

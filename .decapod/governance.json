@@ -91,6 +91,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-09-runtime-mvp-version",
+      "summary": "test(runtime): check compiled decapod_kernel::library_version() in CLI test (#12)",
+      "input_digest": "sha256:270dd7d154a6f4b97e671dafba5bd3c33c62e56f947cba6ec5e9beb9e4a85396",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
