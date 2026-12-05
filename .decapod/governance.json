@@ -75,6 +75,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-07-lib-exports",
+      "summary": "feat(lib): re-export #12 Decapod control-plane adapters and transport provenance (#12)",
+      "input_digest": "sha256:e4a8cf63f30152440b70b30d7ddfc5d50d491231711e46210c13eb84bca4c128",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {

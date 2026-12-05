@@ -52,13 +52,16 @@ pub use provider::{
 pub use runtime::{PincherRuntime, StartIntentOptions};
 
 pub use decapod::{
-    Decapod, DecapodError,
+    AdapterProvenance, ControlPlaneProbeReport, Decapod, DecapodError, DecapodTransport,
+    NativeDecapodControlPlane, ProcessDecapodControlPlane, ProviderEvidenceKind,
+    TaskCreationOutcome, WorkspaceEnsureOutcome,
     broker::{Event, EventEmitter, EventSource, EventType},
     capabilities::{Capabilities, CapabilitiesManager, SchemaInfo},
     cli::{Advisory, Attestation, ContextCapsule, DecapodCli, Interlock, Receipt},
     commitment::{
         CommitmentEntry, ProofSurface, ProofVerification, StateCommitment, StateCommitmentManager,
     },
+    control_plane::{default_host_contract, default_required_ops},
     coordination::{
         Agent, AgentMessage, AgentStatus, AgentType, CoordinationManager, CoordinationPlan,
         Dependency, DependencyType, MessageType, SubAgentPlan,
