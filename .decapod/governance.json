@@ -51,6 +51,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-04-native-control-plane",
+      "summary": "feat(decapod): implement NativeDecapodControlPlane over #2214 library seam (#12)",
+      "input_digest": "sha256:23e96718d36ad76a1a08bdaf5dded812d4c904b057c6b464e70dd12df5379035",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
