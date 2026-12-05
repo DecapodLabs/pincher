@@ -179,6 +179,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-20-specs-manifest",
+      "summary": "chore(managed): refresh managed specs .manifest.json (#12)",
+      "input_digest": "sha256:42dcd04dacc53053aa7820cd7aa6d9ae57dbd5bafef9c14d13c3bef044145eb4",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
