@@ -107,6 +107,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-11-spec-intent",
+      "summary": "docs(specs): update INTENT.md for compiled-in Decapod #2214 seam and #12 non-goals (#12)",
+      "input_digest": "sha256:14ffd2cbab323a236f59037a2791a8fe913d334d98c9d68324f88c00bd3f32c3",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
