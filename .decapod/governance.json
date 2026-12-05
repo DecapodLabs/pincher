@@ -83,6 +83,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-08-cli-probe",
+      "summary": "feat(cli): add pincher probe subcommand reporting native/process transport provenance (#12)",
+      "input_digest": "sha256:0f6123f5a7c7e44804a6522be7497e5a3aaa73eed5d57efa11083acb543d15dc",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
