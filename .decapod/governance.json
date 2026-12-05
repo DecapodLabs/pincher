@@ -171,6 +171,14 @@
       "proof_refs": [
         "tests/native_decapod_control_plane_12.rs"
       ]
+    },
+    {
+      "id": "chk-19-dockerfile-pin",
+      "summary": "chore(managed): refresh managed Dockerfile.decapod pin (#12)",
+      "input_digest": "sha256:6f83c38379af21c956d8e6b7bd783d073b444a13c92466755e867a68d608c907",
+      "proof_refs": [
+        "tests/native_decapod_control_plane_12.rs"
+      ]
     }
   ],
   "intents": {
