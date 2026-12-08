@@ -1,8 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "8075772c24f6ddcb3f10a90a177b5fb8f0980654",
-    "release": "v0.3.0",
+    "accepted_commit": "ab198eaaa583e67d0916d2863243d27ced3100e0",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -98,71 +97,26 @@
     }
   },
   "change": {
-    "id": "change_01M9AJC48KG9HV6DTY1ZH8JRM8",
-    "base_commit": "8075772c24f6ddcb3f10a90a177b5fb8f0980654",
+    "id": "change_01M9APEZAZK9MF7X71T0EDXQ8W",
+    "base_commit": "ab198eaaa583e67d0916d2863243d27ced3100e0",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-process-rpc-parity-18": {
-      "statement": "ProcessDecapodAdapter and RpcClient emit exact decapod v0.180.4 typed RPC request schemas (TodoAddParams, TodoClaimParams without 'agent', WorkspaceEnsureParams, WorkspaceStatusParams, ContextResolveParams, ContextCapsuleQueryParams, StoreUpsertParams, StoreQueryParams, ValidateRunParams), validate requesting actor against authenticated principal without fallback to native, negotiate capabilities explicitly, and pass 50/50 tests including external SHA-256 verified decapod v0.180.4 process lifecycle, actor mismatch, competing custody, repair, cancellation, and canonical receipt parity.",
-      "falsifier": "Any process RPC payload rejected by decapod v0.180.4 deny_unknown_fields, any accepted actor spoof/mismatch, any silent fallback from ProcessDecapodAdapter to NativeDecapodAdapter, or any parity failure in real decapod v0.180.4 process lifecycle/custody/repair/cancellation/receipt tests.",
-      "status": "supported",
-      "proof_refs": [
-        "cargo clippy --all-targets -- -D warnings (pass)",
-        "cargo fmt --check (pass)",
-        "cargo test with DECAPOD_BIN=decapod-v0.180.4 PINCHER_REQUIRE_EXTERNAL_DECAPOD=1 GITHUB_ACTIONS=true (50/50 passed)"
-      ]
+    "claim-decision-recovery-19": {
+      "statement": "Pincher emits typed irreducible PendingDecision gates without terminal CLI handoffs, enforces fail-closed decision verification (idempotent request_id replay, 409 conflict, expiry, stale subject_rev, foreign run/repo, and independent Cloud verification with zero self-approval), supports /v1/runs/{run_id}/decisions, /handoff, and /pause aligned with Amnion #6, and executes autonomous Decapod recovery & approved operation consumption with canonical receipt readback across both native and process transports.",
+      "falsifier": "Any bare Cloud UI approve admitted without independent verification, any stale/expired/foreign/conflicting decision accepted, any human terminal CLI instruction emitted for recoverable blockers, any self-approval or native fallback in process mode, or any test/validate failure.",
+      "status": "open"
     }
   },
   "checkpoints": [
     {
-      "id": "cp_p18_01_kernel_adapter",
-      "summary": "fix(kernel): repair process RPC envelopes, actor validation, capability negotiation, and receipt parity (#18)",
-      "input_digest": "sha256:7a5f7f2a961fdbad68b14031524c81d4373269abaadad3fe08ff02ea34f3fd66"
-    },
-    {
-      "id": "cp_p18_02_rpc_client",
-      "summary": "fix(rpc): serialize RpcClient payloads with pinned decapod 0.180.4 typed parameter structs (#18)",
-      "input_digest": "sha256:888b606824a14d59c67e3be89ff3b54a6a4a1de6f4cf253edbf183818abd54d3"
-    },
-    {
-      "id": "cp_p18_03_runtime",
-      "summary": "fix(runtime): bind default run actor to authenticated kernel principal (#18)",
-      "input_digest": "sha256:1620bc33162c89573c37748ada79f74141f70ac5b9704f5507ea02a3df6b0550"
-    },
-    {
-      "id": "cp_p18_04_parity_tests",
-      "summary": "test(parity): qualify external decapod 0.180.4 process lifecycle, custody, repair, cancellation, and receipt parity (#18)",
-      "input_digest": "sha256:a4a1cf0caa395372862863cf1741857409c4a16338712bea3e46451758a06d9e"
-    },
-    {
-      "id": "cp_p18_05_spec_interfaces",
-      "summary": "docs(specs): update INTERFACES.md for typed decapod 0.180.4 process RPC contracts (#18)",
-      "input_digest": "sha256:ec5927ecf2c2560fa2e65364e6a0dd924abf70f06d6fe030594d8f5d23b5b84a"
-    },
-    {
-      "id": "cp_p18_06_spec_architecture",
-      "summary": "docs(specs): update ARCHITECTURE.md for decapod 0.180.4 process parity and checkpoint flow (#18)",
-      "input_digest": "sha256:81c5cb60d27f915149b101e34bc6f998c51bf039a81eda3e4931bd3d85cc651d"
-    },
-    {
-      "id": "cp_p18_07_spec_security",
-      "summary": "docs(specs): update SECURITY.md for actor principal binding and capability fail-closed checks (#18)",
-      "input_digest": "sha256:5a38ab82ad0c200fab25f886e263b83784671a5f4f68e7387ebd84ba07359104"
-    },
-    {
-      "id": "cp_p18_08_spec_intent",
-      "summary": "docs(specs): update INTENT.md acceptance criteria for Pincher #18 transport parity",
-      "input_digest": "sha256:86d80bdb077e06cfe18cf8a35ba198ba4ed2f4b36c835dabaa601e451e354a41"
-    },
-    {
-      "id": "cp_p18_09_specs_manifest",
-      "summary": "chore(governance): refresh living-spec attestations, manifest, and spec reviews for Pincher #18",
-      "input_digest": "sha256:36769dbe95606791e63d19d18a4fff4161019aec259e9d04eaffd61e8c3ee7e7"
+      "id": "cp_19_01_host_contract",
+      "summary": "Add typed irreducible-gate fields, canonical_ack_sha256, and run.paused event (#19)",
+      "input_digest": "sha256:42ccc5d6e636c441f366692d1d789a18c20f2843e7aa290de757ff5324f11577"
     }
   ],
   "intents": {
-    "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8": {
+    "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -172,14 +126,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
+      "id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Pincher #18: repair process todo.claim envelope, audit all process RPC payloads against decapod 0.180.4, and qualify native vs process parity",
-      "refined_intent": "Pincher #18: repair process todo.claim envelope, audit all process RPC payloads against decapod 0.180.4, and qualify native vs process parity",
+      "raw_intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
+      "refined_intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -192,172 +146,65 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Pincher #18: repair process todo.claim envelope, audit all process RPC payloads against decapod 0.180.4, and qualify native vs process parity",
+      "intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
       "schema_version": "1.1.0",
-      "spec_reviews": [
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated Architecture baseline to decapod 0.180.4 and documented process checkpointing, specs.refresh, zero-native-fallback custody checks, and canonical ValidationReceipt persistence for #18.",
-          "reviewed_code_fingerprint": "cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15",
-          "reviewed_diff_fingerprint": "4413fa77f118587ccc62249e2cf0df8850f7b8b3bd2fb18ff7f9d1426bd727a0",
-          "spec_material_hash": "0a5a7c9a43d411b25ef98903784c1ee78e624ddd7c1cf5ec12f0fbbe041c9f9c"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented pinned decapod 0.180.4 typed RPC schemas across ProcessDecapodAdapter and RpcClient, capability negotiation, and canonical mediated write normalization for #18.",
-          "reviewed_code_fingerprint": "cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15",
-          "reviewed_diff_fingerprint": "4413fa77f118587ccc62249e2cf0df8850f7b8b3bd2fb18ff7f9d1426bd727a0",
-          "spec_material_hash": "278195aad4a28a4253a04182641f7e5e8160aa864d32712aa55eb5661076b6e4"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed OPERATIONS.md against #18 diff: CLI flags, loopback server lifecycle, operational recovery procedures, and release packaging remain unchanged; only internal process RPC payload contracts and actor/capability checks were hardened.",
-          "reviewed_code_fingerprint": "cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15",
-          "reviewed_diff_fingerprint": "4413fa77f118587ccc62249e2cf0df8850f7b8b3bd2fb18ff7f9d1426bd727a0",
-          "spec_material_hash": "5c7ead782b7c5cc2f31830474fddae3c6e8c7e5c592fcd5ffff3c3ff308fae7c"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented validate_actor_principal anti-spoofing enforcement, session env isolation, competing custody rejection, and fail-closed PROCESS_KERNEL_INCOMPATIBLE capability negotiation for #18.",
-          "reviewed_code_fingerprint": "cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15",
-          "reviewed_diff_fingerprint": "4413fa77f118587ccc62249e2cf0df8850f7b8b3bd2fb18ff7f9d1426bd727a0",
-          "spec_material_hash": "bcae635a9d22626c6788f8179d9cfc4a181b1b88c93bb37625feebab5090d55b"
-        }
-      ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Pincher #18: repair process todo.claim envelope, audit all process RPC payloads against decapod 0.180.4, and qualify native vs process parity",
+      "title": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
       "todo_ids": [
-        "code_01m9aj9q6kkee7w0"
+        "cicd_01m9apca3pbnv59v"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796728062Z"
+      "updated_at": "1796729201Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:0a7aba776a3d2a90f7a7ba30774678e56ac06fe507e87c603420442ee9fabd9b",
-      "checks": [
-        {
-          "name": "cargo-clippy",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-fmt",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-test-external-decapod-0.180.4",
-          "status": "passed"
-        }
-      ],
+      "artifact_hash": "sha256:b9e9ec77de789c8aa700940eedcaf7876ea8668c1159cd4d18805fd8149801d5",
+      "checks": [],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
+            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
+            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
             "kind": "refined",
             "sequence": 3
-          },
-          {
-            "detail": "trajectory:branch_01M9AJC4BTJSBVDGZJS7Y9NC9B",
-            "event_id": "event:4",
-            "intent_id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
-            "kind": "trajectory_step_recorded",
-            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 3,
         "schema_version": "1.1.0",
-        "trajectories": {
-          "branch_01M9AJC4BTJSBVDGZJS7Y9NC9B": {
-            "evidence_only": true,
-            "id": "branch_01M9AJC4BTJSBVDGZJS7Y9NC9B",
-            "intent_id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
-            "steps": [
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:4",
-                "observations": [
-                  "src/kernel_adapter.rs",
-                  "src/decapod/rpc.rs",
-                  "src/runtime.rs",
-                  "tests/authority_parity.rs",
-                  "src/kernel_adapter.rs",
-                  "src/decapod/rpc.rs",
-                  "src/runtime.rs",
-                  "tests/authority_parity.rs",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/SECURITY.md",
-                  ".decapod/managed/specs/INTENT.md",
-                  "50/50 tests passed against separately installed SHA-256 verified decapod v0.180.4 (935fc43694d9221ccb94369b6701d67abc796d726225619c136c5be5be914352) under simulated GITHUB_ACTIONS=true"
-                ],
-                "proof_refs": [
-                  "cargo-fmt",
-                  "cargo-clippy",
-                  "cargo-test-external-decapod-0.180.4"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              }
-            ]
-          }
-        }
+        "trajectories": {}
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "50/50 tests passed against separately installed SHA-256 verified decapod v0.180.4 (935fc43694d9221ccb94369b6701d67abc796d726225619c136c5be5be914352) under simulated GITHUB_ACTIONS=true"
-      ],
-      "inspected_files": [
-        "src/decapod/rpc.rs",
-        "src/kernel_adapter.rs",
-        "src/runtime.rs",
-        "tests/authority_parity.rs"
-      ],
-      "intent_id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
-      "modified_files": [
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/SECURITY.md",
-        "src/decapod/rpc.rs",
-        "src/kernel_adapter.rs",
-        "src/runtime.rs",
-        "tests/authority_parity.rs"
-      ],
+      "evidence": [],
+      "inspected_files": [],
+      "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+      "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9AJC4BTJSBVDGZJS7Y9NC9B",
+      "run_id": "branch_01M9APEZF00BHYBWYTY5GYKRPE",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01m9aj9q6kkee7w0",
+      "task_id": "cicd_01m9apca3pbnv59v",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

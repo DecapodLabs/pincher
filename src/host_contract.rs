@@ -55,6 +55,7 @@ pub mod event_types {
     pub const PROOF_VERIFIED: &str = "proof.verified";
     pub const PROOF_FAILED: &str = "proof.failed";
     pub const RUN_INTERRUPTED: &str = "run.interrupted";
+    pub const RUN_PAUSED: &str = "run.paused";
     pub const RUN_RESUMED: &str = "run.resumed";
     pub const RUN_READY: &str = "run.ready";
     pub const RUN_FAILED: &str = "run.failed";
@@ -89,6 +90,7 @@ pub mod event_types {
         PROOF_VERIFIED,
         PROOF_FAILED,
         RUN_INTERRUPTED,
+        RUN_PAUSED,
         RUN_RESUMED,
         RUN_READY,
         RUN_FAILED,
@@ -651,6 +653,42 @@ pub struct PendingDecision {
     pub proposed_action: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_path: Option<String>,
+    /// Canonical repository path or Cloud repository identifier bound to this gate (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_repo: Option<String>,
+    /// Authoritative Decapod scope required (e.g. `repo.pr-readiness.v1`, `workbranch.plan.approve`) (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Exact candidate commit SHA bound to this decision (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_sha: Option<String>,
+    /// Exact accepted base commit SHA bound to this decision (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
+    /// Human-readable consequences of admitting or denying this gate (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consequences: Option<String>,
+    /// Principal or authority level required to grant this decision (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority_required: Option<String>,
+    /// Explicit decision expiry timestamp; expired decisions MUST fail closed (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// Independent consent channel (`"local"` or `"cloud_portal"`) (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent_channel: Option<String>,
+    /// Browser-accessible Cloud approval portal URL when `consent_channel == "cloud_portal"` (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent_url: Option<String>,
+    /// Independent Cloud approval request / transition identifier when applicable (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_request_id: Option<String>,
+    /// Expected governance/policy revision bound to this gate (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<i64>,
+    /// Expected authority generation bound to this gate (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority_generation: Option<i64>,
     pub resolved: bool,
 }
 
@@ -675,6 +713,30 @@ pub struct DecisionReceipt {
     pub custody_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    /// Authority basis that authorized this receipt (e.g. `local_human_decision`, `cloud_verified_decision`, `human_handoff`) (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority_basis: Option<String>,
+    /// External authority decision identifier (e.g. verified Cloud decision ID or maintainer approval ID) (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_decision_id: Option<String>,
+    /// Verified authority generation associated with this receipt (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority_generation: Option<i64>,
+    /// Expiry timestamp of the underlying authority grant (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// Amnion-compatible 64-hex SHA-256 canonical acknowledgment digest (`v1|receipt_id=...|status=...`) (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical_ack_sha256: Option<String>,
+    /// Bound intent identifier for cross-client traceability (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_id: Option<String>,
+    /// Bound session identifier for cross-client traceability (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// Bound work-unit identifier for cross-client traceability (#19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_unit_id: Option<String>,
     #[serde(default = "default_freshness_fresh")]
     pub freshness: HostFreshness,
     pub decided_at: DateTime<Utc>,
@@ -685,6 +747,32 @@ fn default_freshness_fresh() -> HostFreshness {
 }
 
 impl DecisionReceipt {
+    /// Compute the canonical Amnion-aligned 64-character lowercase hex SHA-256
+    /// acknowledgment digest (`ActionReceiptAck::canonical_sha256` v1 formula).
+    pub fn compute_canonical_ack_sha256(&self, repo_id: &str, ack_status: &str) -> String {
+        let canonical = format!(
+            "v1|receipt_id={}|actor={}|repo_id={}|subject_rev={}|operation={}|scope={}|custody_id={}|request_id={}|status={}",
+            self.receipt_id,
+            self.actor,
+            repo_id,
+            self.subject_rev.as_deref().unwrap_or(""),
+            self.operation.as_deref().unwrap_or(""),
+            self.scope.as_deref().unwrap_or(""),
+            self.custody_id.as_deref().unwrap_or(""),
+            self.request_id.as_deref().unwrap_or(""),
+            ack_status,
+        );
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.as_bytes());
+        format!("{:x}", hasher.finalize())
+    }
+
+    /// Attach the canonical Amnion-aligned 64-hex acknowledgment digest.
+    pub fn with_canonical_ack_sha256(mut self, repo_id: &str, ack_status: &str) -> Self {
+        self.canonical_ack_sha256 = Some(self.compute_canonical_ack_sha256(repo_id, ack_status));
+        self
+    }
+
     /// Compute and attach a deterministic SHA-256 digest over the canonical
     /// decision receipt fields.
     pub fn with_computed_sha256(mut self) -> Self {
@@ -700,6 +788,9 @@ impl DecisionReceipt {
             "scope": &self.scope,
             "custody_id": &self.custody_id,
             "request_id": &self.request_id,
+            "authority_basis": &self.authority_basis,
+            "external_decision_id": &self.external_decision_id,
+            "authority_generation": &self.authority_generation,
             "decided_at": self.decided_at.to_rfc3339(),
         });
         let mut hasher = Sha256::new();
