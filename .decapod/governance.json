@@ -144,6 +144,11 @@
       "id": "cp_p18_07_spec_security",
       "summary": "docs(specs): update SECURITY.md for actor principal binding and capability fail-closed checks (#18)",
       "input_digest": "sha256:5a38ab82ad0c200fab25f886e263b83784671a5f4f68e7387ebd84ba07359104"
+    },
+    {
+      "id": "cp_p18_08_spec_intent",
+      "summary": "docs(specs): update INTENT.md acceptance criteria for Pincher #18 transport parity",
+      "input_digest": "sha256:86d80bdb077e06cfe18cf8a35ba198ba4ed2f4b36c835dabaa601e451e354a41"
     }
   ],
   "intents": {
