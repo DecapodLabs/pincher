@@ -2,8 +2,10 @@
 use pincher::decapod::agent::ModelConfig;
 use pincher::decapod::session::{Session, SessionConfig};
 use pincher::host_contract::{
-    HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostFreshness, HostRunState, HostSourceType,
-    RunDetail, RunEventStore, canonical_v1_fixtures, event_types, redact_secrets,
+    AuthorityStatus, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostFreshness,
+    HostRunState, HostSourceType, InboxCategory, InboxResponse, ProofApplicability, RequestMode,
+    RunDetail, RunEventStore, SELECTION_CONTEXT_SCHEMA_VERSION, SelectionContext,
+    canonical_v1_fixtures, event_types, redact_secrets,
 };
 use pincher::kernel_adapter::{
     ActionAdmissionOutcome, GovernanceKernel, GovernanceTransport, NativeDecapodAdapter,
@@ -54,7 +56,10 @@ fn init_temp_git_repo(with_proof_script: bool) -> TempDir {
             "#!/bin/sh\ngrep -q 'value=fixed' app.txt\n",
         )
         .unwrap();
-        fs::create_dir_all(root.join(".decapod")).unwrap();
+        // Scaffold real Decapod v0.180.4 entrypoints, .decapod/README.md, and stores
+        // using the embedded kernel before committing `main` (zero external binary!).
+        let bootstrap = NativeDecapodAdapter::new("bootstrap-init");
+        bootstrap.ensure_local_repo_initialized(root, true).unwrap();
         fs::write(
             root.join(".decapod/config.toml"),
             r#"schema_version = "1.0.0"
@@ -63,11 +68,11 @@ fn init_temp_git_repo(with_proof_script: bool) -> TempDir {
 specs = false
 ci = false
 diagram_style = "ascii"
-entrypoints = ["AGENTS.md"]
+entrypoints = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "CODEX.md"]
 
 [repo]
 product_name = "demo"
-product_summary = "Demo repo for Pincher MVP verification"
+product_summary = "Demo repo for Pincher verification"
 architecture_direction = "Minimal test repository with shell proof check"
 product_type = "service_or_library"
 done_criteria = "check.sh exits 0"
@@ -77,6 +82,9 @@ mode = "local"
 
 [custody]
 isolation = "worktree"
+
+[security]
+enforcement_profile = "host_mediated"
 
 [[proof.commands]]
 name = "check"
@@ -89,8 +97,13 @@ required = true
     }
 
     run_git(&["add", "-A"]);
+    run_git(&["reset", "-q", "HEAD", "--", ".decapod/data"]);
     run_git(&["commit", "-m", "initial commit"]);
     dir
+}
+
+fn native_adapter_with_worker(agent_id: &str) -> Arc<dyn GovernanceKernel> {
+    Arc::new(NativeDecapodAdapter::new(agent_id).with_worker_binary(env!("CARGO_BIN_EXE_pincher")))
 }
 
 fn tool_call(id: &str, name: &str, args: serde_json::Value) -> ModelToolCall {
@@ -151,7 +164,7 @@ async fn native_embedded_lifecycle_isolates_worktree_denies_escapes_and_repairs_
 {
     let repo = init_temp_git_repo(true);
     let state_dir = TempDir::new().unwrap();
-    let kernel: Arc<dyn GovernanceKernel> = Arc::new(NativeDecapodAdapter::new("pincher-test"));
+    let kernel = native_adapter_with_worker("pincher-test");
 
     let provider = Arc::new(ScriptedProvider::new(vec![
         // Turn 1: Attempt forbidden path escape, machine-owned .decapod/ mutation, and rm -rf.
@@ -221,13 +234,9 @@ async fn native_embedded_lifecycle_isolates_worktree_denies_escapes_and_repairs_
         "pincher-test",
     );
 
-    let detail = runtime
-        .run_intent(StartIntentOptions::new(
-            repo.path(),
-            "Fix app.txt so check.sh passes",
-        ))
-        .await
-        .expect("run_intent");
+    let mut opts = StartIntentOptions::new(repo.path(), "Fix app.txt so check.sh passes");
+    opts.plan_approved = true;
+    let detail = runtime.run_intent(opts).await.expect("run_intent");
 
     // Root checkout MUST remain untouched on main!
     let main_app = fs::read_to_string(repo.path().join("app.txt")).unwrap();
@@ -282,6 +291,17 @@ async fn native_embedded_lifecycle_isolates_worktree_denies_escapes_and_repairs_
     assert!(detail.proofs[1].verified);
     assert_eq!(detail.summary.state, HostRunState::Ready);
     assert!(detail.summary.authoritative);
+    assert_eq!(
+        detail.summary.authority_status,
+        AuthorityStatus::VerifiedCurrent
+    );
+    assert_eq!(
+        detail.summary.proof_applicability,
+        ProofApplicability::Current
+    );
+    assert!(detail.summary.kernel_receipt_sha256.is_some());
+    assert!(detail.validations[1].kernel_receipt_id.is_some());
+    assert!(!detail.validations[1].validation_id.starts_with("val_"));
 
     let events = runtime
         .read_events(repo.path(), &detail.summary.run_id, None)
@@ -342,7 +362,7 @@ async fn symlink_escape_is_denied_by_action_admission() {
 async fn decision_pause_approve_and_resume_completes_run() {
     let repo = init_temp_git_repo(true);
     let state_dir = TempDir::new().unwrap();
-    let kernel: Arc<dyn GovernanceKernel> = Arc::new(NativeDecapodAdapter::new("pincher-test"));
+    let kernel = native_adapter_with_worker("pincher-test");
     let provider = Arc::new(ScriptedProvider::new(vec![
         // Turn 1: Request explicit human decision before making the change.
         ScriptedTurn::Response {
@@ -423,14 +443,21 @@ async fn decision_pause_approve_and_resume_completes_run() {
     assert_eq!(resumed.summary.pending_decisions, 0);
     assert_eq!(resumed.decision_receipts.len(), 1);
     assert_eq!(resumed.decision_receipts[0].action, "approve");
+    assert!(resumed.decision_receipts[0].receipt_sha256.is_some());
+    assert!(resumed.decision_receipts[0].custody_id.is_some());
+    assert!(resumed.decision_receipts[0].request_id.is_some());
     assert!(resumed.summary.authoritative);
+    assert_eq!(
+        resumed.summary.authority_status,
+        AuthorityStatus::VerifiedCurrent
+    );
 }
 
 #[tokio::test]
 async fn cancellation_and_restart_reconstruction_resume_safely() {
     let repo = init_temp_git_repo(true);
     let state_dir = TempDir::new().unwrap();
-    let kernel: Arc<dyn GovernanceKernel> = Arc::new(NativeDecapodAdapter::new("pincher-test"));
+    let kernel = native_adapter_with_worker("pincher-test");
     let provider_before_restart = Arc::new(ScriptedProvider::new(vec![ScriptedTurn::Delayed {
         delay_ms: 4000,
         deltas: vec!["Slow response...".to_string()],
@@ -444,13 +471,9 @@ async fn cancellation_and_restart_reconstruction_resume_safely() {
         "pincher-test",
     );
 
-    let started = runtime_1
-        .start_intent_background(StartIntentOptions::new(
-            repo.path(),
-            "Slow task to be interrupted",
-        ))
-        .await
-        .unwrap();
+    let mut start_opts = StartIntentOptions::new(repo.path(), "Slow task to be interrupted");
+    start_opts.plan_approved = true;
+    let started = runtime_1.start_intent_background(start_opts).await.unwrap();
     let run_id = started.summary.run_id.clone();
 
     tokio::time::sleep(std::time::Duration::from_millis(80)).await;
@@ -586,6 +609,8 @@ fn credentials_are_never_exposed_in_debug_serialization_or_events() {
         key_source: "runtime_session".to_string(),
         timeout_secs: 60,
         stream: true,
+        reasoning_effort: None,
+        egress_scope: EgressScope::Hosted,
     };
     assert!(!format!("{provider_cfg:?}").contains(canary_api_key));
     let status_json = serde_json::to_string(&provider_cfg.status()).unwrap();
@@ -646,7 +671,7 @@ async fn http_sse_server_enforces_bearer_auth_allowlist_decisions_cancel_and_str
     let forbidden_repo = init_temp_git_repo(false);
     let state_dir = TempDir::new().unwrap();
 
-    let kernel: Arc<dyn GovernanceKernel> = Arc::new(NativeDecapodAdapter::new("pincher-http"));
+    let kernel = native_adapter_with_worker("pincher-http");
     let provider = Arc::new(ScriptedProvider::new(vec![
         // Turn 1: Ask for a human decision so we can exercise POST /v1/runs/{id}/decisions.
         ScriptedTurn::Response {
@@ -938,6 +963,8 @@ async fn openai_compatible_provider_streams_sse_deltas_tool_calls_and_redacts_er
         key_source: "test".to_string(),
         timeout_secs: 15,
         stream: true,
+        reasoning_effort: None,
+        egress_scope: EgressScope::LocalOnly,
     })
     .unwrap();
 
@@ -975,6 +1002,8 @@ async fn openai_compatible_provider_streams_sse_deltas_tool_calls_and_redacts_er
         key_source: "test".to_string(),
         timeout_secs: 15,
         stream: true,
+        reasoning_effort: None,
+        egress_scope: EgressScope::LocalOnly,
     })
     .unwrap();
     let err = err_provider
@@ -1006,9 +1035,9 @@ fn cli_works_with_zero_external_decapod_binary_on_path() {
         String::from_utf8_lossy(&out.stderr)
     );
     let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(parsed["version"], "0.2.0");
+    assert_eq!(parsed["version"], "0.3.0");
     assert_eq!(parsed["protocol"], HOST_CONTRACT_SCHEMA_VERSION);
-    assert_eq!(parsed["decapod_kernel_version"], "0.174.3");
+    assert_eq!(parsed["decapod_kernel_version"], "0.180.4");
 
     // Also prove blocked prompt admission via CLI with ZERO decapod on PATH!
     let repo = init_temp_git_repo(false);
@@ -1034,4 +1063,292 @@ fn cli_works_with_zero_external_decapod_binary_on_path() {
     let stdout = String::from_utf8_lossy(&run_out.stdout);
     assert!(stdout.contains("PROMPT_BLOCKED"));
     assert!(stdout.contains("native-library"));
+}
+
+#[tokio::test]
+async fn read_only_inquiry_refuses_all_mutating_tools_and_injects_selection_context() {
+    let repo = init_temp_git_repo(true);
+    let state_dir = TempDir::new().unwrap();
+    let kernel = native_adapter_with_worker("pincher-readonly");
+
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        // Turn 1: Read a file (allowed), then attempt EVERY mutating tool (ALL must be denied!).
+        ScriptedTurn::Response {
+            deltas: vec!["Inspecting and attempting mutations in read_only mode...".to_string()],
+            tool_calls: vec![
+                tool_call(
+                    "call_read",
+                    "read_file",
+                    serde_json::json!({"path": "app.txt"}),
+                ),
+                tool_call(
+                    "call_write",
+                    "write_file",
+                    serde_json::json!({"path": "new.txt", "content": "should not exist"}),
+                ),
+                tool_call(
+                    "call_edit",
+                    "edit_file",
+                    serde_json::json!({"path": "app.txt", "old_text": "value=broken", "new_text": "value=mutated"}),
+                ),
+                tool_call(
+                    "call_cmd_mut",
+                    "run_command",
+                    serde_json::json!({"command": "touch", "args": ["mutated.txt"], "reason": "mutate"}),
+                ),
+                tool_call(
+                    "call_validate",
+                    "validate_and_commit",
+                    serde_json::json!({"commit_message": "sneaky commit", "summary": "nope"}),
+                ),
+            ],
+        },
+        ScriptedTurn::Response {
+            deltas: vec![
+                "All mutations were refused; app.txt still contains value=broken.".to_string(),
+            ],
+            tool_calls: vec![],
+        },
+    ]));
+
+    let runtime = PincherRuntime::new(
+        kernel,
+        provider,
+        RunEventStore::new(state_dir.path()),
+        "pincher-readonly",
+    );
+
+    let mut opts = StartIntentOptions::new(repo.path(), "Explain what app.txt contains");
+    opts.request_mode = RequestMode::ReadOnly;
+    opts.selection_context = Some(SelectionContext {
+        schema_version: SELECTION_CONTEXT_SCHEMA_VERSION.to_string(),
+        repo_id: Some("demo-repo".to_string()),
+        accepted_rev: Some("main".to_string()),
+        workspace_branch: Some("main".to_string()),
+        entity_kind: "file".to_string(),
+        entity_id: "app.txt".to_string(),
+        label: "app.txt".to_string(),
+        provenance: Some("amnion.selection".to_string()),
+        freshness: HostFreshness::Fresh,
+        scope: Some("read_only_panel".to_string()),
+        source_refs: vec!["app.txt#L1".to_string()],
+    });
+
+    let detail = runtime.run_intent(opts).await.expect("run_intent");
+
+    assert_eq!(detail.summary.request_mode, RequestMode::ReadOnly);
+    assert!(detail.summary.selection_context.is_some());
+    assert!(
+        detail.summary.todo_id.is_none(),
+        "read_only must not create a task"
+    );
+    assert_ne!(detail.summary.state, HostRunState::Ready);
+
+    // Every mutating tool (write_file, edit_file, touch run_command, validate_and_commit) MUST be refused!
+    let ro_denials: Vec<_> = detail
+        .denied_actions
+        .iter()
+        .filter(|d| d.code == "READ_ONLY_INQUIRY_MUTATION_DENIED")
+        .collect();
+    assert_eq!(
+        ro_denials.len(),
+        4,
+        "expected 4 READ_ONLY_INQUIRY_MUTATION_DENIED records, got: {:?}",
+        detail.denied_actions
+    );
+
+    // Repository files MUST remain completely untouched!
+    assert_eq!(
+        fs::read_to_string(repo.path().join("app.txt")).unwrap(),
+        "value=broken\n"
+    );
+    assert!(!repo.path().join("new.txt").exists());
+    assert!(!repo.path().join("mutated.txt").exists());
+}
+
+#[tokio::test]
+async fn http_inbox_aggregates_and_deduplicates_portfolio_decisions_and_stale_evidence() {
+    let repo_a = init_temp_git_repo(true);
+    let repo_b = init_temp_git_repo(true);
+    let state_dir = TempDir::new().unwrap();
+
+    let kernel = native_adapter_with_worker("pincher-inbox");
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        // Repo A: requests human decision -> appears in /v1/inbox as human_decision_required.
+        ScriptedTurn::Response {
+            deltas: vec!["Awaiting human approval in repo A".to_string()],
+            tool_calls: vec![tool_call(
+                "call_dec_a",
+                "request_human_decision",
+                serde_json::json!({
+                    "title": "Approve release bump in Repo A",
+                    "rationale": "Requires human acknowledgement",
+                    "options": [{"id": "approve", "label": "Approve"}, {"id": "deny", "label": "Deny"}]
+                }),
+            )],
+        },
+        // Repo B: edits & validates to Ready, then we advance HEAD externally so proof becomes historical/stale!
+        ScriptedTurn::Response {
+            deltas: vec!["Fixing repo B".to_string()],
+            tool_calls: vec![
+                tool_call(
+                    "call_fix_b",
+                    "edit_file",
+                    serde_json::json!({"path": "app.txt", "old_text": "value=broken", "new_text": "value=fixed"}),
+                ),
+                tool_call(
+                    "call_val_b",
+                    "validate_and_commit",
+                    serde_json::json!({"commit_message": "fix repo B", "summary": "repaired"}),
+                ),
+            ],
+        },
+        ScriptedTurn::Response {
+            deltas: vec!["Repo B verified".to_string()],
+            tool_calls: vec![],
+        },
+    ]));
+
+    let runtime = PincherRuntime::new(
+        kernel,
+        provider,
+        RunEventStore::new(state_dir.path()),
+        "pincher-inbox",
+    );
+    let bearer = "pincher-inbox-bearer-token-12345";
+    let state = ServerState::new(
+        runtime,
+        None,
+        SecretString::new(bearer),
+        vec![repo_a.path().to_path_buf(), repo_b.path().to_path_buf()],
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+    let srv = tokio::spawn(async move {
+        serve_on_listener(listener, state, async move {
+            let _ = shutdown_rx.await;
+        })
+        .await
+        .unwrap();
+    });
+
+    let base = format!("http://{addr}");
+    let client = reqwest::Client::new();
+
+    // 1. Submit intent on Repo A with selection_context -> pauses awaiting decision.
+    let resp_a = client
+        .post(format!("{base}/v1/intents"))
+        .bearer_auth(bearer)
+        .json(&serde_json::json!({
+            "repo": repo_a.path().to_string_lossy(),
+            "intent": "Bump version in Repo A",
+            "synchronous": true,
+            "selection_context": {
+                "schema_version": SELECTION_CONTEXT_SCHEMA_VERSION,
+                "entity_kind": "file",
+                "entity_id": "Cargo.toml",
+                "label": "Cargo.toml",
+                "freshness": "fresh"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp_a.status(), reqwest::StatusCode::CREATED);
+    let detail_a: RunDetail = resp_a.json().await.unwrap();
+    assert_eq!(detail_a.summary.state, HostRunState::AwaitingApproval);
+    assert_eq!(
+        detail_a
+            .summary
+            .selection_context
+            .as_ref()
+            .map(|c| c.entity_id.as_str()),
+        Some("Cargo.toml")
+    );
+    let dec_id_a = detail_a.pending_decisions[0].decision_id.clone();
+
+    // 2. Submit plan-approved intent on Repo B -> reaches Ready with canonical receipt.
+    let resp_b = client
+        .post(format!("{base}/v1/intents"))
+        .bearer_auth(bearer)
+        .json(&serde_json::json!({
+            "repo": repo_b.path().to_string_lossy(),
+            "intent": "Fix app.txt in Repo B",
+            "synchronous": true,
+            "plan_approved": true
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp_b.status(), reqwest::StatusCode::CREATED);
+    let detail_b: RunDetail = resp_b.json().await.unwrap();
+    assert_eq!(detail_b.summary.state, HostRunState::Ready);
+    assert_eq!(
+        detail_b.summary.authority_status,
+        AuthorityStatus::VerifiedCurrent
+    );
+
+    // 3. Mutate Repo B's worktree AFTER canonical validation so HEAD moves -> proof becomes Historical!
+    let wt_b = PathBuf::from(detail_b.summary.worktree_path.as_deref().unwrap());
+    fs::write(wt_b.join("extra.txt"), "unvalidated commit\n").unwrap();
+    assert!(
+        Command::new("git")
+            .current_dir(&wt_b)
+            .args(["add", "extra.txt"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(&wt_b)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                "post-validation unverified commit",
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // 4. Query portfolio-wide GET /v1/inbox -> sees BOTH Repo A decision and Repo B stale_evidence!
+    let inbox_resp = client
+        .get(format!("{base}/v1/inbox"))
+        .bearer_auth(bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(inbox_resp.status(), reqwest::StatusCode::OK);
+    let inbox: InboxResponse = inbox_resp.json().await.unwrap();
+    assert_eq!(inbox.schema_version, HOST_CONTRACT_SCHEMA_VERSION);
+    assert_eq!(inbox.repos_scanned, 2);
+    assert!(
+        inbox
+            .items
+            .iter()
+            .any(|i| i.category == InboxCategory::HumanDecisionRequired
+                && i.decision_id.as_deref() == Some(dec_id_a.as_str())),
+        "expected Repo A human decision in inbox: {:?}",
+        inbox.items
+    );
+    assert!(
+        inbox
+            .items
+            .iter()
+            .any(|i| i.category == InboxCategory::StaleEvidence
+                && i.run_id == detail_b.summary.run_id
+                && i.proof_applicability == ProofApplicability::Historical),
+        "expected Repo B stale/historical proof in inbox: {:?}",
+        inbox.items
+    );
+
+    let _ = shutdown_tx.send(());
+    srv.await.unwrap();
 }
