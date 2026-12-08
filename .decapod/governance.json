@@ -128,6 +128,11 @@
       "id": "cp_19_04_server",
       "summary": "Add Amnion-aligned handoff/pause HTTP routes and typed error status mapping (#19)",
       "input_digest": "sha256:5328c193a905f0b40655f7d2da5d42fa5bbd75b8e6e5c70c53988fbf608151ad"
+    },
+    {
+      "id": "cp_19_05_lib",
+      "summary": "Re-export #19 decision recovery, handoff, and Cloud verification types (#19)",
+      "input_digest": "sha256:2fa61e49ae78cdeddbd13eaf833d566efad0c6305ff9d939c0b67284d56bd8f8"
     }
   ],
   "intents": {
