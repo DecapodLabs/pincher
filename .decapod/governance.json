@@ -114,6 +114,11 @@
       "id": "cp_p18_01_kernel_adapter",
       "summary": "fix(kernel): repair process RPC envelopes, actor validation, capability negotiation, and receipt parity (#18)",
       "input_digest": "sha256:7a5f7f2a961fdbad68b14031524c81d4373269abaadad3fe08ff02ea34f3fd66"
+    },
+    {
+      "id": "cp_p18_02_rpc_client",
+      "summary": "fix(rpc): serialize RpcClient payloads with pinned decapod 0.180.4 typed parameter structs (#18)",
+      "input_digest": "sha256:888b606824a14d59c67e3be89ff3b54a6a4a1de6f4cf253edbf183818abd54d3"
     }
   ],
   "intents": {

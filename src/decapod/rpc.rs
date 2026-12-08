@@ -1,4 +1,9 @@
 use crate::decapod::cli::{Advisory, Attestation, ContextCapsule, DecapodResponse, Interlock};
+use decapod_kernel::core::rpc::{
+    AgentInitParams, ContextCapsuleQueryParams, ContextResolveParams, StoreQueryParams,
+    StoreUpsertParams, TodoAddParams, TodoClaimParams, TodoListParams, ValidateRunParams,
+    WorkspaceEnsureParams, WorkspaceStatusParams,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::process::Stdio;
@@ -71,13 +76,49 @@ impl RpcClient {
     }
 
     pub async fn agent_init(&self, agent_id: &str) -> anyhow::Result<RpcResponse> {
-        self.call("agent.init", Some(json!({ "agent_id": agent_id })))
-            .await
-            .map(|r| r.into())
+        let mut cmd = Command::new("decapod");
+        cmd.arg("rpc")
+            .arg("--op")
+            .arg("agent.init")
+            .arg("--params")
+            .arg(serde_json::to_string(&AgentInitParams {})?);
+        if !agent_id.trim().is_empty() {
+            cmd.env("DECAPOD_AGENT_ID", agent_id.trim());
+        }
+        if let Some(token) = &self.session_token {
+            cmd.env("DECAPOD_SESSION_PASSWORD", token);
+        }
+        let output = cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .await?;
+        if !output.status.success() {
+            return Err(anyhow::anyhow!(
+                "RPC call failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let response: DecapodResponse<Value> = serde_json::from_str(&stdout).or_else(|_| {
+            stdout
+                .lines()
+                .find_map(|line| serde_json::from_str(line).ok())
+                .ok_or_else(|| anyhow::anyhow!("failed to parse RPC response"))
+        })?;
+        Ok(response.into())
     }
 
     pub async fn context_resolve(&self, scopes: Vec<&str>) -> anyhow::Result<RpcResponse> {
-        self.call("context.resolve", Some(json!({ "scopes": scopes })))
+        let params = ContextResolveParams {
+            task_id: None,
+            op: None,
+            touched_paths: None,
+            intent_tags: Some(scopes.into_iter().map(str::to_string).collect()),
+            query: None,
+            limit: None,
+        };
+        self.call("context.resolve", Some(serde_json::to_value(params)?))
             .await
             .map(|r| r.into())
     }
@@ -87,11 +128,15 @@ impl RpcClient {
         query: &str,
         limit: Option<usize>,
     ) -> anyhow::Result<RpcResponse> {
-        let mut params = json!({ "query": query });
-        if let Some(l) = limit {
-            params["limit"] = json!(l);
-        }
-        self.call("context.scope", Some(params))
+        let params = ContextResolveParams {
+            task_id: None,
+            op: None,
+            touched_paths: None,
+            intent_tags: None,
+            query: Some(query.to_string()),
+            limit,
+        };
+        self.call("context.scope", Some(serde_json::to_value(params)?))
             .await
             .map(|r| r.into())
     }
@@ -102,16 +147,14 @@ impl RpcClient {
         key: &str,
         value: Value,
     ) -> anyhow::Result<RpcResponse> {
-        self.call(
-            "store.upsert",
-            Some(json!({
-                "entity_type": entity_type,
-                "key": key,
-                "value": value
-            })),
-        )
-        .await
-        .map(|r| r.into())
+        let params = StoreUpsertParams {
+            entity: Some(entity_type.to_string()),
+            payload: Some(json!({ "id": key, "value": value })),
+            provenance: None,
+        };
+        self.call("store.upsert", Some(serde_json::to_value(params)?))
+            .await
+            .map(|r| r.into())
     }
 
     pub async fn store_query(
@@ -119,27 +162,44 @@ impl RpcClient {
         entity_type: &str,
         query: Value,
     ) -> anyhow::Result<RpcResponse> {
-        self.call(
-            "store.query",
-            Some(json!({
-                "entity_type": entity_type,
-                "query": query
-            })),
-        )
-        .await
-        .map(|r| r.into())
+        let params = StoreQueryParams {
+            entity: Some(entity_type.to_string()),
+            query: Some(query),
+        };
+        self.call("store.query", Some(serde_json::to_value(params)?))
+            .await
+            .map(|r| r.into())
     }
 
     pub async fn validate_run(&self) -> anyhow::Result<RpcResponse> {
-        self.call("validate.run", None).await.map(|r| r.into())
+        let params = ValidateRunParams {
+            gate: None,
+            refresh_specs: false,
+            snapshot_prepare: false,
+            snapshot_resume: None,
+            snapshot_adopt: None,
+            provider_artifacts: None,
+            target: None,
+        };
+        self.call("validate.run", Some(serde_json::to_value(params)?))
+            .await
+            .map(|r| r.into())
     }
 
     pub async fn workspace_ensure(&self) -> anyhow::Result<RpcResponse> {
-        self.call("workspace.ensure", None).await.map(|r| r.into())
+        let params = WorkspaceEnsureParams { branch: None };
+        self.call("workspace.ensure", Some(serde_json::to_value(params)?))
+            .await
+            .map(|r| r.into())
     }
 
     pub async fn workspace_status(&self) -> anyhow::Result<RpcResponse> {
-        self.call("workspace.status", None).await.map(|r| r.into())
+        self.call(
+            "workspace.status",
+            Some(serde_json::to_value(WorkspaceStatusParams {})?),
+        )
+        .await
+        .map(|r| r.into())
     }
 
     pub async fn todo_add(
@@ -147,38 +207,56 @@ impl RpcClient {
         content: &str,
         priority: Option<&str>,
     ) -> anyhow::Result<RpcResponse> {
-        let mut params = json!({ "content": content });
-        if let Some(p) = priority {
-            params["priority"] = json!(p);
-        }
-        self.call("todo.add", Some(params)).await.map(|r| r.into())
+        let params = TodoAddParams {
+            title: content.to_string(),
+            description: String::new(),
+            priority: priority.unwrap_or("medium").to_string(),
+            tags: String::new(),
+            owner: String::new(),
+            due: None,
+            ref_id: String::new(),
+            scope: String::new(),
+            dir: None,
+            depends_on: String::new(),
+            blocks: String::new(),
+            parent: None,
+            one_shot: 0,
+        };
+        self.call("todo.add", Some(serde_json::to_value(params)?))
+            .await
+            .map(|r| r.into())
     }
 
     pub async fn todo_claim(&self, task_id: &str) -> anyhow::Result<RpcResponse> {
-        self.call("todo.claim", Some(json!({ "task_id": task_id })))
+        let params = TodoClaimParams {
+            id: task_id.to_string(),
+            lease_seconds: None,
+            intent_anchor: None,
+        };
+        self.call("todo.claim", Some(serde_json::to_value(params)?))
             .await
             .map(|r| r.into())
     }
 
     pub async fn todo_list(&self, status: Option<&str>) -> anyhow::Result<RpcResponse> {
-        let params = status.map(|s| json!({ "status": s }));
-        self.call("todo.list", params).await.map(|r| r.into())
+        let params = TodoListParams {
+            status: status.map(str::to_string),
+            ..Default::default()
+        };
+        self.call("todo.list", Some(serde_json::to_value(params)?))
+            .await
+            .map(|r| r.into())
     }
 
     pub async fn workunit_init(
         &self,
-        task_id: &str,
-        intent_ref: &str,
+        _task_id: &str,
+        _intent_ref: &str,
     ) -> anyhow::Result<RpcResponse> {
-        self.call(
-            "workunit.init",
-            Some(json!({
-                "task_id": task_id,
-                "intent_ref": intent_ref
-            })),
-        )
-        .await
-        .map(|r| r.into())
+        Err(anyhow::anyhow!(
+            "UNSUPPORTED_RPC_OP: `workunit.init` is not exposed by decapod {}",
+            decapod_kernel::library_version()
+        ))
     }
 
     pub async fn capsule_query(
@@ -187,11 +265,16 @@ impl RpcClient {
         scope: &str,
         task_id: Option<&str>,
     ) -> anyhow::Result<RpcResponse> {
-        let mut params = json!({ "topic": topic, "scope": scope });
-        if let Some(t) = task_id {
-            params["task_id"] = json!(t);
-        }
-        self.call("capsule.query", Some(params))
+        let params = ContextCapsuleQueryParams {
+            topic: topic.to_string(),
+            scope: scope.to_string(),
+            task_id: task_id.map(str::to_string),
+            workunit_id: None,
+            limit: None,
+            risk_tier: None,
+            write: None,
+        };
+        self.call("context.capsule.query", Some(serde_json::to_value(params)?))
             .await
             .map(|r| r.into())
     }
