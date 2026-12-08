@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "ab198eaaa583e67d0916d2863243d27ced3100e0",
+    "accepted_commit": "eb23c79afb44f7c45566a6b5849bdd129f7dc5e4",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,61 +97,19 @@
     }
   },
   "change": {
-    "id": "change_01M9APEZAZK9MF7X71T0EDXQ8W",
-    "base_commit": "ab198eaaa583e67d0916d2863243d27ced3100e0",
+    "id": "change_01M9ASDXR4HX66G6JHGXBSKPFQ",
+    "base_commit": "eb23c79afb44f7c45566a6b5849bdd129f7dc5e4",
     "target_base": "origin/main"
-  },
-  "claims": {
-    "claim-decision-recovery-19": {
-      "statement": "Pincher consumes independent Local and Cloud human decisions with fail-closed expiry, revision, binding, idempotency, and Amnion-aligned handoff/pause/canonical_ack_sha256 parity while autonomously recovering ordinary Decapod blockers across native and process transports without terminal handoffs.",
-      "falsifier": "Any bare Cloud UI click succeeds without verified Cloud evidence, any expired/stale/foreign/conflicting decision advances state, any ordinary recovery self-approves an irreducible gate or impersonates operator, or cargo test fails under PINCHER_REQUIRE_EXTERNAL_DECAPOD=1.",
-      "status": "supported",
-      "proof_refs": [
-        "cargo clippy --all-targets -- -D warnings (0 warnings)",
-        "cargo fmt --check (clean)",
-        "cargo test (57/57 passed under PINCHER_REQUIRE_EXTERNAL_DECAPOD=1 + GITHUB_ACTIONS=true)"
-      ]
-    }
   },
   "checkpoints": [
     {
-      "id": "cp_19_01_host_contract",
-      "summary": "Add typed irreducible-gate fields, canonical_ack_sha256, and run.paused event (#19)",
-      "input_digest": "sha256:42ccc5d6e636c441f366692d1d789a18c20f2843e7aa290de757ff5324f11577"
-    },
-    {
-      "id": "cp_19_02_kernel_adapter",
-      "summary": "Add autonomous blocker recovery, decision consumption, and fail-closed Cloud verification (#19)",
-      "input_digest": "sha256:db4a536f0da1bd57697eebdde0ca2be20f73d6eb9db5160d06e052f2f3676845"
-    },
-    {
-      "id": "cp_19_03_runtime",
-      "summary": "Harden decision consumption, handoff/pause lifecycle, and autonomous recovery loop (#19)",
-      "input_digest": "sha256:73059ae48374d2b9bbd5580b7b513e4c733f69a63c3e119cc12642e24ca11c96"
-    },
-    {
-      "id": "cp_19_04_server",
-      "summary": "Add Amnion-aligned handoff/pause HTTP routes and typed error status mapping (#19)",
-      "input_digest": "sha256:5328c193a905f0b40655f7d2da5d42fa5bbd75b8e6e5c70c53988fbf608151ad"
-    },
-    {
-      "id": "cp_19_05_lib",
-      "summary": "Re-export #19 decision recovery, handoff, and Cloud verification types (#19)",
-      "input_digest": "sha256:2fa61e49ae78cdeddbd13eaf833d566efad0c6305ff9d939c0b67284d56bd8f8"
-    },
-    {
-      "id": "cp_19_06_tests",
-      "summary": "Add native and process parity tests for #19 decision consumption and recovery",
-      "input_digest": "sha256:7d37ef1a11c874b595c69e87a21b9281fef7eda749275e078da739db1f6ec3bc"
-    },
-    {
-      "id": "cp_19_07_specs_and_governance",
-      "summary": "Update living specs, manifest attestations, claim, and spec reviews for #19",
-      "input_digest": "sha256:94948ca7bad63e899325d37733b2a457ea67393cf666ce33196e477105d4f96c"
+      "id": "cp_v031_01_cargo_toml",
+      "summary": "Bump pincher package version from 0.3.0 to 0.3.1 in Cargo.toml",
+      "input_digest": "sha256:a7d887e31529f5c52d65bbe120221f9341c39859cca8c22242ed5a42260d8a86"
     }
   ],
   "intents": {
-    "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W": {
+    "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -161,14 +119,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+      "id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
-      "refined_intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
+      "raw_intent": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
+      "refined_intent": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -181,178 +139,65 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
+      "intent": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
       "schema_version": "1.1.0",
-      "spec_reviews": [
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #19 autonomous ordinary-blocker recovery, governance-only checkpoint commits for plan approval, and typed irreducible-gate consumption across native and process adapters",
-          "reviewed_code_fingerprint": "ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d",
-          "reviewed_diff_fingerprint": "27d78a3644c42d228070d999a399a3eaf43c982ecb65d8c8ad1729bd885df709",
-          "spec_material_hash": "fca72d34d1ca462dedc47f80f795f34101ad8c37a5418cc811481b9e51ef9574"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #19 typed PendingDecision/DecisionReceipt fields, canonical_ack_sha256, run.paused, and Amnion-aligned /handoff and /pause HTTP routes with typed error status codes",
-          "reviewed_code_fingerprint": "ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d",
-          "reviewed_diff_fingerprint": "27d78a3644c42d228070d999a399a3eaf43c982ecb65d8c8ad1729bd885df709",
-          "spec_material_hash": "a88b3dc807b95b4b99c203774c7ce8afa98710b64c7792b5c750e9a03fec94c1"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "No deployment topology, release packaging, or operational runbook commands changed; runtime recovery and HTTP routes are captured in INTERFACES, ARCHITECTURE, and SECURITY",
-          "reviewed_code_fingerprint": "ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d",
-          "reviewed_diff_fingerprint": "27d78a3644c42d228070d999a399a3eaf43c982ecb65d8c8ad1729bd885df709",
-          "spec_material_hash": "5c7ead782b7c5cc2f31830474fddae3c6e8c7e5c592fcd5ffff3c3ff308fae7c"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented #19 fail-closed Cloud verification, operator impersonation rejection, non-self-approval of irreducible gates, and replay/expiry/revision/binding enforcement",
-          "reviewed_code_fingerprint": "ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d",
-          "reviewed_diff_fingerprint": "27d78a3644c42d228070d999a399a3eaf43c982ecb65d8c8ad1729bd885df709",
-          "spec_material_hash": "efd78fce54188d65f60de8228acaa4a29d3c9e44e0dec6cb3428ed6c2de512ab"
-        }
-      ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
+      "title": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
       "todo_ids": [
-        "cicd_01m9apca3pbnv59v"
+        "test_01m9asamc4ttxg43"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796731127Z"
+      "updated_at": "1796732310Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:5b3422b2857a8e183c0cd0b7e304c9bab569b110c633538521bc764c9cacd3eb",
-      "checks": [
-        {
-          "name": "cargo-clippy",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-fmt",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-test",
-          "status": "passed"
-        }
-      ],
+      "artifact_hash": "sha256:259b42d2d9ee2587ae07ff43144e1b1421c35d8a8c16b503744b85e7d2e99aef",
+      "checks": [],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
             "kind": "refined",
             "sequence": 3
-          },
-          {
-            "detail": "trajectory:branch_01M9APEZF00BHYBWYTY5GYKRPE",
-            "event_id": "event:4",
-            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
-            "kind": "trajectory_step_recorded",
-            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 3,
         "schema_version": "1.1.0",
-        "trajectories": {
-          "branch_01M9APEZF00BHYBWYTY5GYKRPE": {
-            "evidence_only": true,
-            "id": "branch_01M9APEZF00BHYBWYTY5GYKRPE",
-            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
-            "steps": [
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:4",
-                "observations": [
-                  "src/host_contract.rs",
-                  "src/kernel_adapter.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/lib.rs",
-                  "src/host_contract.rs",
-                  "src/kernel_adapter.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/lib.rs",
-                  "tests/decision_recovery.rs",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/SECURITY.md",
-                  "57/57 tests passed including 7/7 new tests/decision_recovery.rs across native and process decapod v0.180.4"
-                ],
-                "proof_refs": [
-                  "cargo-fmt",
-                  "cargo-clippy",
-                  "cargo-test"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              }
-            ]
-          }
-        }
+        "trajectories": {}
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "57/57 tests passed including 7/7 new tests/decision_recovery.rs across native and process decapod v0.180.4"
-      ],
-      "inspected_files": [
-        "src/host_contract.rs",
-        "src/kernel_adapter.rs",
-        "src/lib.rs",
-        "src/runtime.rs",
-        "src/server.rs"
-      ],
-      "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
-      "modified_files": [
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/SECURITY.md",
-        "src/host_contract.rs",
-        "src/kernel_adapter.rs",
-        "src/lib.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "tests/decision_recovery.rs"
-      ],
+      "evidence": [],
+      "inspected_files": [],
+      "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
+      "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9APEZF00BHYBWYTY5GYKRPE",
+      "run_id": "branch_01M9ASDXY5EN1PV0BDQY1MW5E9",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "cicd_01m9apca3pbnv59v",
+      "task_id": "test_01m9asamc4ttxg43",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
