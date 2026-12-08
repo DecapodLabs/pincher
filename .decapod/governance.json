@@ -146,6 +146,11 @@
       "id": "cp_v030_final_specs_reviews",
       "summary": "chore(governance): refresh v0.180.4 living-spec attestations, manifest, and canonical spec reviews",
       "input_digest": "sha256:01527a9efc8152a81ba05d4605b0472f2404deebe7776389268ddbb636258e27"
+    },
+    {
+      "id": "cp_v030_clean_env_contract_reviews",
+      "summary": "chore(governance): finalize clean-env proof.repository_contract (RUSTC_WRAPPER, SDKROOT, RUSTUP_TOOLCHAIN) and content-bound spec reviews",
+      "input_digest": "sha256:304f866cdd0180932e157b54d06e20be11159f6730f0416f1a3714f44071a421"
     }
   ],
   "intents": {
@@ -191,23 +196,23 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Updated ARCHITECTURE.md for Pincher v0.3.0 native authority separation, mediated writes, and runtime boundaries",
           "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
-          "reviewed_diff_fingerprint": "b2b89edae3aa78168ec074a526980c1eb22cd1cca2c71b9662ed1a7ef07449b1",
+          "reviewed_diff_fingerprint": "c2d6a398e16f48130cdb06b86eec125723822545daedc756414442610e384a7f",
           "spec_material_hash": "621576c306e422fff7e3517810661e31042f210497344d3b16de745f339d57e6"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated INTERFACES.md for Pincher v0.3.0 (#14, #15, #16) on frozen crates.io decapod = 0.180.4 (checksum 82de9af68058351fd5bf581fa9be4fa844fccd06c1b8076bf8e5450f0ed6e50b)",
+          "reason": "Updated INTERFACES.md for Pincher v0.3.0 (#14, #15, #16) on frozen crates.io decapod = 0.180.4 with clean-env native proof contract",
           "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
-          "reviewed_diff_fingerprint": "b2b89edae3aa78168ec074a526980c1eb22cd1cca2c71b9662ed1a7ef07449b1",
+          "reviewed_diff_fingerprint": "c2d6a398e16f48130cdb06b86eec125723822545daedc756414442610e384a7f",
           "spec_material_hash": "0010793a47083e01a5bf4b24b9c3e4ca71b20bc1c66ee209aca471656b6e07c2"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Operational validation and worktree lifecycle verified under decapod 0.180.4; attestation refreshed",
+          "reason": "Operational validation and clean-env proof execution verified under decapod 0.180.4; attestation refreshed",
           "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
-          "reviewed_diff_fingerprint": "b2b89edae3aa78168ec074a526980c1eb22cd1cca2c71b9662ed1a7ef07449b1",
+          "reviewed_diff_fingerprint": "c2d6a398e16f48130cdb06b86eec125723822545daedc756414442610e384a7f",
           "spec_material_hash": "5c7ead782b7c5cc2f31830474fddae3c6e8c7e5c592fcd5ffff3c3ff308fae7c"
         },
         {
@@ -215,7 +220,7 @@
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Security invariants remain intact and strengthened by #2232/#2224 in decapod 0.180.4 and subprocess env allowlisting",
           "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
-          "reviewed_diff_fingerprint": "b2b89edae3aa78168ec074a526980c1eb22cd1cca2c71b9662ed1a7ef07449b1",
+          "reviewed_diff_fingerprint": "c2d6a398e16f48130cdb06b86eec125723822545daedc756414442610e384a7f",
           "spec_material_hash": "83c2d18563ccbe2d47ef566acaaeb9ea1b8c97eafaf1832e02f0a37a1bb93a09"
         }
       ],
@@ -227,7 +232,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796688642Z"
+      "updated_at": "1796689966Z"
     },
     "trajectory": {
       "active_boundaries": [

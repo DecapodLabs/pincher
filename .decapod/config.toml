@@ -44,7 +44,7 @@ args = ["test"]
 required = true
 
 [proof.repository_contract]
-reviewed_commands_digest = "sha256:19697b8e51b71696451ce650157346f5cb8c99ee894844d67861401d1f20a122"
+reviewed_commands_digest = "sha256:a3838b54221405f8666c39663cda45d9bdf8cd350aef6beafed20bc3d44c28c5"
 
 [proof.repository_contract.executions.cargo-fmt]
 directory = "."
@@ -54,7 +54,9 @@ timeout_seconds = 120
 CARGO_HOME = "/Users/arx/.cargo"
 CARGO_NET_OFFLINE = "true"
 PATH = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin"
+RUSTC_WRAPPER = ""
 RUSTUP_HOME = "/Users/arx/.rustup"
+RUSTUP_TOOLCHAIN = "1.96.1-aarch64-apple-darwin"
 
 [proof.repository_contract.executions.cargo-fmt.platforms.macos-aarch64]
 program = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo"
@@ -83,8 +85,11 @@ CARGO_TARGET_DIR = "/Users/arx/.local/share/pincher-ci/target"
 CC = "/Library/Developer/CommandLineTools/usr/bin/clang"
 PATH = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin"
 RUSTC = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustc"
+RUSTC_WRAPPER = ""
 RUSTFLAGS = "-C linker=/Library/Developer/CommandLineTools/usr/bin/clang"
 RUSTUP_HOME = "/Users/arx/.rustup"
+RUSTUP_TOOLCHAIN = "1.96.1-aarch64-apple-darwin"
+SDKROOT = "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk"
 
 [proof.repository_contract.executions.cargo-clippy.platforms.macos-aarch64]
 program = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo"
@@ -115,8 +120,11 @@ CARGO_TARGET_DIR = "/Users/arx/.local/share/pincher-ci/target"
 CC = "/Library/Developer/CommandLineTools/usr/bin/clang"
 PATH = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin:/Users/arx/.local/share/pincher-ci/bin"
 RUSTC = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustc"
+RUSTC_WRAPPER = ""
 RUSTFLAGS = "-C linker=/Library/Developer/CommandLineTools/usr/bin/clang"
 RUSTUP_HOME = "/Users/arx/.rustup"
+RUSTUP_TOOLCHAIN = "1.96.1-aarch64-apple-darwin"
+SDKROOT = "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk"
 
 [proof.repository_contract.executions.cargo-test.platforms.macos-aarch64]
 program = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo"
