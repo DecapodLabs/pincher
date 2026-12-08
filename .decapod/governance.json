@@ -124,6 +124,11 @@
       "id": "cp_p18_03_runtime",
       "summary": "fix(runtime): bind default run actor to authenticated kernel principal (#18)",
       "input_digest": "sha256:1620bc33162c89573c37748ada79f74141f70ac5b9704f5507ea02a3df6b0550"
+    },
+    {
+      "id": "cp_p18_04_parity_tests",
+      "summary": "test(parity): qualify external decapod 0.180.4 process lifecycle, custody, repair, cancellation, and receipt parity (#18)",
+      "input_digest": "sha256:a4a1cf0caa395372862863cf1741857409c4a16338712bea3e46451758a06d9e"
     }
   ],
   "intents": {
