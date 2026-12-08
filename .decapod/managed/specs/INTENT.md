@@ -29,8 +29,8 @@ Pincher (`v0.3.0`) is the intrinsically governed Rust agent runtime bridging hum
 | Exposing API keys or session secrets | Any secret appears in `HostEvent`, `RunDetail`, HTTP responses, `Debug` output, or child command environments |
 
 ## Acceptance Criteria
-- [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (`45/45` across unit, `governed_run_contract`, `runtime_mvp`, `authority_parity`, and `provider_and_init`, plus `#2236` conflicting-actor verification) pass cleanly.
-- [x] Native embedded Decapod runs end-to-end with zero external `decapod` binary on `PATH` and matches `ProcessDecapodAdapter` semantics across real disposable repos.
+- [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (`50/50` across unit, `governed_run_contract`, `runtime_mvp`, `authority_parity`, and `provider_and_init`, including `#18` external SHA-256 verified `decapod v0.180.4` process lifecycle, competing custody, actor mismatch, capability negotiation, repair loop, cancellation, and canonical receipt parity) pass cleanly.
+- [x] Native embedded Decapod runs end-to-end with zero external `decapod` binary on `PATH`, and `ProcessDecapodAdapter` + `RpcClient` emit exact pinned `decapod = "=0.180.4"` typed RPC schemas (`TodoClaimParams` without legacy `agent`, `TodoAddParams`, `WorkspaceEnsureParams`, `WorkspaceStatusParams`, `ContextResolveParams`, `ContextCapsuleQueryParams`, `StoreUpsertParams`, `StoreQueryParams`, `ValidateRunParams`) with strict actor-principal validation, explicit capability negotiation, and zero native fallback (`#18`).
 - [x] Zero failure filtering: unsupported profiles, unapproved plans, failed gates, forged/tampered/foreign receipts, dirty worktrees, moved HEAD, base drift, and expired/conflicting custody fail closed with exact `AuthorityStatus` and `ProofApplicability`.
 - [x] `RequestMode::ReadOnly` refuses all mutating tools (`READ_ONLY_INQUIRY_MUTATION_DENIED`), `SelectionContext` injects read-only orientation only, `GET /v1/inbox` returns a deduplicated portfolio attention inbox, `GET /v1/models` discovers live/local models with honest reasoning capabilities (`#15`), and `POST /v1/init-repo` executes canonical local `decapod init` with verified readback (`#16`).
 
@@ -64,7 +64,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243`
+- Repository signal fingerprint: `cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (4 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

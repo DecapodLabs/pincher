@@ -1,10 +1,11 @@
 # Architecture
 
 ## Direction
-Pincher (`v0.3.0`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (`DecapodLabs/decapod` `v0.174.4`, `default-features = false`) directly in-process while retaining `ProcessDecapodAdapter` qualified against the exact same `v0.174.4` semantics for CLI/RPC parity.
+Pincher (`v0.3.0`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod = "=0.180.4"`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` against the exact same separately installed `decapod v0.180.4` binary for strict CLI/RPC transport parity (`#18`) with zero fallback to native.
 
 ## Current Facts
-- Compiles `decapod_kernel` `v0.174.4` natively via Cargo without requiring an external `decapod` executable on `PATH`, and dispatches supervised `DECAPOD_VALIDATE_WORKER=1` / `__project-check-worker` invocations in `src/main.rs` directly to `decapod_kernel::run()` for multi-actor validation isolation without process-global env mutation.
+- Compiles `decapod_kernel` `v0.180.4` natively via Cargo without requiring an external `decapod` executable on `PATH`, and dispatches supervised `DECAPOD_VALIDATE_WORKER=1` / `__project-check-worker` invocations in `src/main.rs` directly to `decapod_kernel::run()` for multi-actor validation isolation without process-global env mutation.
+- `ProcessDecapodAdapter` (`src/kernel_adapter.rs`) negotiates external `decapod capabilities --format json` (`>= 0.180.0` and required RPC capability set), serializes pinned `decapod_kernel::core::rpc` typed request structs over `decapod rpc --stdin` (`TodoAddParams`, `TodoClaimParams`, `WorkspaceEnsureParams`, `WorkspaceStatusParams`, `ContextResolveParams`, `SpecsRefreshParams`), records checkpoints via `decapod govern artifacts checkpoint` with `Decapod-Checkpoint` trailers, validates custody via `decapod todo get` + `workspace.status` without native fallback, and persists canonical `ValidationReceipt` from verified zero-failure `decapod validate --format json` `ValidationReport` outputs.
 - Exposes both a foreground CLI (`pincher run [--read-only]|resume|decide|cancel|runs|events|version`) and an authenticated loopback HTTP/SSE runtime server (`pincher serve --listen 127.0.0.1:<port> --auth-token-stdin`) with portfolio-wide `GET /v1/inbox` owned by local hosts such as Darkmatter and Amnion.
 
 ## Topology
@@ -30,7 +31,7 @@ Amnion TUI / Darkmatter Bridge
 2. **Custody & Isolation (`GovernedChange`):** Initializes Local `.decapod/` if authorized (surfacing all store/governance errors truthfully), creates & exclusively claims a Decapod todo, and ensures an isolated Git worktree branch via `decapod_kernel::core::{todo, workspace}`.
 3. **Bounded Context, Selection Orientation & Streaming Inference:** Resolves Decapod context + repo inventory, appends any `SelectionContext` (`selection.context.v1`) explicitly marked as read-only orientation (never authorization), and calls `OpenAiCompatibleProvider`.
 4. **Mediated Writes & Decisions:** Local path confinement runs as defense-in-depth; `write_file` and `edit_file` execute through Decapod's authoritative 3-step mediated write pipeline (`execute_mediated_workspace_write` in native mode / `decapod action write --from-file` in process mode), persisting `KernelExecutionWitness` and `ActionEffectReceipt` without raw-write fallback. `request_human_decision` pauses cleanly in `AwaitingApproval` until receipt-backed resolution (`DecisionReceipt` with `receipt_sha256`, `subject_rev`, `operation`, `scope`, `custody_id`, `request_id`, `freshness`).
-5. **Exact-Candidate Validation & Canonical Receipts:** `validate_and_commit` stages, records a Decapod checkpoint, commits in the isolated worktree, and runs Decapod validation with ZERO failure filtering. Canonical `ValidationReceipt` integrity (`validate_integrity()`) and `receipt_hash` are persisted in `.decapod/governance.json` only on zero-failure verification; unsupported profiles, unapproved plans, and failed checks remain honestly classified (`Blocked` / `Failed` / `Incomplete`) with `kernel_receipt_sha256: None`.
+5. **Exact-Candidate Validation & Canonical Receipts:** `validate_and_commit` stages authored material, refreshes living-spec manifests (`specs.refresh`) when specs changed, records a Decapod checkpoint with `Decapod-Checkpoint` trailer (in-process for native, `decapod govern artifacts checkpoint` for process), commits in the isolated worktree, and runs Decapod validation with ZERO failure filtering. Canonical `ValidationReceipt` integrity (`validate_integrity()`) and `receipt_hash` are built from verified zero-failure `ValidationReport` outputs and persisted in `.decapod/governance.json` across both native and process transports; unsupported profiles (`READINESS_PROFILE_REQUIRED` / `READINESS_BLOCKED`), unapproved plans, and failed checks remain honestly classified (`Blocked` / `Failed` / `Incomplete`) with `kernel_receipt_sha256: None`.
 6. **Independent Authority Reconciliation & Recovery:** `reconcile_run_authority` independently re-reads live Git HEAD, tree SHA, dirty source files, accepted base SHA, live task lease custody (`todo::capture_execution_custody`), and cryptographic `ValidationReceipt` integrity from `.decapod/governance.json`, rejecting missing, forged, tampered, foreign, stale, historical, wrong-base, or expired-custody claims on load/restart and feeding `GET /v1/inbox`.
 
 ## Concurrency and Runtime Model
@@ -80,7 +81,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243`
+- Repository signal fingerprint: `cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (4 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

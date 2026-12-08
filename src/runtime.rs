@@ -868,12 +868,6 @@ impl PincherRuntime {
         let agent_id = opts
             .agent_id
             .clone()
-            .or_else(|| {
-                std::env::var("DECAPOD_AGENT_ID")
-                    .ok()
-                    .map(|v| v.trim().to_string())
-                    .filter(|v| !v.is_empty() && v != "unknown")
-            })
             .unwrap_or_else(|| self.default_agent_id.clone());
         let run_id = format!("run_{}", ulid::Ulid::new().to_string().to_lowercase());
         let intent_id = format!("int_{}", ulid::Ulid::new().to_string().to_lowercase());
