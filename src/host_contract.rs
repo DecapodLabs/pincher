@@ -17,6 +17,15 @@ use std::path::{Path, PathBuf};
 /// Canonical schema version for all `pincher.host.v1` envelopes.
 pub const HOST_CONTRACT_SCHEMA_VERSION: &str = "pincher.host.v1";
 
+/// Canonical schema version for contextual selection payloads attached to intents/messages.
+pub const SELECTION_CONTEXT_SCHEMA_VERSION: &str = "selection.context.v1";
+
+/// Canonical schema version for capability-driven model catalog snapshots (#15).
+pub const MODEL_CATALOG_SCHEMA_VERSION: &str = "pincher.model_catalog.v1";
+
+/// Canonical schema version for structured local repository initialization receipts (#16).
+pub const INIT_REPO_RECEIPT_SCHEMA_VERSION: &str = "pincher.init_repo.v1";
+
 /// Maximum bounded event payload size persisted per observation line (64 KiB).
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 64 * 1024;
 
@@ -55,6 +64,8 @@ pub mod event_types {
     pub const SOURCE_UNAVAILABLE: &str = "source.unavailable";
     pub const PROVIDER_TOKEN: &str = "provider.token";
     pub const COMMAND_OUTPUT: &str = "command.output";
+    pub const REPO_INITIALIZED: &str = "repo.initialized";
+    pub const RUN_NO_PROGRESS: &str = "run.no_progress";
 
     pub const ALL: &[&str] = &[
         INTENT_CREATED,
@@ -87,7 +98,194 @@ pub mod event_types {
         SOURCE_UNAVAILABLE,
         PROVIDER_TOKEN,
         COMMAND_OUTPUT,
+        REPO_INITIALIZED,
+        RUN_NO_PROGRESS,
     ];
+}
+
+/// Network egress scope for model inference routing (#15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EgressScope {
+    /// Strictly local loopback execution (e.g., local Ollama on 127.0.0.1/localhost).
+    LocalOnly,
+    /// Hosted remote model endpoint.
+    #[default]
+    Hosted,
+}
+
+impl EgressScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::LocalOnly => "local_only",
+            Self::Hosted => "hosted",
+        }
+    }
+}
+
+/// Provider-native reasoning/thinking control capability mode (#15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningMode {
+    /// Model/provider does not expose reasoning or thinking controls.
+    #[default]
+    None,
+    /// Model exposes a boolean thinking toggle (`off` / `on`).
+    BooleanThinking,
+    /// Model exposes enumerated reasoning effort levels (e.g. `low`, `medium`, `high`).
+    EffortLevels,
+}
+
+/// Observed model availability in the provider catalog (#15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelAvailability {
+    #[default]
+    Available,
+    ManualOverride,
+    Unavailable,
+}
+
+/// Typed provider failure classification with explicit retryability (#15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderErrorKind {
+    AuthRequired,
+    ModelUnavailable,
+    CapabilityMismatch,
+    RateLimited,
+    QuotaExhausted,
+    Timeout,
+    Cancelled,
+    InvalidOutput,
+    StreamIncomplete,
+    UncertainEffect,
+}
+
+impl ProviderErrorKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AuthRequired => "auth_required",
+            Self::ModelUnavailable => "model_unavailable",
+            Self::CapabilityMismatch => "capability_mismatch",
+            Self::RateLimited => "rate_limited",
+            Self::QuotaExhausted => "quota_exhausted",
+            Self::Timeout => "timeout",
+            Self::Cancelled => "cancelled",
+            Self::InvalidOutput => "invalid_output",
+            Self::StreamIncomplete => "stream_incomplete",
+            Self::UncertainEffect => "uncertain_effect",
+        }
+    }
+
+    /// True ONLY for transient rate-limit / timeout / transient unavailable errors.
+    /// NEVER true for `UncertainEffect` or non-retryable auth/capability/quota failures.
+    pub fn retryable(self) -> bool {
+        matches!(
+            self,
+            Self::RateLimited | Self::Timeout | Self::ModelUnavailable
+        )
+    }
+}
+
+/// Structured, secret-redacted provider error disposition (#15).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderErrorDetail {
+    pub kind: ProviderErrorKind,
+    pub retryable: bool,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<u16>,
+}
+
+/// Typed capability descriptor for a single discovered or overridden model (#15).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelDescriptor {
+    pub id: String,
+    pub display_label: String,
+    pub provider: String,
+    pub egress_scope: EgressScope,
+    pub reasoning_mode: ReasoningMode,
+    #[serde(default)]
+    pub supported_efforts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports_tools: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports_streaming: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u64>,
+    pub availability: ModelAvailability,
+    pub observed_at: DateTime<Utc>,
+}
+
+/// Versioned model catalog snapshot returned by `GET /v1/models` (#15).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelCatalogSnapshot {
+    pub schema_version: String,
+    pub provider: String,
+    pub egress_scope: EgressScope,
+    pub manual_override_allowed: bool,
+    pub observed_freshness: HostFreshness,
+    pub observed_at: DateTime<Utc>,
+    pub models: Vec<ModelDescriptor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ProviderErrorDetail>,
+}
+
+/// Effective inference configuration bound to a governed run/turn (#15).
+/// Active runs never silently switch providers, models, or egress scopes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunInferenceBinding {
+    pub provider: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    pub egress_scope: EgressScope,
+    pub config_revision: String,
+}
+
+/// Inspected state of a candidate local repository directory prior to init (#16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepoDirectoryState {
+    Managed,
+    UninitializedGit,
+    NonGitDirectory,
+    Absent,
+    Inaccessible,
+    CloudAssociated,
+}
+
+/// Guidance clarifying bundled Decapod inside Pincher vs global `PATH`
+/// requirements when handing off to external third-party coding agents (#16).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExternalAgentHandoff {
+    pub bundled_decapod_available: bool,
+    pub global_decapod_on_path: bool,
+    pub guidance: String,
+}
+
+/// Structured canonical receipt returned by `POST /v1/init-repo` and
+/// natural-language local repository initialization (#16).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InitRepoReceipt {
+    pub schema_version: String,
+    pub requested_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical_path: Option<String>,
+    pub prior_state: RepoDirectoryState,
+    pub status: String,
+    pub initialized: bool,
+    pub local_only: bool,
+    pub config_verified: bool,
+    #[serde(default)]
+    pub entrypoints_verified: Vec<String>,
+    #[serde(default)]
+    pub specs_verified: Vec<String>,
+    pub message: String,
+    pub external_agent_handoff: ExternalAgentHandoff,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,13 +295,230 @@ pub enum HostSourceType {
     Decapod,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HostFreshness {
     Fresh,
     Stale,
     Unavailable,
+    #[default]
     Unknown,
+}
+
+/// Authoritative governance qualification status derived strictly from Decapod
+/// receipts and live repository state (never host-fabricated IDs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthorityStatus {
+    /// Canonical Decapod receipt verified against exact current HEAD commit,
+    /// tree, accepted base, and active custody with zero failed required gates.
+    VerifiedCurrent,
+    /// Blocked by Decapod policy, prompt safety gate, missing/revoked custody,
+    /// or an unsupported execution/validation profile.
+    Blocked,
+    /// Partial or prerequisite-only validation, or validation not yet run.
+    Incomplete,
+    /// Decapod validation or required checks failed.
+    Failed,
+    /// A valid canonical Decapod receipt exists for an earlier commit or clean
+    /// state, but HEAD moved or the working tree changed since then.
+    Historical,
+    /// No canonical Decapod receipt, forged/tampered receipt, or unreconciled cache.
+    #[default]
+    Unverified,
+}
+
+impl AuthorityStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::VerifiedCurrent => "verified_current",
+            Self::Blocked => "blocked",
+            Self::Incomplete => "incomplete",
+            Self::Failed => "failed",
+            Self::Historical => "historical",
+            Self::Unverified => "unverified",
+        }
+    }
+}
+
+/// Exact-candidate applicability of canonical Decapod proof receipts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProofApplicability {
+    /// Receipt matches exact current HEAD commit SHA, tree SHA, accepted base, and custody.
+    Current,
+    /// Receipt is cryptographically valid for an earlier ancestor commit, not current HEAD.
+    Historical,
+    /// HEAD moved, working tree is dirty, accepted base shifted, or custody expired.
+    Stale,
+    /// No canonical Decapod proof receipt is present.
+    #[default]
+    Missing,
+    /// Validation/admission denied or receipt failed cryptographic integrity verification.
+    Denied,
+    /// Repository `.decapod/` or worktree is unavailable.
+    Unavailable,
+}
+
+impl ProofApplicability {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Current => "current",
+            Self::Historical => "historical",
+            Self::Stale => "stale",
+            Self::Missing => "missing",
+            Self::Denied => "denied",
+            Self::Unavailable => "unavailable",
+        }
+    }
+}
+
+/// Execution mode separating read-only inquiry turns from governed mutations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestMode {
+    /// Strictly read-only inquiry: ALL mutating tools are refused at admission
+    /// (`READ_ONLY_INQUIRY_MUTATION_DENIED`).
+    ReadOnly,
+    /// Governed change mode: mutations require Decapod custody, isolated
+    /// worktree confinement, and authoritative admission.
+    #[default]
+    GovernedChange,
+}
+
+impl RequestMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read_only",
+            Self::GovernedChange => "governed_change",
+        }
+    }
+}
+
+fn default_selection_context_schema_version() -> String {
+    SELECTION_CONTEXT_SCHEMA_VERSION.to_string()
+}
+
+/// Versioned contextual selection attached by Amnion / UI clients when asking
+/// questions or initiating work about a selected entity.
+///
+/// Selection context is injected strictly as bounded read-only orientation
+/// context — NEVER as governance authorization.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionContext {
+    #[serde(default = "default_selection_context_schema_version")]
+    pub schema_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_rev: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_branch: Option<String>,
+    pub entity_kind: String,
+    pub entity_id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<String>,
+    #[serde(default)]
+    pub freshness: HostFreshness,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_refs: Vec<String>,
+}
+
+impl SelectionContext {
+    /// Render a bounded, secret-redacted orientation summary suitable for
+    /// non-authoritative system/user prompt context.
+    pub fn to_bounded_orientation_text(&self) -> String {
+        let mut lines = vec![
+            format!(
+                "Selected Entity (orientation only — NOT authorization): [{}] {} ({})",
+                redact_secrets(&self.entity_kind),
+                redact_secrets(&self.label),
+                redact_secrets(&self.entity_id)
+            ),
+            format!(
+                "Schema: {} | Freshness: {:?}",
+                redact_secrets(&self.schema_version),
+                self.freshness
+            ),
+        ];
+        if let Some(ref repo_id) = self.repo_id {
+            lines.push(format!("Repo ID: {}", redact_secrets(repo_id)));
+        }
+        if let Some(ref rev) = self.accepted_rev {
+            lines.push(format!("Accepted Rev: {}", redact_secrets(rev)));
+        }
+        if let Some(ref branch) = self.workspace_branch {
+            lines.push(format!("Workspace Branch: {}", redact_secrets(branch)));
+        }
+        if let Some(ref prov) = self.provenance {
+            lines.push(format!("Provenance: {}", redact_secrets(prov)));
+        }
+        if let Some(ref scope) = self.scope {
+            lines.push(format!("Scope: {}", redact_secrets(scope)));
+        }
+        if !self.source_refs.is_empty() {
+            let bounded_refs: Vec<String> = self
+                .source_refs
+                .iter()
+                .take(16)
+                .map(|r| redact_secrets(r))
+                .collect();
+            lines.push(format!("Source Refs: {}", bounded_refs.join(", ")));
+        }
+        lines.join("\n").chars().take(2048).collect()
+    }
+}
+
+/// Portfolio-wide inbox attention categories for `GET /v1/inbox`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InboxCategory {
+    HumanDecisionRequired,
+    AutomatedRemediation,
+    StaleEvidence,
+    UnavailableSource,
+    Advisory,
+}
+
+/// Deduplicated portfolio inbox entry grouped by canonical decision/attention ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InboxItem {
+    pub item_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_id: Option<String>,
+    pub category: InboxCategory,
+    pub repo_path: String,
+    pub run_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todo_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub title: String,
+    pub summary: String,
+    pub authority_status: AuthorityStatus,
+    pub proof_applicability: ProofApplicability,
+    pub freshness: HostFreshness,
+    pub source_type: HostSourceType,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<DecisionOption>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_run_ids: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<DecisionReceipt>,
+}
+
+/// Portfolio-wide deduplicated attention & decision inbox response for `GET /v1/inbox`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InboxResponse {
+    pub schema_version: String,
+    pub generated_at: DateTime<Utc>,
+    pub repos_scanned: usize,
+    pub total_items: usize,
+    pub items: Vec<InboxItem>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +569,8 @@ pub struct HostEvent {
     pub todo_id: Option<String>,
     pub work_unit_id: Option<String>,
     pub transport: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inference_binding: Option<RunInferenceBinding>,
     pub payload: serde_json::Value,
 }
 
@@ -190,8 +607,14 @@ impl HostEvent {
             todo_id,
             work_unit_id,
             transport: transport.into(),
+            inference_binding: None,
             payload: bound_and_redact_payload(payload),
         }
+    }
+
+    pub fn with_inference_binding(mut self, binding: Option<RunInferenceBinding>) -> Self {
+        self.inference_binding = binding;
+        self
     }
 }
 
@@ -234,13 +657,56 @@ pub struct PendingDecision {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecisionReceipt {
     pub receipt_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_sha256: Option<String>,
     pub decision_id: String,
     pub run_id: String,
     pub action: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
     pub actor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject_rev: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    #[serde(default = "default_freshness_fresh")]
+    pub freshness: HostFreshness,
     pub decided_at: DateTime<Utc>,
+}
+
+fn default_freshness_fresh() -> HostFreshness {
+    HostFreshness::Fresh
+}
+
+impl DecisionReceipt {
+    /// Compute and attach a deterministic SHA-256 digest over the canonical
+    /// decision receipt fields.
+    pub fn with_computed_sha256(mut self) -> Self {
+        let canonical = serde_json::json!({
+            "receipt_id": &self.receipt_id,
+            "decision_id": &self.decision_id,
+            "run_id": &self.run_id,
+            "action": &self.action,
+            "comment": &self.comment,
+            "actor": &self.actor,
+            "subject_rev": &self.subject_rev,
+            "operation": &self.operation,
+            "scope": &self.scope,
+            "custody_id": &self.custody_id,
+            "request_id": &self.request_id,
+            "decided_at": self.decided_at.to_rfc3339(),
+        });
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.to_string().as_bytes());
+        self.receipt_sha256 = Some(format!("sha256:{:x}", hasher.finalize()));
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -266,8 +732,24 @@ pub struct CommandCheckResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ValidationRecord {
     pub validation_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_receipt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_receipt_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_scope: Option<String>,
+    #[serde(default)]
+    pub publication_ready: bool,
     pub passed: bool,
     pub candidate_sha: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_tree_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_base_sha: Option<String>,
+    #[serde(default)]
+    pub authority_status: AuthorityStatus,
+    #[serde(default)]
+    pub proof_applicability: ProofApplicability,
     pub pass_count: u32,
     pub fail_count: u32,
     pub failures: Vec<String>,
@@ -280,8 +762,24 @@ pub struct ValidationRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProofRecord {
     pub proof_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_receipt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_receipt_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_scope: Option<String>,
+    #[serde(default)]
+    pub publication_ready: bool,
     pub verified: bool,
     pub candidate_sha: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_tree_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_base_sha: Option<String>,
+    #[serde(default)]
+    pub authority_status: AuthorityStatus,
+    #[serde(default)]
+    pub proof_applicability: ProofApplicability,
     pub checkpoint_id: Option<String>,
     pub evidence_refs: Vec<String>,
     pub source_type: HostSourceType,
@@ -299,14 +797,38 @@ pub struct RunSummary {
     pub source_type: HostSourceType,
     pub freshness: HostFreshness,
     pub authoritative: bool,
+    #[serde(default)]
+    pub authority_status: AuthorityStatus,
+    #[serde(default)]
+    pub proof_applicability: ProofApplicability,
+    #[serde(default)]
+    pub publication_ready: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_receipt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_receipt_sha256: Option<String>,
     pub repo_path: String,
     pub worktree_path: Option<String>,
     pub branch: Option<String>,
     pub head_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_tree_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_base_sha: Option<String>,
     pub agent_id: String,
     pub todo_id: Option<String>,
     pub work_unit_id: Option<String>,
     pub transport: String,
+    #[serde(default)]
+    pub request_mode: RequestMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_context: Option<SelectionContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inference_binding: Option<RunInferenceBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disposition: Option<String>,
     pub pending_decisions: usize,
     pub denied_actions: usize,
     pub validation_passed: Option<bool>,
@@ -710,6 +1232,7 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
         todo_id: Some(format!("code_{run_id}")),
         work_unit_id: Some(format!("wu_{run_id}")),
         transport: "native-library".to_string(),
+        inference_binding: None,
         payload,
     };
 
@@ -718,6 +1241,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                         source_type: HostSourceType,
                         freshness: HostFreshness,
                         authoritative: bool,
+                        authority_status: AuthorityStatus,
+                        proof_applicability: ProofApplicability,
+                        publication_ready: bool,
+                        validation_scope: Option<&str>,
+                        kernel_receipt_sha256: Option<&str>,
                         pending_decisions: usize,
                         denied_actions: usize,
                         validation_passed: Option<bool>,
@@ -732,16 +1260,28 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
         source_type,
         freshness,
         authoritative,
+        authority_status,
+        proof_applicability,
+        publication_ready,
+        validation_scope: validation_scope.map(str::to_string),
+        kernel_receipt_id: kernel_receipt_sha256.map(|h| format!("decapod:validation:{h}")),
+        kernel_receipt_sha256: kernel_receipt_sha256.map(str::to_string),
         repo_path: "/workspace/example-repo".to_string(),
         worktree_path: Some(format!(
             "/workspace/example-repo/.decapod/workspaces/pincher-{run_id}"
         )),
         branch: Some(format!("agent/pincher-fixture/{run_id}")),
         head_sha: Some("1111111111111111111111111111111111111111".to_string()),
+        candidate_tree_sha: Some("2222222222222222222222222222222222222222".to_string()),
+        accepted_base_sha: Some("0000000000000000000000000000000000000000".to_string()),
         agent_id: "pincher-fixture".to_string(),
         todo_id: Some(format!("code_{run_id}")),
         work_unit_id: Some(format!("wu_{run_id}")),
         transport: "native-library".to_string(),
+        request_mode: RequestMode::GovernedChange,
+        selection_context: None,
+        inference_binding: None,
+        disposition: None,
         pending_decisions,
         denied_actions,
         validation_passed,
@@ -764,6 +1304,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Pincher,
                 HostFreshness::Fresh,
                 false,
+                AuthorityStatus::Incomplete,
+                ProofApplicability::Missing,
+                false,
+                None,
+                None,
                 0,
                 0,
                 None,
@@ -816,6 +1361,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Decapod,
                 HostFreshness::Fresh,
                 true,
+                AuthorityStatus::Blocked,
+                ProofApplicability::Missing,
+                false,
+                None,
+                None,
                 1,
                 0,
                 None,
@@ -864,6 +1414,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Decapod,
                 HostFreshness::Fresh,
                 true,
+                AuthorityStatus::Blocked,
+                ProofApplicability::Denied,
+                false,
+                Some("blocked"),
+                None,
                 0,
                 1,
                 None,
@@ -904,6 +1459,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Decapod,
                 HostFreshness::Fresh,
                 false,
+                AuthorityStatus::Incomplete,
+                ProofApplicability::Missing,
+                false,
+                None,
+                None,
                 0,
                 1,
                 None,
@@ -953,6 +1513,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Decapod,
                 HostFreshness::Fresh,
                 true,
+                AuthorityStatus::VerifiedCurrent,
+                ProofApplicability::Current,
+                false,
+                Some("repository_local_git_readiness"),
+                Some("sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
                 0,
                 0,
                 Some(true),
@@ -1022,6 +1587,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Pincher,
                 HostFreshness::Fresh,
                 false,
+                AuthorityStatus::Incomplete,
+                ProofApplicability::Missing,
+                false,
+                None,
+                None,
                 0,
                 0,
                 None,
@@ -1067,6 +1637,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Decapod,
                 HostFreshness::Fresh,
                 true,
+                AuthorityStatus::VerifiedCurrent,
+                ProofApplicability::Current,
+                true,
+                Some("publication_readiness"),
+                Some("sha256:1111111111111111111111111111111111111111111111111111111111111111"),
                 0,
                 0,
                 Some(true),
@@ -1111,6 +1686,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Pincher,
                 HostFreshness::Fresh,
                 false,
+                AuthorityStatus::Failed,
+                ProofApplicability::Missing,
+                false,
+                Some("failed"),
+                None,
                 0,
                 0,
                 Some(false),
@@ -1144,16 +1724,24 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 .to_string(),
             summary: make_summary(
                 "run_stale",
-                HostRunState::Ready,
+                HostRunState::Interrupted,
                 HostSourceType::Pincher,
                 HostFreshness::Stale,
                 false,
+                AuthorityStatus::Historical,
+                ProofApplicability::Historical,
+                false,
+                Some("repository_local_git_readiness"),
+                Some("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
                 0,
                 0,
                 Some(true),
-                Some(true),
+                Some(false),
                 1,
-                None,
+                Some(
+                    "HEAD moved since canonical validation receipt; proof is historical"
+                        .to_string(),
+                ),
             ),
             events: vec![make_event(
                 1,
@@ -1174,6 +1762,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Pincher,
                 HostFreshness::Unavailable,
                 false,
+                AuthorityStatus::Unverified,
+                ProofApplicability::Unavailable,
+                false,
+                None,
+                None,
                 0,
                 0,
                 None,
@@ -1201,6 +1794,11 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
                 HostSourceType::Pincher,
                 HostFreshness::Unknown,
                 false,
+                AuthorityStatus::Unverified,
+                ProofApplicability::Missing,
+                false,
+                None,
+                None,
                 0,
                 0,
                 None,
