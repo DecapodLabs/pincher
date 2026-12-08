@@ -113,6 +113,11 @@
       "id": "cp_19_01_host_contract",
       "summary": "Add typed irreducible-gate fields, canonical_ack_sha256, and run.paused event (#19)",
       "input_digest": "sha256:42ccc5d6e636c441f366692d1d789a18c20f2843e7aa290de757ff5324f11577"
+    },
+    {
+      "id": "cp_19_02_kernel_adapter",
+      "summary": "Add autonomous blocker recovery, decision consumption, and fail-closed Cloud verification (#19)",
+      "input_digest": "sha256:db4a536f0da1bd57697eebdde0ca2be20f73d6eb9db5160d06e052f2f3676845"
     }
   ],
   "intents": {
