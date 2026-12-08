@@ -134,6 +134,11 @@
       "id": "cp_p18_05_spec_interfaces",
       "summary": "docs(specs): update INTERFACES.md for typed decapod 0.180.4 process RPC contracts (#18)",
       "input_digest": "sha256:ec5927ecf2c2560fa2e65364e6a0dd924abf70f06d6fe030594d8f5d23b5b84a"
+    },
+    {
+      "id": "cp_p18_06_spec_architecture",
+      "summary": "docs(specs): update ARCHITECTURE.md for decapod 0.180.4 process parity and checkpoint flow (#18)",
+      "input_digest": "sha256:81c5cb60d27f915149b101e34bc6f998c51bf039a81eda3e4931bd3d85cc651d"
     }
   ],
   "intents": {
