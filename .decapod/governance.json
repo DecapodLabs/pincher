@@ -139,6 +139,11 @@
       "id": "cp_p18_06_spec_architecture",
       "summary": "docs(specs): update ARCHITECTURE.md for decapod 0.180.4 process parity and checkpoint flow (#18)",
       "input_digest": "sha256:81c5cb60d27f915149b101e34bc6f998c51bf039a81eda3e4931bd3d85cc651d"
+    },
+    {
+      "id": "cp_p18_07_spec_security",
+      "summary": "docs(specs): update SECURITY.md for actor principal binding and capability fail-closed checks (#18)",
+      "input_digest": "sha256:5a38ab82ad0c200fab25f886e263b83784671a5f4f68e7387ebd84ba07359104"
     }
   ],
   "intents": {
