@@ -29,7 +29,8 @@ Pincher (`v0.3.0`) is the intrinsically governed Rust agent runtime bridging hum
 | Exposing API keys or session secrets | Any secret appears in `HostEvent`, `RunDetail`, HTTP responses, `Debug` output, or child command environments |
 
 ## Acceptance Criteria
-- [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (`50/50` across unit, `governed_run_contract`, `runtime_mvp`, `authority_parity`, and `provider_and_init`, including `#18` external SHA-256 verified `decapod v0.180.4` process lifecycle, competing custody, actor mismatch, capability negotiation, repair loop, cancellation, and canonical receipt parity) pass cleanly.
+- [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (`57/57` across unit, `governed_run_contract`, `runtime_mvp`, `authority_parity`, `provider_and_init`, and `decision_recovery`, including `#18` external SHA-256 verified `decapod v0.180.4` process lifecycle and `#19` independent Local/Cloud decision consumption, fail-closed expiry/stale/foreign/idempotency checks, Amnion-aligned handoff/pause routes & `canonical_ack_sha256`, cold-restart continuation, and ordinary no-human-intervention Decapod recovery across both native and process transports) pass cleanly.
+- [x] Independent human decisions & autonomous Decapod recovery (`#19`): irreducible human-authority gates emit typed `PendingDecision` payloads with ZERO terminal CLI handoffs or `operator` impersonation, Cloud gates reject bare UI clicks fail-closed (`CLOUD_AUTHORITY_UNVERIFIED`), ordinary maintenance blockers (`OUT_OF_SYNC_SPECS`, `SESSION_REQUIRED`, `EXECUTION_CUSTODY_STALE`) recover autonomously across native and process transports, and `POST /v1/runs/{run_id}/{decisions,handoff,pause}` enforce Amnion #6 compatibility.
 - [x] Native embedded Decapod runs end-to-end with zero external `decapod` binary on `PATH`, and `ProcessDecapodAdapter` + `RpcClient` emit exact pinned `decapod = "=0.180.4"` typed RPC schemas (`TodoClaimParams` without legacy `agent`, `TodoAddParams`, `WorkspaceEnsureParams`, `WorkspaceStatusParams`, `ContextResolveParams`, `ContextCapsuleQueryParams`, `StoreUpsertParams`, `StoreQueryParams`, `ValidateRunParams`) with strict actor-principal validation, explicit capability negotiation, and zero native fallback (`#18`).
 - [x] Zero failure filtering: unsupported profiles, unapproved plans, failed gates, forged/tampered/foreign receipts, dirty worktrees, moved HEAD, base drift, and expired/conflicting custody fail closed with exact `AuthorityStatus` and `ProofApplicability`.
 - [x] `RequestMode::ReadOnly` refuses all mutating tools (`READ_ONLY_INQUIRY_MUTATION_DENIED`), `SelectionContext` injects read-only orientation only, `GET /v1/inbox` returns a deduplicated portfolio attention inbox, `GET /v1/models` discovers live/local models with honest reasoning capabilities (`#15`), and `POST /v1/init-repo` executes canonical local `decapod init` with verified readback (`#16`).
@@ -56,15 +57,15 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 33 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (24), `tests/` (4)
-- Core modules: 9 | Workflows: 1 | Integration targets: 4
+- Tracked significant codebase files: 34 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (24), `tests/` (5)
+- Core modules: 9 | Workflows: 1 | Integration targets: 5
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (4 files)
+- Repository signal fingerprint: `ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (5 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

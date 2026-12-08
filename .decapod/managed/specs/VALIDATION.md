@@ -40,14 +40,14 @@ These declarations select authoring and proof obligations; they do not attest im
 ## Codebase Contract Snapshot
 
 - CI workflows (1): `.github/workflows/decapod-validate.yml`
-- Integration test targets (4): `tests/authority_parity.rs`, `tests/governed_run_contract.rs`, `tests/provider_and_init.rs`, `tests/runtime_mvp.rs`
+- Integration test targets (5): `tests/authority_parity.rs`, `tests/decision_recovery.rs`, `tests/governed_run_contract.rs`, `tests/provider_and_init.rs`, `tests/runtime_mvp.rs`
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (4 files)
+- Repository signal fingerprint: `ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (5 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

@@ -21,12 +21,13 @@ use crate::governed_run::{
     ValidationEvidenceRef,
 };
 use crate::host_contract::{
-    AuthorityStatus, CommandCheckResult, DecisionOption, ExternalAgentHandoff, HostFreshness,
-    HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION, InitRepoReceipt, ProofApplicability,
-    ProofRecord, RepoDirectoryState, ValidationRecord, redact_secrets, redact_secrets_with_extra,
+    AuthorityStatus, CommandCheckResult, DecisionOption, DecisionReceipt, ExternalAgentHandoff,
+    HostFreshness, HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION, InitRepoReceipt,
+    PendingDecision, ProofApplicability, ProofRecord, RepoDirectoryState, ValidationRecord,
+    redact_secrets, redact_secrets_with_extra,
 };
 use anyhow::{Context, Result, anyhow};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use decapod_kernel::{
     core::{
         action_admission::{self, KernelCustodyContext},
@@ -54,7 +55,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Transport identifier reported on every `pincher.host.v1` event.
@@ -219,6 +220,70 @@ pub struct AuthorityReconciliation {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveryOutcome {
+    pub recovered: bool,
+    pub blocker_code: String,
+    pub action_taken: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionExecutionOutcome {
+    pub executed: bool,
+    pub action_taken: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation: Option<CheckpointValidationOutcome>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CloudDecisionEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_decision_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority_generation: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_generation_matches: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudVerificationOutcome {
+    pub verified: bool,
+    pub status: String,
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority_basis: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_decision_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority_generation: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// Pluggable independent Cloud decision verifier callback.
+/// Pincher NEVER self-approves Cloud gates; when unset, Cloud verification fails closed.
+pub type CloudDecisionVerifier = Arc<
+    dyn Fn(&PendingDecision, Option<&CloudDecisionEvidence>) -> CloudVerificationOutcome
+        + Send
+        + Sync,
+>;
+
 /// Core governance kernel interface consumed by Pincher's autonomous runtime.
 pub trait GovernanceKernel: Send + Sync {
     fn transport(&self) -> GovernanceTransport;
@@ -285,6 +350,37 @@ pub trait GovernanceKernel: Send + Sync {
         validation: Option<&ValidationRecord>,
         proof: Option<&ProofRecord>,
     ) -> AuthorityReconciliation;
+    /// Autonomously execute ordinary, agent-recoverable Decapod maintenance
+    /// (`specs.refresh`, basic-trust `session.acquire`, `todo.renew_lease`,
+    /// workspace custody re-verification) without human CLI handoffs (#19).
+    /// NEVER self-approves irreducible human-authority gates or impersonates `operator`.
+    fn recover_ordinary_blocker(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        blocker_code: &str,
+    ) -> Result<RecoveryOutcome>;
+    /// Consume an independently authorized human decision receipt, execute the
+    /// admitted Decapod operation, and read back canonical proof state (#19).
+    #[allow(clippy::too_many_arguments)]
+    fn consume_decision_and_execute(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        decision: &PendingDecision,
+        receipt: &DecisionReceipt,
+        run_project_tests: bool,
+    ) -> Result<DecisionExecutionOutcome>;
+    /// Independently verify a Cloud-channel decision receipt fail-closed (#19).
+    fn verify_cloud_decision(
+        &self,
+        decision: &PendingDecision,
+        evidence: Option<&CloudDecisionEvidence>,
+    ) -> CloudVerificationOutcome;
 }
 
 /// Native embedded Decapod adapter using the compiled-in `decapod_kernel` crate.
@@ -294,8 +390,10 @@ pub struct NativeDecapodAdapter {
     repo_root: Option<PathBuf>,
     agent_id: String,
     session_password: Option<String>,
+    dynamic_session_password: Arc<Mutex<Option<String>>>,
     session_token: Option<String>,
     worker_binary: Option<PathBuf>,
+    cloud_verifier: Option<CloudDecisionVerifier>,
 }
 
 impl fmt::Debug for NativeDecapodAdapter {
@@ -305,13 +403,17 @@ impl fmt::Debug for NativeDecapodAdapter {
             .field("agent_id", &self.agent_id)
             .field(
                 "session_password",
-                &self.session_password.as_ref().map(|_| "[REDACTED]"),
+                &self
+                    .current_session_password()
+                    .as_ref()
+                    .map(|_| "[REDACTED]"),
             )
             .field(
                 "session_token",
                 &self.session_token.as_ref().map(|_| "[REDACTED]"),
             )
             .field("worker_binary", &self.worker_binary)
+            .field("cloud_verifier_configured", &self.cloud_verifier.is_some())
             .finish()
     }
 }
@@ -338,6 +440,7 @@ impl NativeDecapodAdapter {
             repo_root: None,
             agent_id: agent,
             session_password: std::env::var("DECAPOD_SESSION_PASSWORD").ok(),
+            dynamic_session_password: Arc::new(Mutex::new(None)),
             session_token: env_token.or_else(|| {
                 Some(format!(
                     "local_{}",
@@ -345,6 +448,7 @@ impl NativeDecapodAdapter {
                 ))
             }),
             worker_binary: auto_worker,
+            cloud_verifier: None,
         }
     }
 
@@ -372,14 +476,31 @@ impl NativeDecapodAdapter {
         self
     }
 
+    /// Attach an independent Cloud decision verifier callback (#19).
+    pub fn with_cloud_verifier(mut self, verifier: CloudDecisionVerifier) -> Self {
+        self.cloud_verifier = Some(verifier);
+        self
+    }
+
+    fn current_session_password(&self) -> Option<String> {
+        if let Ok(guard) = self.dynamic_session_password.lock()
+            && let Some(ref pw) = *guard
+            && !pw.trim().is_empty()
+        {
+            return Some(pw.clone());
+        }
+        self.session_password.clone()
+    }
+
     pub fn execute_rpc(
         &self,
         cwd: &Path,
         op: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value> {
+        let active_password = self.current_session_password();
         let mut extra_secrets: Vec<&str> = Vec::new();
-        if let Some(ref pw) = self.session_password {
+        if let Some(ref pw) = active_password {
             extra_secrets.push(pw.as_str());
         }
         if let Some(ref tok) = self.session_token {
@@ -407,7 +528,7 @@ impl NativeDecapodAdapter {
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            if let Some(ref pw) = self.session_password {
+            if let Some(ref pw) = active_password {
                 cmd.env("DECAPOD_SESSION_PASSWORD", pw);
             }
             let out = cmd
@@ -428,7 +549,7 @@ impl NativeDecapodAdapter {
         let req = decapod_kernel::LibraryRpcRequest {
             cwd: cwd.to_path_buf(),
             agent_id: self.agent_id.clone(),
-            session_password: self.session_password.clone(),
+            session_password: active_password.clone(),
             op: op.to_string(),
             params,
             request_id: Some(format!(
@@ -874,13 +995,14 @@ impl GovernanceKernel for NativeDecapodAdapter {
                 && let Some(ref worker_bin) = self.worker_binary
                 && worker_bin.exists()
             {
+                let active_pw = self.current_session_password();
                 run_linked_validation_worker(
                     worker_bin,
                     &store.root,
                     repo_root,
                     worktree_root,
                     agent_id,
-                    self.session_password.as_deref(),
+                    active_pw.as_deref(),
                 )
             } else {
                 decapod_validate::run_validation(
@@ -1059,6 +1181,208 @@ impl GovernanceKernel for NativeDecapodAdapter {
             proof,
         )
     }
+
+    fn recover_ordinary_blocker(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        blocker_code: &str,
+    ) -> Result<RecoveryOutcome> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        reject_operator_impersonation(agent_id)?;
+        let code = blocker_code.trim().to_ascii_uppercase();
+        if is_irreducible_human_blocker(&code) {
+            return Ok(RecoveryOutcome {
+                recovered: false,
+                blocker_code: code,
+                action_taken: "none".to_string(),
+                detail: "irreducible human-authority gate cannot be self-recovered by runtime"
+                    .to_string(),
+            });
+        }
+
+        match code.as_str() {
+            "OUT_OF_SYNC_SPECS" | "SPECS_OUT_OF_SYNC" | "STALE_SPECS_FINGERPRINT" => {
+                project_specs::refresh_specs_manifest(worktree_root, &[]).map_err(|e| {
+                    anyhow!(
+                        "native specs.refresh failed during recovery: {}",
+                        redact_secrets(&e.to_string())
+                    )
+                })?;
+                Ok(RecoveryOutcome {
+                    recovered: true,
+                    blocker_code: code,
+                    action_taken: "specs.refresh".to_string(),
+                    detail: "Refreshed Decapod living-specs manifest via native kernel".to_string(),
+                })
+            }
+            "SESSION_REQUIRED" | "SESSION_MISSING" | "SESSION_EXPIRED" => {
+                let receipt = decapod_kernel::acquire_session_library(
+                    worktree_root,
+                    agent_id,
+                    self.current_session_password().as_deref(),
+                    None,
+                )
+                .map_err(|e| {
+                    anyhow!(
+                        "native session.acquire failed during recovery: {}",
+                        redact_secrets(&e.to_string())
+                    )
+                })?;
+                if !receipt.session_password.trim().is_empty()
+                    && let Ok(mut guard) = self.dynamic_session_password.lock()
+                {
+                    *guard = Some(receipt.session_password);
+                }
+                Ok(RecoveryOutcome {
+                    recovered: true,
+                    blocker_code: code,
+                    action_taken: "session.acquire".to_string(),
+                    detail: format!(
+                        "Acquired basic-trust Decapod session for `{agent_id}` (reused={})",
+                        receipt.reused
+                    ),
+                })
+            }
+            "EXECUTION_CUSTODY_STALE"
+            | "VALIDATION_HISTORY_TASK_STALE"
+            | "LEASE_EXPIRED"
+            | "TASK_LEASE_EXPIRED" => {
+                let store_root = repo_root.join(".decapod").join("data");
+                todo::renew_claim_lease(&store_root, task_id, agent_id, Some(3600)).map_err(
+                    |e| {
+                        anyhow!(
+                            "native todo.renew_claim_lease failed for {task_id}: {}",
+                            redact_secrets(&e.to_string())
+                        )
+                    },
+                )?;
+                Ok(RecoveryOutcome {
+                    recovered: true,
+                    blocker_code: code,
+                    action_taken: "todo.renew_lease".to_string(),
+                    detail: format!(
+                        "Renewed exclusive Decapod task lease on `{task_id}` for `{agent_id}`"
+                    ),
+                })
+            }
+            "WORKTREE_DETACHED" | "WORKSPACE_CUSTODY_REATTACH" => {
+                let _status = workspace::get_workspace_status(worktree_root).map_err(|e| {
+                    anyhow!(
+                        "native workspace.status failed during custody re-attachment: {}",
+                        redact_secrets(&e.to_string())
+                    )
+                })?;
+                let store_root = repo_root.join(".decapod").join("data");
+                todo::renew_claim_lease(&store_root, task_id, agent_id, Some(3600)).map_err(
+                    |e| {
+                        anyhow!(
+                            "native todo.renew_claim_lease failed during custody re-attachment: {}",
+                            redact_secrets(&e.to_string())
+                        )
+                    },
+                )?;
+                Ok(RecoveryOutcome {
+                    recovered: true,
+                    blocker_code: code,
+                    action_taken: "workspace.reattach".to_string(),
+                    detail: format!(
+                        "Re-verified worktree status and renewed task custody `{task_id}` for `{agent_id}`"
+                    ),
+                })
+            }
+            _ => Ok(RecoveryOutcome {
+                recovered: false,
+                blocker_code: code,
+                action_taken: "none".to_string(),
+                detail: "blocker is not an ordinary agent-recoverable Decapod maintenance step"
+                    .to_string(),
+            }),
+        }
+    }
+
+    fn consume_decision_and_execute(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        decision: &PendingDecision,
+        receipt: &DecisionReceipt,
+        run_project_tests: bool,
+    ) -> Result<DecisionExecutionOutcome> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        reject_operator_impersonation(agent_id)?;
+        let action = receipt.action.trim().to_ascii_lowercase();
+        if !matches!(action.as_str(), "approve" | "approved" | "grant") {
+            return Ok(DecisionExecutionOutcome {
+                executed: false,
+                action_taken: "none".to_string(),
+                validation: None,
+                detail: format!(
+                    "decision `{}` action `{}` is non-approval; no Decapod mutation executed",
+                    decision.decision_id, action
+                ),
+            });
+        }
+
+        let is_contract_gate = decision.category == "repository_contract_transition"
+            || decision.scope.as_deref() == Some("repo.pr-readiness.v1");
+        let is_plan_gate = decision.category == "plan_approval"
+            || decision.scope.as_deref() == Some("workbranch.plan.approve");
+
+        if !is_contract_gate {
+            self.approve_workbranch_plan(worktree_root)?;
+        }
+
+        if is_contract_gate || is_plan_gate {
+            let outcome = self.checkpoint_and_validate(
+                repo_root,
+                worktree_root,
+                agent_id,
+                task_id,
+                &format!("Apply authorized decision {}", decision.decision_id),
+                &format!(
+                    "Consumed decision {} ({})",
+                    decision.decision_id, receipt.receipt_id
+                ),
+                run_project_tests,
+            )?;
+            return Ok(DecisionExecutionOutcome {
+                executed: true,
+                action_taken: if is_contract_gate {
+                    "validate.with_decision".to_string()
+                } else {
+                    "plan.approve_and_validate".to_string()
+                },
+                validation: Some(outcome),
+                detail: format!(
+                    "Consumed authorized decision `{}` and read back canonical Decapod validation receipt",
+                    decision.decision_id
+                ),
+            });
+        }
+
+        Ok(DecisionExecutionOutcome {
+            executed: true,
+            action_taken: "govern.plan.approve".to_string(),
+            validation: None,
+            detail: format!(
+                "Consumed decision `{}` and advanced workbranch governance plan",
+                decision.decision_id
+            ),
+        })
+    }
+
+    fn verify_cloud_decision(
+        &self,
+        decision: &PendingDecision,
+        evidence: Option<&CloudDecisionEvidence>,
+    ) -> CloudVerificationOutcome {
+        verify_cloud_decision_strict(self.cloud_verifier.as_ref(), decision, evidence)
+    }
 }
 
 /// Minimum external `decapod` kernel version compatible with Pincher's
@@ -1156,7 +1480,9 @@ pub struct ProcessDecapodAdapter {
     repo_root: Option<PathBuf>,
     agent_id: String,
     session_password: Option<String>,
+    dynamic_session_password: Arc<Mutex<Option<String>>>,
     capabilities_cache: Arc<OnceLock<std::result::Result<ProcessKernelCapabilities, String>>>,
+    cloud_verifier: Option<CloudDecisionVerifier>,
 }
 
 impl fmt::Debug for ProcessDecapodAdapter {
@@ -1167,8 +1493,12 @@ impl fmt::Debug for ProcessDecapodAdapter {
             .field("agent_id", &self.agent_id)
             .field(
                 "session_password",
-                &self.session_password.as_ref().map(|_| "[REDACTED]"),
+                &self
+                    .current_session_password()
+                    .as_ref()
+                    .map(|_| "[REDACTED]"),
             )
+            .field("cloud_verifier_configured", &self.cloud_verifier.is_some())
             .finish()
     }
 }
@@ -1183,7 +1513,9 @@ impl ProcessDecapodAdapter {
             repo_root: None,
             agent_id: agent_id.into(),
             session_password: std::env::var("DECAPOD_SESSION_PASSWORD").ok(),
+            dynamic_session_password: Arc::new(Mutex::new(None)),
             capabilities_cache: Arc::new(OnceLock::new()),
+            cloud_verifier: None,
         }
     }
 
@@ -1198,6 +1530,12 @@ impl ProcessDecapodAdapter {
         self
     }
 
+    /// Attach an independent Cloud decision verifier callback (#19).
+    pub fn with_cloud_verifier(mut self, verifier: CloudDecisionVerifier) -> Self {
+        self.cloud_verifier = Some(verifier);
+        self
+    }
+
     pub fn for_repo(repo_root: impl Into<PathBuf>, agent_id: impl Into<String>) -> Self {
         let mut s = Self::new(agent_id);
         s.repo_root = Some(repo_root.into());
@@ -1208,6 +1546,16 @@ impl ProcessDecapodAdapter {
         &self.agent_id
     }
 
+    fn current_session_password(&self) -> Option<String> {
+        if let Ok(guard) = self.dynamic_session_password.lock()
+            && let Some(ref pw) = *guard
+            && !pw.trim().is_empty()
+        {
+            return Some(pw.clone());
+        }
+        self.session_password.clone()
+    }
+
     fn base_command(&self, cwd: &Path) -> Command {
         let mut cmd = Command::new(&self.binary);
         cmd.current_dir(cwd)
@@ -1215,7 +1563,7 @@ impl ProcessDecapodAdapter {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(ref pw) = self.session_password {
+        if let Some(ref pw) = self.current_session_password() {
             // Passed strictly via env, NEVER argv.
             cmd.env("DECAPOD_SESSION_PASSWORD", pw);
         } else {
@@ -1439,7 +1787,17 @@ impl ProcessDecapodAdapter {
                 .current_dir(worktree_root)
                 .args(["diff", "--cached", "--quiet"])
                 .status()?;
-            if !diff_cached.success() {
+            let gov_dirty = !Command::new("git")
+                .current_dir(worktree_root)
+                .args([
+                    "diff",
+                    "--quiet",
+                    "--",
+                    governance_document::GOVERNANCE_PATH,
+                ])
+                .status()?
+                .success();
+            if !diff_cached.success() || gov_dirty {
                 // If authored living-spec prose changed, refresh the manifest via the
                 // external `decapod rpc --stdin` (`specs.refresh`) before checkpointing.
                 let specs_changed = Command::new("git")
@@ -2284,6 +2642,441 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             proof,
         )
     }
+
+    fn recover_ordinary_blocker(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        blocker_code: &str,
+    ) -> Result<RecoveryOutcome> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        reject_operator_impersonation(agent_id)?;
+        let code = blocker_code.trim().to_ascii_uppercase();
+        if is_irreducible_human_blocker(&code) {
+            return Ok(RecoveryOutcome {
+                recovered: false,
+                blocker_code: code,
+                action_taken: "none".to_string(),
+                detail: "irreducible human-authority gate cannot be self-recovered by runtime"
+                    .to_string(),
+            });
+        }
+
+        // Strict process-mode parity: every recovery operation executes through
+        // the configured external `decapod` binary with ZERO native fallback!
+        match code.as_str() {
+            "OUT_OF_SYNC_SPECS" | "SPECS_OUT_OF_SYNC" | "STALE_SPECS_FINGERPRINT" => {
+                self.call_rpc_typed(
+                    worktree_root,
+                    "specs.refresh",
+                    &decapod_kernel::core::rpc::SpecsRefreshParams {},
+                )
+                .map_err(|e| {
+                    anyhow!(
+                        "process specs.refresh failed during recovery: {}",
+                        redact_secrets(&e.to_string())
+                    )
+                })?;
+                Ok(RecoveryOutcome {
+                    recovered: true,
+                    blocker_code: code,
+                    action_taken: "specs.refresh".to_string(),
+                    detail: "Refreshed Decapod living-specs manifest via process RPC".to_string(),
+                })
+            }
+            "SESSION_REQUIRED" | "SESSION_MISSING" | "SESSION_EXPIRED" => {
+                self.negotiate_capabilities()?;
+                let out = self
+                    .base_command(worktree_root)
+                    .args(["session", "acquire"])
+                    .stdin(Stdio::null())
+                    .output()
+                    .context("failed to spawn external decapod session acquire")?;
+                let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+                if !out.status.success() {
+                    return Err(anyhow!(
+                        "process session acquire failed: {}",
+                        redact_secrets(if !stderr.trim().is_empty() {
+                            stderr.trim()
+                        } else {
+                            stdout.trim()
+                        })
+                    ));
+                }
+                if let Some(pw) = parse_session_acquire_password(&stdout)
+                    && let Ok(mut guard) = self.dynamic_session_password.lock()
+                {
+                    *guard = Some(pw);
+                }
+                Ok(RecoveryOutcome {
+                    recovered: true,
+                    blocker_code: code,
+                    action_taken: "session.acquire".to_string(),
+                    detail: format!(
+                        "Acquired basic-trust Decapod session for `{agent_id}` via process CLI"
+                    ),
+                })
+            }
+            "EXECUTION_CUSTODY_STALE"
+            | "VALIDATION_HISTORY_TASK_STALE"
+            | "LEASE_EXPIRED"
+            | "TASK_LEASE_EXPIRED" => {
+                self.negotiate_capabilities()?;
+                let out = self
+                    .base_command(repo_root)
+                    .args([
+                        "todo",
+                        "renew",
+                        "--heartbeat",
+                        "--id",
+                        task_id,
+                        "--lease-seconds",
+                        "3600",
+                    ])
+                    .stdin(Stdio::null())
+                    .output()
+                    .context("failed to spawn external decapod todo renew")?;
+                if !out.status.success() {
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    return Err(anyhow!(
+                        "process todo renew failed for {task_id}: {}",
+                        redact_secrets(if !stderr.trim().is_empty() {
+                            stderr.trim()
+                        } else {
+                            stdout.trim()
+                        })
+                    ));
+                }
+                Ok(RecoveryOutcome {
+                    recovered: true,
+                    blocker_code: code,
+                    action_taken: "todo.renew_lease".to_string(),
+                    detail: format!(
+                        "Renewed exclusive Decapod task lease on `{task_id}` for `{agent_id}` via process CLI"
+                    ),
+                })
+            }
+            "WORKTREE_DETACHED" | "WORKSPACE_CUSTODY_REATTACH" => {
+                self.call_rpc_typed(worktree_root, "workspace.status", &WorkspaceStatusParams {})
+                    .map_err(|e| {
+                        anyhow!(
+                            "process workspace.status failed during custody re-attachment: {}",
+                            redact_secrets(&e.to_string())
+                        )
+                    })?;
+                let out = self
+                    .base_command(repo_root)
+                    .args([
+                        "todo",
+                        "renew",
+                        "--heartbeat",
+                        "--id",
+                        task_id,
+                        "--lease-seconds",
+                        "3600",
+                    ])
+                    .stdin(Stdio::null())
+                    .output()
+                    .context("failed to spawn external decapod todo renew")?;
+                if !out.status.success() {
+                    return Err(anyhow!(
+                        "process todo renew failed during custody re-attachment: {}",
+                        redact_secrets(&String::from_utf8_lossy(&out.stderr))
+                    ));
+                }
+                Ok(RecoveryOutcome {
+                    recovered: true,
+                    blocker_code: code,
+                    action_taken: "workspace.reattach".to_string(),
+                    detail: format!(
+                        "Re-verified worktree status and renewed task custody `{task_id}` via process CLI"
+                    ),
+                })
+            }
+            _ => Ok(RecoveryOutcome {
+                recovered: false,
+                blocker_code: code,
+                action_taken: "none".to_string(),
+                detail: "blocker is not an ordinary agent-recoverable Decapod maintenance step"
+                    .to_string(),
+            }),
+        }
+    }
+
+    fn consume_decision_and_execute(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        decision: &PendingDecision,
+        receipt: &DecisionReceipt,
+        run_project_tests: bool,
+    ) -> Result<DecisionExecutionOutcome> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        reject_operator_impersonation(agent_id)?;
+        let action = receipt.action.trim().to_ascii_lowercase();
+        if !matches!(action.as_str(), "approve" | "approved" | "grant") {
+            return Ok(DecisionExecutionOutcome {
+                executed: false,
+                action_taken: "none".to_string(),
+                validation: None,
+                detail: format!(
+                    "decision `{}` action `{}` is non-approval; no Decapod mutation executed",
+                    decision.decision_id, action
+                ),
+            });
+        }
+
+        let is_contract_gate = decision.category == "repository_contract_transition"
+            || decision.scope.as_deref() == Some("repo.pr-readiness.v1");
+        let is_plan_gate = decision.category == "plan_approval"
+            || decision.scope.as_deref() == Some("workbranch.plan.approve");
+
+        if !is_contract_gate {
+            self.approve_workbranch_plan(worktree_root)?;
+        }
+
+        if is_contract_gate || is_plan_gate {
+            let outcome = self.checkpoint_and_validate(
+                repo_root,
+                worktree_root,
+                agent_id,
+                task_id,
+                &format!("Apply authorized decision {}", decision.decision_id),
+                &format!(
+                    "Consumed decision {} ({})",
+                    decision.decision_id, receipt.receipt_id
+                ),
+                run_project_tests,
+            )?;
+            return Ok(DecisionExecutionOutcome {
+                executed: true,
+                action_taken: if is_contract_gate {
+                    "validate.with_decision".to_string()
+                } else {
+                    "plan.approve_and_validate".to_string()
+                },
+                validation: Some(outcome),
+                detail: format!(
+                    "Consumed authorized decision `{}` and read back canonical Decapod validation receipt via process CLI",
+                    decision.decision_id
+                ),
+            });
+        }
+
+        Ok(DecisionExecutionOutcome {
+            executed: true,
+            action_taken: "govern.plan.approve".to_string(),
+            validation: None,
+            detail: format!(
+                "Consumed decision `{}` and advanced workbranch governance plan via process CLI",
+                decision.decision_id
+            ),
+        })
+    }
+
+    fn verify_cloud_decision(
+        &self,
+        decision: &PendingDecision,
+        evidence: Option<&CloudDecisionEvidence>,
+    ) -> CloudVerificationOutcome {
+        verify_cloud_decision_strict(self.cloud_verifier.as_ref(), decision, evidence)
+    }
+}
+
+/// Reject any attempt by the execution host to impersonate the privileged
+/// `operator` authority principal (#19).
+pub fn reject_operator_impersonation(agent_id: &str) -> Result<()> {
+    if agent_id.trim().eq_ignore_ascii_case("operator") {
+        return Err(anyhow!(
+            "OPERATOR_IMPERSONATION_DENIED: Pincher execution host must never impersonate `operator` authority"
+        ));
+    }
+    Ok(())
+}
+
+/// Return `true` when `blocker_code` represents an irreducible human-authority
+/// gate that Pincher MUST NEVER self-recover or self-approve (#19).
+pub fn is_irreducible_human_blocker(blocker_code: &str) -> bool {
+    let upper = blocker_code.trim().to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "ACCEPTED_REPOSITORY_CONTRACT_CHANGED"
+            | "NEEDS_PLAN_APPROVAL"
+            | "HUMAN_AUTHORIZATION_REQUIRED"
+            | "CLOUD_APPROVAL_REQUIRED"
+            | "SECURITY_UNWITNESSED_MUTATION"
+            | "POLICY_TRANSITION_REQUIRED"
+    )
+}
+
+fn parse_session_acquire_password(stdout: &str) -> Option<String> {
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Password:") {
+            let pw = rest.trim();
+            if !pw.is_empty() {
+                return Some(pw.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Fail-closed Cloud decision verifier shared by native and process adapters (#19).
+/// Bare client `"approve"` requests without an independently verified Cloud
+/// decision receipt are ALWAYS rejected.
+pub fn verify_cloud_decision_strict(
+    verifier: Option<&CloudDecisionVerifier>,
+    decision: &PendingDecision,
+    evidence: Option<&CloudDecisionEvidence>,
+) -> CloudVerificationOutcome {
+    let Some(verify_fn) = verifier else {
+        return CloudVerificationOutcome {
+            verified: false,
+            status: "unavailable".to_string(),
+            reason: "CLOUD_AUTHORITY_UNVERIFIED: no independent Cloud decision verifier is configured; bare client approval cannot authorize a Cloud gate".to_string(),
+            authority_basis: None,
+            external_decision_id: evidence.and_then(|e| e.external_decision_id.clone()),
+            authority_generation: None,
+            expires_at: None,
+        };
+    };
+
+    let mut out = verify_fn(decision, evidence);
+    if !out.verified || !out.status.eq_ignore_ascii_case("authorized") {
+        out.verified = false;
+        if out.reason.trim().is_empty() {
+            out.reason = format!(
+                "CLOUD_AUTHORITY_UNVERIFIED: Cloud decision status is `{}`",
+                out.status
+            );
+        }
+        return out;
+    }
+
+    if out
+        .external_decision_id
+        .as_deref()
+        .is_none_or(|s| s.trim().is_empty())
+    {
+        return CloudVerificationOutcome {
+            verified: false,
+            status: "denied".to_string(),
+            reason: "CLOUD_AUTHORITY_UNVERIFIED: verified Cloud decision is missing external_decision_id".to_string(),
+            authority_basis: None,
+            external_decision_id: None,
+            authority_generation: out.authority_generation,
+            expires_at: out.expires_at,
+        };
+    }
+
+    let now = Utc::now();
+    if let Some(exp) = out
+        .expires_at
+        .or_else(|| evidence.and_then(|e| e.expires_at))
+        && exp <= now
+    {
+        return CloudVerificationOutcome {
+            verified: false,
+            status: "expired".to_string(),
+            reason: "CLOUD_AUTHORITY_UNVERIFIED: Cloud decision receipt has expired".to_string(),
+            authority_basis: None,
+            external_decision_id: out.external_decision_id,
+            authority_generation: out.authority_generation,
+            expires_at: Some(exp),
+        };
+    }
+
+    if let Some(ev) = evidence {
+        if ev.current_generation_matches == Some(false) {
+            return CloudVerificationOutcome {
+                verified: false,
+                status: "stale".to_string(),
+                reason: "CLOUD_AUTHORITY_UNVERIFIED: Cloud decision authority generation no longer matches current repository state".to_string(),
+                authority_basis: None,
+                external_decision_id: out.external_decision_id,
+                authority_generation: out.authority_generation.or(ev.authority_generation),
+                expires_at: out.expires_at.or(ev.expires_at),
+            };
+        }
+        if let (Some(want_sha), Some(got_sha)) = (
+            decision.candidate_sha.as_deref(),
+            ev.candidate_sha.as_deref(),
+        ) && want_sha != got_sha
+        {
+            return CloudVerificationOutcome {
+                verified: false,
+                status: "mismatch".to_string(),
+                reason: format!(
+                    "CLOUD_AUTHORITY_UNVERIFIED: Cloud decision candidate_sha `{got_sha}` does not match pending decision `{want_sha}`"
+                ),
+                authority_basis: None,
+                external_decision_id: out.external_decision_id,
+                authority_generation: out.authority_generation.or(ev.authority_generation),
+                expires_at: out.expires_at.or(ev.expires_at),
+            };
+        }
+        if let (Some(want_base), Some(got_base)) =
+            (decision.base_sha.as_deref(), ev.base_sha.as_deref())
+            && want_base != got_base
+        {
+            return CloudVerificationOutcome {
+                verified: false,
+                status: "mismatch".to_string(),
+                reason: format!(
+                    "CLOUD_AUTHORITY_UNVERIFIED: Cloud decision base_sha `{got_base}` does not match pending decision `{want_base}`"
+                ),
+                authority_basis: None,
+                external_decision_id: out.external_decision_id,
+                authority_generation: out.authority_generation.or(ev.authority_generation),
+                expires_at: out.expires_at.or(ev.expires_at),
+            };
+        }
+        if let (Some(want_scope), Some(got_scope)) =
+            (decision.scope.as_deref(), ev.scope.as_deref())
+            && want_scope != got_scope
+        {
+            return CloudVerificationOutcome {
+                verified: false,
+                status: "mismatch".to_string(),
+                reason: format!(
+                    "CLOUD_AUTHORITY_UNVERIFIED: Cloud decision scope `{got_scope}` does not match pending decision `{want_scope}`"
+                ),
+                authority_basis: None,
+                external_decision_id: out.external_decision_id,
+                authority_generation: out.authority_generation.or(ev.authority_generation),
+                expires_at: out.expires_at.or(ev.expires_at),
+            };
+        }
+        if let (Some(want_gen), Some(got_gen)) = (
+            decision.authority_generation,
+            out.authority_generation.or(ev.authority_generation),
+        ) && want_gen != got_gen
+        {
+            return CloudVerificationOutcome {
+                verified: false,
+                status: "stale".to_string(),
+                reason: format!(
+                    "CLOUD_AUTHORITY_UNVERIFIED: Cloud decision authority_generation `{got_gen}` does not match expected `{want_gen}`"
+                ),
+                authority_basis: None,
+                external_decision_id: out.external_decision_id,
+                authority_generation: Some(got_gen),
+                expires_at: out.expires_at.or(ev.expires_at),
+            };
+        }
+    }
+
+    if out.authority_basis.is_none() {
+        out.authority_basis = Some("cloud_verified_decision".to_string());
+    }
+    out
 }
 
 /// Construct a boxed [`GovernanceKernel`] for the requested transport.
@@ -4305,8 +5098,18 @@ fn stage_checkpoint_and_commit_native(
             .args(["diff", "--cached", "--quiet"])
             .status()?
             .success();
+        let gov_dirty = !Command::new("git")
+            .current_dir(worktree_root)
+            .args([
+                "diff",
+                "--quiet",
+                "--",
+                governance_document::GOVERNANCE_PATH,
+            ])
+            .status()?
+            .success();
 
-        if staged_material {
+        if staged_material || gov_dirty {
             // If authored living-spec prose changed, refresh the specs manifest via
             // Decapod's own `specs.refresh` surface before checkpointing so the
             // candidate commit is never rejected for `OUT_OF_SYNC_SPECS`.

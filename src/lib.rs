@@ -43,10 +43,12 @@ pub use host_contract::{
 
 pub use kernel_adapter::{
     ALLOWED_SUBPROCESS_ENV_VARS, ActionAdmissionOutcome, AuthorityReconciliation,
-    BoundedContextBundle, CheckpointValidationOutcome, GovernanceKernel, GovernanceTransport,
-    MediatedWriteOutcome, NativeDecapodAdapter, ProcessDecapodAdapter, PromptAdmission,
-    ProposedAction, TaskHandle, WorktreeHandle, build_governance_kernel, init_local_repository,
-    inspect_repo_directory_state,
+    BoundedContextBundle, CheckpointValidationOutcome, CloudDecisionEvidence,
+    CloudDecisionVerifier, CloudVerificationOutcome, DecisionExecutionOutcome, GovernanceKernel,
+    GovernanceTransport, MediatedWriteOutcome, NativeDecapodAdapter, ProcessDecapodAdapter,
+    PromptAdmission, ProposedAction, RecoveryOutcome, TaskHandle, WorktreeHandle,
+    build_governance_kernel, init_local_repository, inspect_repo_directory_state,
+    is_irreducible_human_blocker, reject_operator_impersonation, verify_cloud_decision_strict,
 };
 
 pub use provider::{
@@ -57,7 +59,11 @@ pub use provider::{
     provider_family,
 };
 
-pub use runtime::{PincherRuntime, StartIntentOptions, detect_natural_language_init_repo};
+pub use runtime::{
+    ApplyDecisionOptions, ApplyHandoffOptions, PincherRuntime, RuntimeActionError,
+    RuntimeActionErrorKind, StartIntentOptions, detect_natural_language_init_repo,
+    detect_recoverable_blocker, extract_irreducible_gate,
+};
 
 pub use decapod::{
     Decapod, DecapodError,

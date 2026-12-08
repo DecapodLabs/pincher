@@ -13,8 +13,9 @@ use crate::host_contract::{
     RunInferenceBinding, RunSummary, SelectionContext, event_types, redact_secrets,
 };
 use crate::kernel_adapter::{
-    ActionAdmissionOutcome, BoundedContextBundle, GovernanceKernel, ProposedAction,
-    git_rev_parse_head, git_rev_parse_tree, init_local_repository, list_modified_files,
+    ActionAdmissionOutcome, BoundedContextBundle, CheckpointValidationOutcome,
+    CloudDecisionEvidence, GovernanceKernel, ProposedAction, git_rev_parse_head,
+    git_rev_parse_tree, init_local_repository, list_modified_files,
 };
 use crate::provider::{
     ChatMessage, CompletionOptions, DeltaCallback, ModelProvider, ModelToolCall, ProviderCallError,
@@ -35,6 +36,93 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
+
+/// Structured error category returned by decision, handoff, and pause
+/// endpoints so the HTTP layer maps fail-closed rejections to exact status codes (#19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeActionErrorKind {
+    NotFound,
+    BadRequest,
+    Conflict,
+    Forbidden,
+}
+
+/// Typed runtime action error preserving machine-readable error code and HTTP
+/// status semantics across `anyhow::Error` downcasting (#19).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeActionError {
+    pub kind: RuntimeActionErrorKind,
+    pub code: String,
+    pub message: String,
+}
+
+impl RuntimeActionError {
+    pub fn not_found(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            kind: RuntimeActionErrorKind::NotFound,
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn bad_request(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            kind: RuntimeActionErrorKind::BadRequest,
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn conflict(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            kind: RuntimeActionErrorKind::Conflict,
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn forbidden(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            kind: RuntimeActionErrorKind::Forbidden,
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for RuntimeActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for RuntimeActionError {}
+
+/// Optional Amnion-aligned idempotency, revision binding, and Cloud evidence
+/// metadata accepted by `POST /v1/runs/{run_id}/decisions` (#19).
+#[derive(Debug, Clone, Default)]
+pub struct ApplyDecisionOptions {
+    pub request_id: Option<String>,
+    pub subject_rev: Option<String>,
+    pub session_id: Option<String>,
+    pub work_unit_id: Option<String>,
+    pub intent_id: Option<String>,
+    pub external_decision_id: Option<String>,
+    pub evidence: Option<CloudDecisionEvidence>,
+}
+
+/// Optional Amnion-aligned metadata accepted by `POST /v1/runs/{run_id}/handoff` (#19).
+#[derive(Debug, Clone, Default)]
+pub struct ApplyHandoffOptions {
+    pub handoff_id: Option<String>,
+    pub comment: Option<String>,
+    pub actor: Option<String>,
+    pub request_id: Option<String>,
+    pub subject_rev: Option<String>,
+    pub session_id: Option<String>,
+    pub work_unit_id: Option<String>,
+    pub intent_id: Option<String>,
+}
 
 /// Options for starting a governed run from conversational intent.
 #[derive(Debug, Clone)]
@@ -202,46 +290,357 @@ impl PincherRuntime {
         comment: Option<String>,
         actor: &str,
     ) -> Result<RunDetail> {
+        self.apply_decision_with_options(
+            repo_path,
+            run_id,
+            decision_id,
+            action,
+            comment,
+            actor,
+            ApplyDecisionOptions::default(),
+        )
+        .await
+    }
+
+    /// Hardened human decision consumption enforcing fail-closed idempotency,
+    /// expiry, exact revision/repo/run binding, independent Cloud verification,
+    /// canonical Amnion-aligned receipt digests, and Decapod execution + readback (#19).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn apply_decision_with_options(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        decision_id: &str,
+        action: &str,
+        comment: Option<String>,
+        actor: &str,
+        opts: ApplyDecisionOptions,
+    ) -> Result<RunDetail> {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let repo_root_str = repo_root.to_string_lossy().to_string();
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
-            .ok_or_else(|| anyhow!("run `{run_id}` not found"))?;
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
 
-        let decision = detail
-            .pending_decisions
-            .iter_mut()
-            .find(|d| d.decision_id == decision_id && !d.resolved)
-            .ok_or_else(|| {
-                anyhow!("pending decision `{decision_id}` not found on run `{run_id}`")
-            })?;
-        decision.resolved = true;
-        let target_path = decision.target_path.clone();
-        let decision_title = decision.title.clone();
-        let proposed_op = decision.proposed_action.clone();
-
         let normalized_action = action.trim().to_ascii_lowercase();
+        if normalized_action.is_empty() {
+            return Err(RuntimeActionError::bad_request(
+                "INVALID_DECISION_ACTION",
+                "decision action must not be empty",
+            )
+            .into());
+        }
+        let redacted_comment = comment.as_ref().map(|c| redact_secrets(c));
+        let clean_actor = actor.trim();
+        if clean_actor.is_empty() || clean_actor.eq_ignore_ascii_case("unknown") {
+            return Err(RuntimeActionError::bad_request(
+                "INVALID_DECISION_ACTOR",
+                "decision actor must be explicit and non-'unknown'",
+            )
+            .into());
+        }
+
+        let supplied_req_id = opts
+            .request_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let supplied_subject_rev = opts
+            .subject_rev
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let supplied_ext_id = opts
+            .external_decision_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                opts.evidence
+                    .as_ref()
+                    .and_then(|e| e.external_decision_id.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            });
+
+        // 1. Idempotency check BEFORE mutating or rejecting already-resolved decisions.
+        if let Some(ref req_id) = supplied_req_id
+            && let Some(existing) = detail
+                .decision_receipts
+                .iter()
+                .find(|r| r.request_id.as_deref() == Some(req_id.as_str()))
+                .cloned()
+        {
+            let rev_matches = supplied_subject_rev
+                .as_deref()
+                .is_none_or(|sr| existing.subject_rev.as_deref() == Some(sr));
+            let ext_matches = supplied_ext_id
+                .as_deref()
+                .is_none_or(|eid| existing.external_decision_id.as_deref() == Some(eid));
+            let same_payload = existing.decision_id == decision_id
+                && existing.action == normalized_action
+                && existing.comment == redacted_comment
+                && existing.actor == clean_actor
+                && rev_matches
+                && ext_matches;
+            if same_payload {
+                return Ok(detail);
+            }
+            let reason = format!(
+                "idempotency conflict: request_id `{req_id}` was already recorded with a different decision payload"
+            );
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "decision",
+                "REQUEST_ID_CONFLICT",
+                &reason,
+                Some(decision_id.to_string()),
+            )?;
+            return Err(RuntimeActionError::conflict("REQUEST_ID_CONFLICT", reason).into());
+        }
+
+        // 2. Locate target decision and enforce foreign-binding, resolved, expiry, and revision invariants.
+        let Some(decision_idx) = detail
+            .pending_decisions
+            .iter()
+            .position(|d| d.decision_id == decision_id)
+        else {
+            let reason = format!("pending decision `{decision_id}` not found on run `{run_id}`");
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "decision",
+                "DECISION_NOT_FOUND",
+                &reason,
+                Some(decision_id.to_string()),
+            )?;
+            return Err(RuntimeActionError::not_found("DECISION_NOT_FOUND", reason).into());
+        };
+
+        let decision_snapshot = detail.pending_decisions[decision_idx].clone();
+
+        if decision_snapshot.run_id != run_id {
+            let reason = format!(
+                "decision `{decision_id}` belongs to run `{}` and cannot be applied to `{run_id}`",
+                decision_snapshot.run_id
+            );
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "decision",
+                "DECISION_FOREIGN_BINDING",
+                &reason,
+                Some(decision_id.to_string()),
+            )?;
+            return Err(RuntimeActionError::forbidden("DECISION_FOREIGN_BINDING", reason).into());
+        }
+
+        if let Some(ref target_repo) = decision_snapshot.target_repo {
+            let canon_target = fs::canonicalize(Path::new(target_repo))
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| target_repo.clone());
+            // Enforce repo binding when target_repo is a filesystem path.
+            if Path::new(target_repo).is_absolute() && canon_target != repo_root_str {
+                let reason = format!(
+                    "decision `{decision_id}` is bound to repository `{canon_target}`, not `{repo_root_str}`"
+                );
+                self.record_action_denial(
+                    &repo_root,
+                    &mut detail,
+                    &mut loop_state,
+                    "decision",
+                    "DECISION_FOREIGN_BINDING",
+                    &reason,
+                    Some(decision_id.to_string()),
+                )?;
+                return Err(
+                    RuntimeActionError::forbidden("DECISION_FOREIGN_BINDING", reason).into(),
+                );
+            }
+        }
+
+        if decision_snapshot.resolved {
+            let reason = format!("decision `{decision_id}` on run `{run_id}` is already resolved");
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "decision",
+                "DECISION_ALREADY_RESOLVED",
+                &reason,
+                Some(decision_id.to_string()),
+            )?;
+            return Err(RuntimeActionError::conflict("DECISION_ALREADY_RESOLVED", reason).into());
+        }
+
+        if let Some(exp) = decision_snapshot.expires_at
+            && exp <= Utc::now()
+        {
+            let reason = format!(
+                "decision `{decision_id}` expired at {} and cannot be admitted",
+                exp.to_rfc3339()
+            );
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "decision",
+                "DECISION_EXPIRED",
+                &reason,
+                Some(decision_id.to_string()),
+            )?;
+            return Err(RuntimeActionError::conflict("DECISION_EXPIRED", reason).into());
+        }
+
+        // Exact revision binding: reject stale `subject_rev` OR moved worktree HEAD!
+        let live_head = detail.summary.head_sha.clone();
+        if let (Some(bound_sha), Some(cur_head)) = (
+            decision_snapshot.candidate_sha.as_deref(),
+            live_head.as_deref(),
+        ) && bound_sha != cur_head
+        {
+            let reason = format!(
+                "decision `{decision_id}` is bound to candidate `{bound_sha}`, but worktree HEAD moved to `{cur_head}`"
+            );
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "decision",
+                "DECISION_STALE_REVISION",
+                &reason,
+                Some(decision_id.to_string()),
+            )?;
+            return Err(RuntimeActionError::conflict("DECISION_STALE_REVISION", reason).into());
+        }
+
+        let expected_rev = decision_snapshot
+            .candidate_sha
+            .as_deref()
+            .or(live_head.as_deref());
+        if let (Some(supplied), Some(expected)) = (supplied_subject_rev.as_deref(), expected_rev)
+            && supplied != expected
+        {
+            let reason = format!(
+                "decision `{decision_id}` subject_rev `{supplied}` does not match expected revision `{expected}`"
+            );
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "decision",
+                "DECISION_STALE_REVISION",
+                &reason,
+                Some(decision_id.to_string()),
+            )?;
+            return Err(RuntimeActionError::conflict("DECISION_STALE_REVISION", reason).into());
+        }
+
+        // 3. Independent Cloud authority verification for `cloud_portal` gates!
+        //    NEVER treat a bare UI `"approve"` click as authority for a Cloud gate!
+        let is_approval = matches!(normalized_action.as_str(), "approve" | "approved" | "grant");
+        let is_cloud_gate = decision_snapshot.consent_channel.as_deref() == Some("cloud_portal");
+        let mut verified_authority_basis = Some("local_human_decision".to_string());
+        let mut verified_ext_decision_id = supplied_ext_id.clone();
+        let mut verified_authority_generation = decision_snapshot.authority_generation;
+        let mut verified_expires_at = decision_snapshot.expires_at;
+
+        if is_cloud_gate && is_approval {
+            let cloud_outcome = self
+                .kernel
+                .verify_cloud_decision(&decision_snapshot, opts.evidence.as_ref());
+            if !cloud_outcome.verified {
+                let reason = redact_secrets(&cloud_outcome.reason);
+                self.record_action_denial(
+                    &repo_root,
+                    &mut detail,
+                    &mut loop_state,
+                    "decision",
+                    "CLOUD_AUTHORITY_UNVERIFIED",
+                    &reason,
+                    Some(decision_id.to_string()),
+                )?;
+                return Err(
+                    RuntimeActionError::forbidden("CLOUD_AUTHORITY_UNVERIFIED", reason).into(),
+                );
+            }
+            verified_authority_basis = cloud_outcome
+                .authority_basis
+                .or_else(|| Some("cloud_verified_decision".to_string()));
+            verified_ext_decision_id = cloud_outcome.external_decision_id.or(supplied_ext_id);
+            verified_authority_generation = cloud_outcome
+                .authority_generation
+                .or(decision_snapshot.authority_generation);
+            verified_expires_at = cloud_outcome.expires_at.or(decision_snapshot.expires_at);
+        }
+
+        // 4. Commit resolution and build canonical DecisionReceipt with Amnion-aligned SHA-256 ack digest.
+        detail.pending_decisions[decision_idx].resolved = true;
+        let target_path = decision_snapshot.target_path.clone();
+        let decision_title = decision_snapshot.title.clone();
+        let proposed_op = decision_snapshot.proposed_action.clone();
+        let ack_status = match normalized_action.as_str() {
+            "deny" | "denied" | "reject" => "rejected",
+            _ => "accepted",
+        };
+        let repo_id_for_ack = decision_snapshot
+            .target_repo
+            .as_deref()
+            .unwrap_or(&detail.summary.repo_path);
+        let effective_request_id = supplied_req_id
+            .unwrap_or_else(|| format!("req_{}", ulid::Ulid::new().to_string().to_lowercase()));
+        let effective_subject_rev = supplied_subject_rev
+            .or_else(|| decision_snapshot.candidate_sha.clone())
+            .or_else(|| detail.summary.head_sha.clone());
+        let effective_scope = decision_snapshot
+            .scope
+            .clone()
+            .or_else(|| target_path.clone())
+            .or_else(|| detail.summary.branch.clone());
+
         let receipt = DecisionReceipt {
             receipt_id: format!("rcpt_{}", ulid::Ulid::new().to_string().to_lowercase()),
             receipt_sha256: None,
             decision_id: decision_id.to_string(),
             run_id: run_id.to_string(),
             action: normalized_action.clone(),
-            comment: comment.as_ref().map(|c| redact_secrets(c)),
-            actor: actor.to_string(),
-            subject_rev: detail.summary.head_sha.clone(),
+            comment: redacted_comment.clone(),
+            actor: clean_actor.to_string(),
+            subject_rev: effective_subject_rev,
             operation: proposed_op.or_else(|| Some("decision.ack".to_string())),
-            scope: target_path
-                .clone()
-                .or_else(|| detail.summary.branch.clone()),
+            scope: effective_scope,
             custody_id: detail.summary.todo_id.clone(),
-            request_id: Some(format!(
-                "req_{}",
-                ulid::Ulid::new().to_string().to_lowercase()
-            )),
+            request_id: Some(effective_request_id),
+            authority_basis: verified_authority_basis,
+            external_decision_id: verified_ext_decision_id,
+            authority_generation: verified_authority_generation,
+            expires_at: verified_expires_at,
+            canonical_ack_sha256: None,
+            intent_id: opts
+                .intent_id
+                .or_else(|| Some(detail.summary.intent_id.clone())),
+            session_id: opts.session_id,
+            work_unit_id: opts
+                .work_unit_id
+                .or_else(|| detail.summary.work_unit_id.clone()),
             freshness: HostFreshness::Fresh,
             decided_at: Utc::now(),
         }
+        .with_canonical_ack_sha256(repo_id_for_ack, ack_status)
         .with_computed_sha256();
         detail.decision_receipts.push(receipt.clone());
         detail.summary.pending_decisions = detail
@@ -259,7 +658,7 @@ impl PincherRuntime {
                 }
                 let msg = format!(
                     "Human APPROVED decision `{decision_id}` ({decision_title}). {}",
-                    comment.as_deref().unwrap_or("Proceed.")
+                    redacted_comment.as_deref().unwrap_or("Proceed.")
                 );
                 (event_types::APPROVAL_GRANTED, msg)
             }
@@ -267,7 +666,7 @@ impl PincherRuntime {
                 loop_state.deferred_tool_call = None;
                 let msg = format!(
                     "Human DENIED decision `{decision_id}` ({decision_title}). {}",
-                    comment
+                    redacted_comment
                         .as_deref()
                         .unwrap_or("Do not perform that action; adjust approach or conclude.")
                 );
@@ -276,7 +675,7 @@ impl PincherRuntime {
             _ => {
                 let msg = format!(
                     "Human responded to decision `{decision_id}` ({decision_title}) with `{normalized_action}`: {}",
-                    comment.as_deref().unwrap_or("")
+                    redacted_comment.as_deref().unwrap_or("")
                 );
                 (event_types::APPROVAL_GRANTED, msg)
             }
@@ -299,13 +698,14 @@ impl PincherRuntime {
                 &repo_root,
                 task_id,
                 &format!(
-                    "[decision:{decision_id}] action={normalized_action} actor={actor} receipt_sha256={}",
-                    receipt.receipt_sha256.as_deref().unwrap_or("none")
+                    "[decision:{decision_id}] action={normalized_action} actor={clean_actor} receipt_sha256={} canonical_ack_sha256={}",
+                    receipt.receipt_sha256.as_deref().unwrap_or("none"),
+                    receipt.canonical_ack_sha256.as_deref().unwrap_or("none"),
                 ),
             )?;
         }
 
-        // Feed the receipt back to the agent conversation and resume!
+        // Feed the receipt back to the agent conversation.
         loop_state
             .chat_history
             .push(ChatMessage::user(feedback_msg.clone()));
@@ -319,13 +719,78 @@ impl PincherRuntime {
         });
 
         self.ensure_worktree_for_resume(&repo_root, &mut detail)?;
-        if matches!(normalized_action.as_str(), "approve" | "approved" | "grant")
-            && let Some(ref wt_path) = detail.summary.worktree_path
-        {
-            // When the human explicitly approves a decision, advance the
-            // workbranch plan to Approved through Decapod's plan governance API.
-            self.kernel.approve_workbranch_plan(Path::new(wt_path))?;
+
+        // 5. Consume the authorized decision through the Decapod governance kernel
+        //    and independently read back canonical validation proof when applicable (#19).
+        if is_approval && let Some(wt_path) = detail.summary.worktree_path.clone() {
+            let task_id = detail
+                .summary
+                .todo_id
+                .clone()
+                .unwrap_or_else(|| "unknown".to_string());
+            let exec_out = self.kernel.consume_decision_and_execute(
+                &repo_root,
+                Path::new(&wt_path),
+                &detail.summary.agent_id,
+                &task_id,
+                &decision_snapshot,
+                &receipt,
+                loop_state.run_project_tests,
+            )?;
+
+            if let Some(val_outcome) = exec_out.validation {
+                let verified = self.record_validation_outcome(
+                    &repo_root,
+                    &mut detail,
+                    &mut loop_state,
+                    &val_outcome,
+                )?;
+                if verified {
+                    self.emit(
+                        &repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        event_types::RUN_RESUMED,
+                        HostSourceType::Decapod,
+                        HostFreshness::Fresh,
+                        serde_json::json!({
+                            "trigger": "decision_receipt",
+                            "decision_id": decision_id,
+                            "action_taken": exec_out.action_taken,
+                        }),
+                    )?;
+                    self.reconcile_in_place(&repo_root, &mut detail);
+                    self.persist_state(&repo_root, &detail, &loop_state)?;
+                    return Ok(detail);
+                }
+            }
         }
+
+        // If a human explicitly denied a validation/contract gate, transition to Blocked
+        // cleanly without burning an unnecessary model turn when no deferred tool exists.
+        if !is_approval
+            && matches!(
+                decision_snapshot.category.as_str(),
+                "repository_contract_transition" | "plan_approval"
+            )
+            && loop_state.deferred_tool_call.is_none()
+        {
+            detail.summary.disposition = Some("decision_denied".to_string());
+            detail.summary.error_message = Some(format!(
+                "Human denied `{}` ({})",
+                decision_id, decision_title
+            ));
+            self.transition_state(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                HostRunState::Blocked,
+                HostSourceType::Decapod,
+            )?;
+            self.persist_state(&repo_root, &detail, &loop_state)?;
+            return Ok(detail);
+        }
+
         self.transition_state(
             &repo_root,
             &mut detail,
@@ -345,6 +810,454 @@ impl PincherRuntime {
         self.persist_state(&repo_root, &detail, &loop_state)?;
 
         self.execute_turns(&repo_root, detail, loop_state).await
+    }
+
+    /// Accept or reject a run handoff (`POST /v1/runs/{run_id}/handoff`),
+    /// emitting `handoff.accepted` or `handoff.rejected` with a canonical
+    /// Amnion-aligned `DecisionReceipt` and idempotent `request_id` enforcement (#19).
+    pub fn apply_handoff(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        action: &str,
+        opts: ApplyHandoffOptions,
+    ) -> Result<RunDetail> {
+        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let mut detail = self
+            .load_and_reconcile_detail(&repo_root, run_id)?
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
+        let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+
+        let normalized_action = match action.trim().to_ascii_lowercase().as_str() {
+            "accept" | "accepted" => "accept",
+            "reject" | "rejected" | "deny" => "reject",
+            other => {
+                return Err(RuntimeActionError::bad_request(
+                    "INVALID_HANDOFF_ACTION",
+                    format!("unsupported handoff action `{other}`; expected `accept` or `reject`"),
+                )
+                .into());
+            }
+        };
+
+        let actor = opts
+            .actor
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("human")
+            .to_string();
+        let redacted_comment = opts.comment.as_ref().map(|c| redact_secrets(c));
+        let handoff_id = opts
+            .handoff_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("hnd_{run_id}"));
+        let supplied_req_id = opts
+            .request_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let supplied_subject_rev = opts
+            .subject_rev
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        // Idempotency check BEFORE mutating state.
+        if let Some(ref req_id) = supplied_req_id
+            && let Some(existing) = detail
+                .decision_receipts
+                .iter()
+                .find(|r| r.request_id.as_deref() == Some(req_id.as_str()))
+                .cloned()
+        {
+            let rev_matches = supplied_subject_rev
+                .as_deref()
+                .is_none_or(|sr| existing.subject_rev.as_deref() == Some(sr));
+            let same_payload = existing.decision_id == handoff_id
+                && existing.action == normalized_action
+                && existing.comment == redacted_comment
+                && existing.actor == actor
+                && rev_matches;
+            if same_payload {
+                return Ok(detail);
+            }
+            let reason = format!(
+                "idempotency conflict: request_id `{req_id}` was already recorded with a different handoff payload"
+            );
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "handoff",
+                "REQUEST_ID_CONFLICT",
+                &reason,
+                Some(handoff_id),
+            )?;
+            return Err(RuntimeActionError::conflict("REQUEST_ID_CONFLICT", reason).into());
+        }
+
+        if let (Some(supplied), Some(expected)) = (
+            supplied_subject_rev.as_deref(),
+            detail.summary.head_sha.as_deref(),
+        ) && supplied != expected
+        {
+            let reason = format!(
+                "handoff `{handoff_id}` subject_rev `{supplied}` does not match current HEAD `{expected}`"
+            );
+            self.record_action_denial(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "handoff",
+                "HANDOFF_STALE_REVISION",
+                &reason,
+                Some(handoff_id),
+            )?;
+            return Err(RuntimeActionError::conflict("HANDOFF_STALE_REVISION", reason).into());
+        }
+
+        let (event_type, next_state, operation, ack_status) = if normalized_action == "accept" {
+            (
+                event_types::HANDOFF_ACCEPTED,
+                HostRunState::HandedOff,
+                "handoff.accept",
+                "accepted",
+            )
+        } else {
+            (
+                event_types::HANDOFF_REJECTED,
+                HostRunState::Blocked,
+                "handoff.reject",
+                "rejected",
+            )
+        };
+
+        let effective_request_id = supplied_req_id
+            .unwrap_or_else(|| format!("req_{}", ulid::Ulid::new().to_string().to_lowercase()));
+        let receipt = DecisionReceipt {
+            receipt_id: format!("rcpt_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            receipt_sha256: None,
+            decision_id: handoff_id.clone(),
+            run_id: run_id.to_string(),
+            action: normalized_action.to_string(),
+            comment: redacted_comment.clone(),
+            actor: actor.clone(),
+            subject_rev: supplied_subject_rev.or_else(|| detail.summary.head_sha.clone()),
+            operation: Some(operation.to_string()),
+            scope: detail.summary.branch.clone(),
+            custody_id: detail.summary.todo_id.clone(),
+            request_id: Some(effective_request_id),
+            authority_basis: Some("human_handoff".to_string()),
+            external_decision_id: None,
+            authority_generation: None,
+            expires_at: None,
+            canonical_ack_sha256: None,
+            intent_id: opts
+                .intent_id
+                .or_else(|| Some(detail.summary.intent_id.clone())),
+            session_id: opts.session_id,
+            work_unit_id: opts
+                .work_unit_id
+                .or_else(|| detail.summary.work_unit_id.clone()),
+            freshness: HostFreshness::Fresh,
+            decided_at: Utc::now(),
+        }
+        .with_canonical_ack_sha256(&detail.summary.repo_path, ack_status)
+        .with_computed_sha256();
+
+        detail.decision_receipts.push(receipt.clone());
+        detail.summary.disposition = Some(if normalized_action == "accept" {
+            "handoff_accepted".to_string()
+        } else {
+            "handoff_rejected".to_string()
+        });
+        if normalized_action == "reject" {
+            detail.summary.error_message = Some(
+                redacted_comment
+                    .clone()
+                    .unwrap_or_else(|| format!("Handoff `{handoff_id}` rejected by `{actor}`")),
+            );
+        }
+
+        self.emit(
+            &repo_root,
+            &mut detail,
+            &mut loop_state,
+            event_type,
+            HostSourceType::Decapod,
+            HostFreshness::Fresh,
+            serde_json::json!({
+                "handoff_id": handoff_id,
+                "receipt": receipt,
+            }),
+        )?;
+
+        if let Some(ref task_id) = detail.summary.todo_id {
+            self.kernel.record_action_effect(
+                &repo_root,
+                task_id,
+                &format!(
+                    "[handoff:{handoff_id}] action={normalized_action} actor={actor} canonical_ack_sha256={}",
+                    receipt.canonical_ack_sha256.as_deref().unwrap_or("none")
+                ),
+            )?;
+        }
+
+        self.transition_state(
+            &repo_root,
+            &mut detail,
+            &mut loop_state,
+            next_state,
+            HostSourceType::Decapod,
+        )?;
+        self.persist_state(&repo_root, &detail, &loop_state)?;
+        Ok(detail)
+    }
+
+    /// Cleanly pause an active or waiting run (`POST /v1/runs/{run_id}/pause`),
+    /// emitting `run.paused` and transitioning to `Interrupted` while preserving
+    /// Decapod custody. Returns `409 Conflict` (`RUN_NOT_PAUSABLE`) without
+    /// mutating state if the run is already terminal (#19).
+    pub fn pause_run(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        request_id: Option<String>,
+        subject_rev: Option<String>,
+    ) -> Result<RunDetail> {
+        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let mut detail = self
+            .load_and_reconcile_detail(&repo_root, run_id)?
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
+        let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+
+        if let Some(ref supplied) = subject_rev
+            && !supplied.trim().is_empty()
+            && let Some(ref current_head) = detail.summary.head_sha
+            && supplied.trim() != current_head
+        {
+            return Err(RuntimeActionError::conflict(
+                "PAUSE_STALE_REVISION",
+                format!(
+                    "pause subject_rev `{}` does not match current HEAD `{current_head}`",
+                    supplied.trim()
+                ),
+            )
+            .into());
+        }
+
+        if matches!(
+            detail.summary.state,
+            HostRunState::Ready | HostRunState::Failed | HostRunState::HandedOff
+        ) {
+            return Err(RuntimeActionError::conflict(
+                "RUN_NOT_PAUSABLE",
+                format!(
+                    "run `{run_id}` is in terminal state `{}` and cannot be paused",
+                    detail.summary.state.as_str()
+                ),
+            )
+            .into());
+        }
+
+        if let Some(ctrl) = self
+            .active_controls
+            .lock()
+            .expect("active_controls lock")
+            .get(run_id)
+        {
+            ctrl.cancelled.store(true, Ordering::Release);
+        }
+
+        if detail.summary.state != HostRunState::Interrupted {
+            self.transition_state(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                HostRunState::Interrupted,
+                HostSourceType::Pincher,
+            )?;
+            let pause_payload = serde_json::json!({
+                "reason": "paused",
+                "request_id": request_id,
+                "custody_preserved": true,
+                "todo_id": detail.summary.todo_id,
+                "branch": detail.summary.branch,
+                "head_sha": detail.summary.head_sha,
+            });
+            self.emit(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                event_types::RUN_PAUSED,
+                HostSourceType::Pincher,
+                HostFreshness::Fresh,
+                pause_payload,
+            )?;
+            self.persist_state(&repo_root, &detail, &loop_state)?;
+        }
+
+        Ok(detail)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_action_denial(
+        &self,
+        repo_root: &Path,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        tool: &str,
+        code: &str,
+        reason: &str,
+        target: Option<String>,
+    ) -> Result<()> {
+        let denial = DeniedActionRecord {
+            denial_id: format!("den_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            tool: tool.to_string(),
+            code: code.to_string(),
+            reason: redact_secrets(reason),
+            target,
+            occurred_at: Utc::now(),
+            source_type: HostSourceType::Decapod,
+        };
+        detail.denied_actions.push(denial.clone());
+        detail.summary.denied_actions = detail.denied_actions.len();
+        self.emit(
+            repo_root,
+            detail,
+            loop_state,
+            event_types::ACTION_DENIED,
+            HostSourceType::Decapod,
+            HostFreshness::Fresh,
+            serde_json::json!({ "denial": denial }),
+        )?;
+        self.persist_state(repo_root, detail, loop_state)?;
+        Ok(())
+    }
+
+    fn record_validation_outcome(
+        &self,
+        repo_root: &Path,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        outcome: &CheckpointValidationOutcome,
+    ) -> Result<bool> {
+        detail.summary.head_sha = Some(outcome.candidate_sha.clone());
+        detail.summary.candidate_tree_sha = outcome.candidate_tree_sha.clone();
+        detail.summary.accepted_base_sha = outcome.accepted_base_sha.clone();
+        detail.summary.authority_status = outcome.validation.authority_status;
+        detail.summary.proof_applicability = outcome.proof.proof_applicability;
+        detail.summary.publication_ready = outcome.validation.publication_ready;
+        detail.summary.validation_scope = outcome.validation.validation_scope.clone();
+        detail.summary.kernel_receipt_id = outcome.validation.kernel_receipt_id.clone();
+        detail.summary.kernel_receipt_sha256 = outcome.validation.kernel_receipt_sha256.clone();
+        detail.validations.push(outcome.validation.clone());
+        detail.proofs.push(outcome.proof.clone());
+        detail.summary.validation_passed = Some(outcome.validation.passed);
+        detail.summary.proof_verified = Some(outcome.proof.verified);
+
+        let canonically_verified = outcome.validation.passed
+            && outcome.proof.verified
+            && outcome.validation.authority_status == AuthorityStatus::VerifiedCurrent
+            && outcome.proof.proof_applicability == ProofApplicability::Current
+            && outcome.validation.kernel_receipt_sha256.is_some();
+
+        if canonically_verified {
+            loop_state.last_validation_fingerprint = None;
+            loop_state.repeated_validation_count = 0;
+            detail.summary.disposition = None;
+            self.emit(
+                repo_root,
+                detail,
+                loop_state,
+                event_types::VALIDATION_PASSED,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                serde_json::json!({ "validation": outcome.validation }),
+            )?;
+            self.emit(
+                repo_root,
+                detail,
+                loop_state,
+                event_types::PROOF_VERIFIED,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                serde_json::json!({ "proof": outcome.proof }),
+            )?;
+            detail.summary.authoritative = true;
+            detail.summary.source_type = HostSourceType::Decapod;
+            detail.summary.error_message = None;
+            self.transition_state(
+                repo_root,
+                detail,
+                loop_state,
+                HostRunState::Ready,
+                HostSourceType::Decapod,
+            )?;
+            self.emit(
+                repo_root,
+                detail,
+                loop_state,
+                event_types::RUN_READY,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                serde_json::json!({
+                    "candidate_sha": outcome.candidate_sha,
+                    "candidate_tree_sha": outcome.candidate_tree_sha,
+                    "accepted_base_sha": outcome.accepted_base_sha,
+                    "checkpoint_id": outcome.checkpoint_id,
+                    "kernel_receipt_id": outcome.validation.kernel_receipt_id,
+                    "kernel_receipt_sha256": outcome.validation.kernel_receipt_sha256,
+                    "validation_scope": outcome.validation.validation_scope,
+                    "publication_ready": outcome.validation.publication_ready,
+                    "authority_status": outcome.validation.authority_status.as_str(),
+                    "proof_applicability": outcome.proof.proof_applicability.as_str(),
+                    "authoritative": true,
+                }),
+            )?;
+            Ok(true)
+        } else {
+            detail.summary.authoritative = true;
+            detail.summary.source_type = HostSourceType::Decapod;
+            if let Some(first_failure) = outcome.validation.failures.first() {
+                detail.summary.error_message = Some(first_failure.clone());
+            }
+            self.emit(
+                repo_root,
+                detail,
+                loop_state,
+                event_types::VALIDATION_FAILED,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                serde_json::json!({ "validation": outcome.validation }),
+            )?;
+            self.emit(
+                repo_root,
+                detail,
+                loop_state,
+                event_types::PROOF_FAILED,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                serde_json::json!({ "proof": outcome.proof }),
+            )?;
+            Ok(false)
+        }
     }
 
     /// Send a follow-up conversational message to an existing run and resume.
@@ -1672,6 +2585,18 @@ impl PincherRuntime {
                 requested_at: Utc::now(),
                 proposed_action: Some("request_human_decision".to_string()),
                 target_path: None,
+                target_repo: Some(detail.summary.repo_path.clone()),
+                scope: detail.summary.branch.clone(),
+                candidate_sha: detail.summary.head_sha.clone(),
+                base_sha: detail.summary.accepted_base_sha.clone(),
+                consequences: Some(redact_secrets(&args.rationale)),
+                authority_required: Some("human_operator_decision".to_string()),
+                expires_at: Some(Utc::now() + chrono::Duration::hours(1)),
+                consent_channel: Some("local".to_string()),
+                consent_url: None,
+                cloud_request_id: None,
+                expected_revision: None,
+                authority_generation: None,
                 resolved: false,
             };
             // Record synthetic tool ack in chat history so OpenAI message ordering stays valid on resume.
@@ -1830,7 +2755,19 @@ impl PincherRuntime {
                     options,
                     requested_at: Utc::now(),
                     proposed_action: Some(tc.name.clone()),
-                    target_path,
+                    target_path: target_path.clone(),
+                    target_repo: Some(detail.summary.repo_path.clone()),
+                    scope: target_path.or_else(|| detail.summary.branch.clone()),
+                    candidate_sha: detail.summary.head_sha.clone(),
+                    base_sha: detail.summary.accepted_base_sha.clone(),
+                    consequences: Some(redact_secrets(&reason)),
+                    authority_required: Some("human_action_approval".to_string()),
+                    expires_at: Some(Utc::now() + chrono::Duration::hours(1)),
+                    consent_channel: Some("local".to_string()),
+                    consent_url: None,
+                    cloud_request_id: None,
+                    expected_revision: None,
+                    authority_generation: None,
                     resolved: false,
                 };
                 loop_state.deferred_tool_call = Some(tc.clone());
@@ -1923,6 +2860,19 @@ impl PincherRuntime {
                         "ok": ok,
                     }),
                 )?;
+
+                if payload
+                    .get("paused_for_decision")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                {
+                    loop_state.chat_history.push(ChatMessage::tool_result(
+                        &tc.id,
+                        &tc.name,
+                        payload.to_string(),
+                    ));
+                    return Ok(ToolStepOutcome::PauseForDecision);
+                }
 
                 if payload
                     .get("no_progress")
@@ -2200,7 +3150,7 @@ impl PincherRuntime {
                     .todo_id
                     .clone()
                     .unwrap_or_else(|| "unknown".to_string());
-                let outcome = self.kernel.checkpoint_and_validate(
+                let mut outcome = self.kernel.checkpoint_and_validate(
                     repo_root,
                     &canonical_wt,
                     &detail.summary.agent_id,
@@ -2210,80 +3160,50 @@ impl PincherRuntime {
                     loop_state.run_project_tests,
                 )?;
 
-                detail.summary.head_sha = Some(outcome.candidate_sha.clone());
-                detail.summary.candidate_tree_sha = outcome.candidate_tree_sha.clone();
-                detail.summary.accepted_base_sha = outcome.accepted_base_sha.clone();
-                detail.summary.authority_status = outcome.validation.authority_status;
-                detail.summary.proof_applicability = outcome.proof.proof_applicability;
-                detail.summary.publication_ready = outcome.validation.publication_ready;
-                detail.summary.validation_scope = outcome.validation.validation_scope.clone();
-                detail.summary.kernel_receipt_id = outcome.validation.kernel_receipt_id.clone();
-                detail.summary.kernel_receipt_sha256 =
-                    outcome.validation.kernel_receipt_sha256.clone();
-                detail.validations.push(outcome.validation.clone());
-                detail.proofs.push(outcome.proof.clone());
-                detail.summary.validation_passed = Some(outcome.validation.passed);
-                detail.summary.proof_verified = Some(outcome.proof.verified);
-
-                let canonically_verified = outcome.validation.passed
+                // Autonomous recovery for ordinary, agent-recoverable Decapod
+                // blockers (e.g. OUT_OF_SYNC_SPECS, SESSION_REQUIRED,
+                // EXECUTION_CUSTODY_STALE) — bounded to 1 retry, ZERO terminal
+                // CLI handoffs to humans (#19).
+                let initially_verified = outcome.validation.passed
                     && outcome.proof.verified
                     && outcome.validation.authority_status == AuthorityStatus::VerifiedCurrent
                     && outcome.proof.proof_applicability == ProofApplicability::Current
                     && outcome.validation.kernel_receipt_sha256.is_some();
+                if !initially_verified
+                    && let Some(recoverable_code) =
+                        detect_recoverable_blocker(&outcome.validation.failures)
+                    && let Ok(rec) = self.kernel.recover_ordinary_blocker(
+                        repo_root,
+                        &canonical_wt,
+                        &detail.summary.agent_id,
+                        &task_id,
+                        recoverable_code,
+                    )
+                    && rec.recovered
+                {
+                    let _ = self.kernel.record_action_effect(
+                        repo_root,
+                        &task_id,
+                        &format!(
+                            "[pincher:recovery] blocker={} action={} detail={}",
+                            rec.blocker_code, rec.action_taken, rec.detail
+                        ),
+                    );
+                    outcome = self.kernel.checkpoint_and_validate(
+                        repo_root,
+                        &canonical_wt,
+                        &detail.summary.agent_id,
+                        &task_id,
+                        &args.commit_message,
+                        &args.summary,
+                        loop_state.run_project_tests,
+                    )?;
+                }
+
+                let canonically_verified =
+                    self.record_validation_outcome(repo_root, detail, loop_state, &outcome)?;
 
                 if canonically_verified {
-                    loop_state.last_validation_fingerprint = None;
-                    loop_state.repeated_validation_count = 0;
-                    detail.summary.disposition = None;
-                    self.emit(
-                        repo_root,
-                        detail,
-                        loop_state,
-                        event_types::VALIDATION_PASSED,
-                        HostSourceType::Decapod,
-                        HostFreshness::Fresh,
-                        serde_json::json!({ "validation": outcome.validation }),
-                    )?;
-                    self.emit(
-                        repo_root,
-                        detail,
-                        loop_state,
-                        event_types::PROOF_VERIFIED,
-                        HostSourceType::Decapod,
-                        HostFreshness::Fresh,
-                        serde_json::json!({ "proof": outcome.proof }),
-                    )?;
-                    detail.summary.authoritative = true;
-                    detail.summary.source_type = HostSourceType::Decapod;
-                    detail.summary.error_message = None;
-                    self.transition_state(
-                        repo_root,
-                        detail,
-                        loop_state,
-                        HostRunState::Ready,
-                        HostSourceType::Decapod,
-                    )?;
-                    self.emit(
-                        repo_root,
-                        detail,
-                        loop_state,
-                        event_types::RUN_READY,
-                        HostSourceType::Decapod,
-                        HostFreshness::Fresh,
-                        serde_json::json!({
-                            "candidate_sha": outcome.candidate_sha,
-                            "candidate_tree_sha": outcome.candidate_tree_sha,
-                            "accepted_base_sha": outcome.accepted_base_sha,
-                            "checkpoint_id": outcome.checkpoint_id,
-                            "kernel_receipt_id": outcome.validation.kernel_receipt_id,
-                            "kernel_receipt_sha256": outcome.validation.kernel_receipt_sha256,
-                            "validation_scope": outcome.validation.validation_scope,
-                            "publication_ready": outcome.validation.publication_ready,
-                            "authority_status": outcome.validation.authority_status.as_str(),
-                            "proof_applicability": outcome.proof.proof_applicability.as_str(),
-                            "authoritative": true,
-                        }),
-                    )?;
                     Ok(serde_json::json!({
                         "ok": true,
                         "passed": true,
@@ -2298,29 +3218,48 @@ impl PincherRuntime {
                         "pass_count": outcome.validation.pass_count,
                     }))
                 } else {
-                    detail.summary.authoritative = true;
-                    detail.summary.source_type = HostSourceType::Decapod;
-                    if let Some(first_failure) = outcome.validation.failures.first() {
-                        detail.summary.error_message = Some(first_failure.clone());
+                    // Check if validation hit an irreducible human-authority gate
+                    // (e.g. ACCEPTED_REPOSITORY_CONTRACT_CHANGED or NEEDS_PLAN_APPROVAL).
+                    // Emit a rich typed PendingDecision and pause cleanly in AwaitingApproval
+                    // with ZERO terminal CLI handoffs or operator env instructions (#19).
+                    if let Some(decision) = extract_irreducible_gate(repo_root, detail, &outcome) {
+                        let decision_id = decision.decision_id.clone();
+                        detail.pending_decisions.push(decision.clone());
+                        detail.summary.pending_decisions = detail
+                            .pending_decisions
+                            .iter()
+                            .filter(|d| !d.resolved)
+                            .count();
+                        detail.summary.disposition = Some("awaiting_human_decision".to_string());
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::APPROVAL_REQUESTED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({ "decision": decision }),
+                        )?;
+                        self.transition_state(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            HostRunState::AwaitingApproval,
+                            HostSourceType::Decapod,
+                        )?;
+                        return Ok(serde_json::json!({
+                            "ok": false,
+                            "passed": false,
+                            "paused_for_decision": true,
+                            "decision_id": decision_id,
+                            "status": "awaiting_approval",
+                            "authority_status": outcome.validation.authority_status.as_str(),
+                            "proof_applicability": outcome.proof.proof_applicability.as_str(),
+                            "candidate_sha": outcome.candidate_sha,
+                            "failures": outcome.validation.failures,
+                        }));
                     }
-                    self.emit(
-                        repo_root,
-                        detail,
-                        loop_state,
-                        event_types::VALIDATION_FAILED,
-                        HostSourceType::Decapod,
-                        HostFreshness::Fresh,
-                        serde_json::json!({ "validation": outcome.validation }),
-                    )?;
-                    self.emit(
-                        repo_root,
-                        detail,
-                        loop_state,
-                        event_types::PROOF_FAILED,
-                        HostSourceType::Decapod,
-                        HostFreshness::Fresh,
-                        serde_json::json!({ "proof": outcome.proof }),
-                    )?;
+
                     let blocker_fp = short_digest(&outcome.validation.failures.join("\n"));
                     let current_fp = (blocker_fp.clone(), outcome.candidate_sha.clone());
                     let is_no_progress =
@@ -2890,4 +3829,236 @@ fn build_system_prompt(
         prompt.push('\n');
     }
     prompt
+}
+
+/// Detect whether Decapod validation failures contain an ordinary,
+/// agent-recoverable maintenance blocker that Pincher should execute directly
+/// without handing off terminal commands to a human (#19).
+pub fn detect_recoverable_blocker(failures: &[String]) -> Option<&'static str> {
+    let combined = failures.join("\n").to_ascii_uppercase();
+    // Never classify an irreducible human-authority gate as self-recoverable.
+    if combined.contains("ACCEPTED_REPOSITORY_CONTRACT_CHANGED")
+        || combined.contains("NEEDS_PLAN_APPROVAL")
+        || combined.contains("HUMAN_AUTHORIZATION_REQUIRED")
+        || combined.contains("CLOUD_APPROVAL_REQUIRED")
+        || combined.contains("FINGERPRINT_ONLY_SPECS")
+    {
+        return None;
+    }
+    [
+        "OUT_OF_SYNC_SPECS",
+        "SPECS_OUT_OF_SYNC",
+        "STALE_SPECS_FINGERPRINT",
+        "SESSION_REQUIRED",
+        "SESSION_MISSING",
+        "SESSION_EXPIRED",
+        "EXECUTION_CUSTODY_STALE",
+        "VALIDATION_HISTORY_TASK_STALE",
+        "TASK_LEASE_EXPIRED",
+        "LEASE_EXPIRED",
+    ]
+    .into_iter()
+    .find(|&code| combined.contains(code))
+}
+
+fn extract_kv_token(text: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}=");
+    let idx = text.find(&needle)?;
+    let rest = &text[idx + needle.len()..];
+    let token: String = rest
+        .chars()
+        .take_while(|c| !matches!(c, ',' | ')' | ' ' | '\n' | '\r' | ';' | '"' | '\'' | '`'))
+        .collect();
+    if token.is_empty() { None } else { Some(token) }
+}
+
+fn read_cloud_portal_metadata(repo_root: &Path) -> (bool, Option<String>, Option<String>) {
+    let cfg_path = repo_root.join(".decapod/config.toml");
+    let Ok(raw) = fs::read_to_string(&cfg_path) else {
+        return (false, None, None);
+    };
+    let Ok(parsed) = raw.parse::<toml::Value>() else {
+        return (false, None, None);
+    };
+    let Some(cloud) = parsed.get("cloud").and_then(|v| v.as_table()) else {
+        return (false, None, None);
+    };
+    let enabled = cloud
+        .get("enabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || cloud
+            .get("project_id")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty())
+        || cloud
+            .get("repo_id")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty());
+    let portal_url = cloud
+        .get("portal_url")
+        .or_else(|| cloud.get("endpoint"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let repo_id = cloud
+        .get("repo_id")
+        .or_else(|| cloud.get("project_id"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    (enabled, portal_url, repo_id)
+}
+
+/// Inspect Decapod validation failures for an irreducible human-authority gate
+/// and build a typed [`PendingDecision`] with ZERO terminal CLI handoffs or
+/// privileged env var instructions (#19).
+pub fn extract_irreducible_gate(
+    repo_root: &Path,
+    detail: &RunDetail,
+    outcome: &CheckpointValidationOutcome,
+) -> Option<PendingDecision> {
+    let combined = outcome.validation.failures.join("\n");
+    let upper = combined.to_ascii_uppercase();
+    let now = Utc::now();
+    let expires_at = Some(now + chrono::Duration::hours(1));
+
+    if upper.contains("ACCEPTED_REPOSITORY_CONTRACT_CHANGED")
+        || upper.contains("POLICY_TRANSITION_REQUIRED")
+        || upper.contains("CLOUD_APPROVAL_REQUIRED")
+        || upper.contains("HUMAN_AUTHORIZATION_REQUIRED")
+    {
+        let (is_cloud_repo, cloud_portal_url, _cloud_repo_id) =
+            read_cloud_portal_metadata(repo_root);
+        let is_cloud = is_cloud_repo || upper.contains("CLOUD_APPROVAL_REQUIRED");
+        let transition_id = extract_kv_token(&combined, "transition_id");
+        let parsed_scope = extract_kv_token(&combined, "scope")
+            .unwrap_or_else(|| "repo.pr-readiness.v1".to_string());
+        let parsed_head =
+            extract_kv_token(&combined, "head").unwrap_or_else(|| outcome.candidate_sha.clone());
+        let parsed_base =
+            extract_kv_token(&combined, "base").or_else(|| outcome.accepted_base_sha.clone());
+
+        let consent_channel = if is_cloud { "cloud_portal" } else { "local" };
+        let consent_url = if is_cloud {
+            cloud_portal_url.map(|base| {
+                if let Some(ref tid) = transition_id {
+                    format!("{}/approvals/{tid}", base.trim_end_matches('/'))
+                } else {
+                    format!("{}/approvals", base.trim_end_matches('/'))
+                }
+            })
+        } else {
+            None
+        };
+        let authority_required = if is_cloud {
+            "cloud_repository_contract_transition"
+        } else {
+            "maintainer_repository_contract_transition"
+        };
+        let consequences = format!(
+            "Authorizing scope `{parsed_scope}` admits Decapod validation against the updated repository proof contract or source inventory for candidate `{}` relative to base `{}`.",
+            &parsed_head[..12.min(parsed_head.len())],
+            parsed_base
+                .as_deref()
+                .map(|b| &b[..12.min(b.len())])
+                .unwrap_or("accepted-base"),
+        );
+
+        return Some(PendingDecision {
+            decision_id: format!("dec_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            run_id: detail.summary.run_id.clone(),
+            title: "Repository proof contract transition requires authorization".to_string(),
+            rationale: format!(
+                "Decapod detected a change to repository proof policy or proof-relevant source inventory (scope `{parsed_scope}`). An independent {} decision is required before validation can admit this candidate.",
+                if is_cloud {
+                    "Cloud portal"
+                } else {
+                    "maintainer"
+                }
+            ),
+            category: "repository_contract_transition".to_string(),
+            options: vec![
+                DecisionOption {
+                    id: "approve".to_string(),
+                    label: if is_cloud {
+                        "Verify Cloud approval & resume".to_string()
+                    } else {
+                        "Approve transition & revalidate".to_string()
+                    },
+                    description: Some(consequences.clone()),
+                },
+                DecisionOption {
+                    id: "deny".to_string(),
+                    label: "Deny transition".to_string(),
+                    description: Some(
+                        "Keep the repository proof contract unchanged and block this candidate."
+                            .to_string(),
+                    ),
+                },
+            ],
+            requested_at: now,
+            proposed_action: Some("repository.contract.transition".to_string()),
+            target_path: None,
+            target_repo: Some(detail.summary.repo_path.clone()),
+            scope: Some(parsed_scope),
+            candidate_sha: Some(parsed_head),
+            base_sha: parsed_base,
+            consequences: Some(consequences),
+            authority_required: Some(authority_required.to_string()),
+            expires_at,
+            consent_channel: Some(consent_channel.to_string()),
+            consent_url,
+            cloud_request_id: transition_id,
+            expected_revision: Some(1),
+            authority_generation: Some(1),
+            resolved: false,
+        });
+    }
+
+    if upper.contains("NEEDS_PLAN_APPROVAL") {
+        let consequences = format!(
+            "Approving the workbranch governance plan authorizes Decapod exact-candidate validation for candidate `{}`.",
+            &outcome.candidate_sha[..12.min(outcome.candidate_sha.len())],
+        );
+        return Some(PendingDecision {
+            decision_id: format!("dec_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            run_id: detail.summary.run_id.clone(),
+            title: "Workbranch plan approval required".to_string(),
+            rationale: "Decapod requires explicit human plan approval on this isolated workbranch before exact-candidate validation can pass.".to_string(),
+            category: "plan_approval".to_string(),
+            options: vec![
+                DecisionOption {
+                    id: "approve".to_string(),
+                    label: "Approve plan & validate".to_string(),
+                    description: Some(consequences.clone()),
+                },
+                DecisionOption {
+                    id: "deny".to_string(),
+                    label: "Deny plan".to_string(),
+                    description: Some("Leave plan unapproved and halt this run.".to_string()),
+                },
+            ],
+            requested_at: now,
+            proposed_action: Some("govern.plan.approve".to_string()),
+            target_path: None,
+            target_repo: Some(detail.summary.repo_path.clone()),
+            scope: Some("workbranch.plan.approve".to_string()),
+            candidate_sha: Some(outcome.candidate_sha.clone()),
+            base_sha: outcome.accepted_base_sha.clone(),
+            consequences: Some(consequences),
+            authority_required: Some("human_plan_approval".to_string()),
+            expires_at,
+            consent_channel: Some("local".to_string()),
+            consent_url: None,
+            cloud_request_id: None,
+            expected_revision: Some(1),
+            authority_generation: Some(1),
+            resolved: false,
+        });
+    }
+
+    None
 }

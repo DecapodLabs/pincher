@@ -13,6 +13,7 @@
 - `--allowed-repo` enforces canonical repository allowlisting (`403` on unlisted paths).
 - `validate_actor_principal` (`src/kernel_adapter.rs`) enforces that every mutating and context-resolution request on both `NativeDecapodAdapter` and `ProcessDecapodAdapter` specifies an explicit non-`unknown` actor matching the adapter's authenticated principal (`ACTOR_PRINCIPAL_MISMATCH` on mismatch); `ProcessDecapodAdapter` never overrides child `DECAPOD_AGENT_ID` from unauthenticated labels, strips inherited `DECAPOD_SESSION_PASSWORD`/`DECAPOD_SESSION_TOKEN` when no session password is bound, and rejects competing task custody via Decapod's `TASK_CLAIM_CONFLICT` and `decapod action write` enforcement.
 - `ProcessDecapodAdapter::negotiate_capabilities` fails closed (`PROCESS_KERNEL_INCOMPATIBLE`) on external `decapod` binaries older than `0.180.0` or missing required RPC capabilities, with zero fallback to `NativeDecapodAdapter`.
+- Independent human decision & Cloud authority enforcement (`#19`, `src/kernel_adapter.rs`, `src/runtime.rs`, `src/server.rs`): Pincher is strictly an execution host, never an approval authority. `reject_operator_impersonation` forbids impersonating `operator`, `is_irreducible_human_blocker` prevents autonomous recovery from self-approving repository-contract transitions or workbranch plans, and `verify_cloud_decision_strict` fails closed (`CLOUD_AUTHORITY_UNVERIFIED`, HTTP `403`) on any bare client `"approve"` click for a `cloud_portal` gate without an independently verified Cloud decision receipt matching exact `candidate_sha`, `base_sha`, `scope`, `current_generation_matches == true`, and unexpired `expires_at`. `apply_decision_with_options`, `apply_handoff`, and `pause_run` emit `action.denied` and fail closed on expired, stale-revision, foreign-binding, already-resolved, or conflicting-`request_id` submissions.
 - Decapod remains the sole authority for custody, action admission, approvals, validation, and proof readiness; Pincher never self-attests completion.
 
 ## Data Classification
@@ -47,7 +48,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `cad382945dd667a2a9f11660a14ce3bfd2c6d1785c39d603ec8b6968dcb09c15`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (4 files)
+- Repository signal fingerprint: `ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (5 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
