@@ -151,6 +151,11 @@
       "id": "cp_v030_clean_env_contract_reviews",
       "summary": "chore(governance): finalize clean-env proof.repository_contract (RUSTC_WRAPPER, SDKROOT, RUSTUP_TOOLCHAIN) and content-bound spec reviews",
       "input_digest": "sha256:304f866cdd0180932e157b54d06e20be11159f6730f0416f1a3714f44071a421"
+    },
+    {
+      "id": "cp_v030_ci_env_specs_reviews",
+      "summary": "chore(governance): refresh living-spec attestations and spec reviews after CI worker isolation fix",
+      "input_digest": "sha256:e1e442aa037261f8a235c626c5e9c0f27c7d14a0c61d63b537d3819b189d1c6b"
     }
   ],
   "intents": {
@@ -194,33 +199,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated ARCHITECTURE.md for Pincher v0.3.0 native authority separation, mediated writes, and runtime boundaries",
-          "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
-          "reviewed_diff_fingerprint": "c2d6a398e16f48130cdb06b86eec125723822545daedc756414442610e384a7f",
+          "reason": "Updated ARCHITECTURE.md for Pincher v0.3.0 native authority separation and allowlisted worker isolation",
+          "reviewed_code_fingerprint": "9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243",
+          "reviewed_diff_fingerprint": "e26d53222b18c1097b443decaaa0b4ddd5ada8ff3233d44ba4240574e0179f9c",
           "spec_material_hash": "621576c306e422fff7e3517810661e31042f210497344d3b16de745f339d57e6"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated INTERFACES.md for Pincher v0.3.0 (#14, #15, #16) on frozen crates.io decapod = 0.180.4 with clean-env native proof contract",
-          "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
-          "reviewed_diff_fingerprint": "c2d6a398e16f48130cdb06b86eec125723822545daedc756414442610e384a7f",
+          "reason": "Updated INTERFACES.md for Pincher v0.3.0 (#14, #15, #16) on frozen decapod 0.180.4 with CI-isolated validation worker",
+          "reviewed_code_fingerprint": "9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243",
+          "reviewed_diff_fingerprint": "e26d53222b18c1097b443decaaa0b4ddd5ada8ff3233d44ba4240574e0179f9c",
           "spec_material_hash": "0010793a47083e01a5bf4b24b9c3e4ca71b20bc1c66ee209aca471656b6e07c2"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Operational validation and clean-env proof execution verified under decapod 0.180.4; attestation refreshed",
-          "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
-          "reviewed_diff_fingerprint": "c2d6a398e16f48130cdb06b86eec125723822545daedc756414442610e384a7f",
+          "reason": "Operational validation verified under both local env -i and GitHub Actions CI env; attestation refreshed",
+          "reviewed_code_fingerprint": "9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243",
+          "reviewed_diff_fingerprint": "e26d53222b18c1097b443decaaa0b4ddd5ada8ff3233d44ba4240574e0179f9c",
           "spec_material_hash": "5c7ead782b7c5cc2f31830474fddae3c6e8c7e5c592fcd5ffff3c3ff308fae7c"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Security invariants remain intact and strengthened by #2232/#2224 in decapod 0.180.4 and subprocess env allowlisting",
-          "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
-          "reviewed_diff_fingerprint": "c2d6a398e16f48130cdb06b86eec125723822545daedc756414442610e384a7f",
+          "reason": "Security invariants remain intact and strengthened by env_clear() allowlisting on validation worker subprocesses",
+          "reviewed_code_fingerprint": "9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243",
+          "reviewed_diff_fingerprint": "e26d53222b18c1097b443decaaa0b4ddd5ada8ff3233d44ba4240574e0179f9c",
           "spec_material_hash": "83c2d18563ccbe2d47ef566acaaeb9ea1b8c97eafaf1832e02f0a37a1bb93a09"
         }
       ],
@@ -232,7 +237,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796689966Z"
+      "updated_at": "1796691275Z"
     },
     "trajectory": {
       "active_boundaries": [
