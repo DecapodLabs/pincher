@@ -1,18 +1,20 @@
 # Intent
 
 ## Project Purpose
-Pincher (`v0.2.0`) is the intrinsically governed Rust agent runtime bridging human intent (from Amnion or Darkmatter) and model providers (NVIDIA NIM, OpenAI, OpenRouter, or custom OpenAI-compatible endpoints) with the Decapod governance kernel compiled directly into the binary.
+Pincher (`v0.3.0`) is the intrinsically governed Rust agent runtime bridging human intent (from Amnion or Darkmatter) and model providers (NVIDIA NIM, OpenAI, OpenRouter, or custom OpenAI-compatible endpoints) with the frozen crates.io Decapod governance kernel (`decapod = 0.180.4`, checksum `82de9af68058351fd5bf581fa9be4fa844fccd06c1b8076bf8e5450f0ed6e50b`) compiled directly into the binary.
 
 ## Product Outcome & Users
 - **Primary users:** Engineers invoking Pincher directly via CLI (`pincher run`, `resume`, `decide`, `cancel`, `serve`) or indirectly through Amnion and Darkmatter's unified local experience.
-- **Intrinsic governance:** Neither the human nor the model needs to manually orchestrate Decapod CLI commands. Prompt admission, session/task custody, isolated worktree creation, bounded context resolution, confined action admission/reconciliation, validation, autonomous repair, and completion evidence occur automatically inside Pincher's execution loop through the embedded `decapod_kernel` Rust crate (with a process CLI/RPC adapter preserved for interoperability and parity testing).
+- **Strict authority separation (`#14`):** Pincher drives the multi-turn loop and enforces local path confinement strictly as defense-in-depth, NEVER as governance authority. Decapod alone adjudicates prompt admission, session/task lease custody, mediated workspace writes (`execute_mediated_workspace_write`), workbranch plans, exact-candidate validation, and canonical cryptographic `ValidationReceipt` proof.
+- **Read-only vs governed-change separation:** `RequestMode::ReadOnly` inquiries refuse all mutating tools at admission (`READ_ONLY_INQUIRY_MUTATION_DENIED`), while `SelectionContext` (`selection.context.v1`) supplies bounded read-only orientation without ever granting authorization.
 
 ## Scope
-- Compiled-in `decapod_kernel` (`v0.174.3`) native adapter and `ProcessDecapodAdapter` parity adapter (`src/kernel_adapter.rs`).
-- Real OpenAI-compatible SSE streaming + tool-calling provider with strict `SecretString` redaction (`src/provider.rs`).
-- Confined worktree tool/patch/command executor and autonomous multi-turn execution/repair/recovery loop (`src/tools.rs`, `src/runtime.rs`).
-- Canonical versioned `pincher.host.v1` event/state contract and 11 shared compatibility fixtures (`src/host_contract.rs`, `fixtures/host_contract_v1/`).
-- Authenticated loopback HTTP + SSE runtime server (`src/server.rs`, `pincher serve`) and CLI (`src/main.rs`), alongside preserved `governed_run.rs` v1 state machine contracts.
+- Compiled-in crates.io `decapod_kernel` (`decapod = 0.180.4`, checksum `82de9af68058351fd5bf581fa9be4fa844fccd06c1b8076bf8e5450f0ed6e50b`) native adapter with supervised `DECAPOD_VALIDATE_WORKER=1` and `DECAPOD_KERNEL_SUBCOMMAND=1` dispatch (`src/main.rs`) and qualified `ProcessDecapodAdapter` parity adapter (`src/kernel_adapter.rs`). Upstream `0.180.4` now includes `#2232` (`LibraryRpcRequest::Debug` redaction) and `#2224` (`workspace::get_workspace_status_for_actor`), reinforced by Pincher's defense-in-depth custom `fmt::Debug` redaction on `NativeDecapodAdapter` / `ProcessDecapodAdapter`, `redact_secrets_with_extra` on RPC errors, and explicit actor-isolated `validate_custody` / `workspace.status` checks.
+- Elimination of host-derived admission/proof authority and failure filtering: exact Decapod validation failures are preserved verbatim, classified honestly into `AuthorityStatus` (`verified_current`, `blocked`, `incomplete`, `failed`, `historical`, `unverified`) and `ProofApplicability` (`current`, `historical`, `stale`, `missing`, `denied`, `unavailable`), and verified on every readback via `reconcile_run_authority`.
+- Model discovery, reasoning controls & provider recovery (`#15`, `src/provider.rs`, `src/server.rs`): `GET /v1/models` (`pincher.models.v1`) with OpenAI-compatible bounded pagination/dedup and local loopback Ollama `/api/tags` (cloud-filtered) + `/api/show` thinking discovery; per-provider reasoning wire translation (`ollama` `think`, `nvidia_nim` `chat_template_kwargs.enable_thinking`, `openai`/`openrouter`/`custom` `reasoning_effort`, stripping `message.thinking` on tool replay, typed `CapabilityMismatch`); run-bound `RunInferenceBinding` + `LocalOnly` egress guard; 10-variant `ProviderErrorKind` + strict `SecretString` redaction.
+- Conversational local repository initialization & agent handoff (`#16`, `src/runtime.rs`, `src/server.rs`, `src/tools.rs`): `POST /v1/init-repo` (`pincher.init_repo.v1`) and natural-language `"initialize Decapod in ~/path/to/project"` handling in `GovernedChange` (refused in `ReadOnly`) invoking pinned `decapod init` with `backend = "local"` + canonical readback of `.decapod/config.toml`, 4 entrypoints, and specs + `ExternalAgentHandoff`, strict subprocess env allowlisting (`DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1`), and deterministic no-progress repair guard (`RUN_NO_PROGRESS`).
+- Mediated workspace write execution (`write_file`, `edit_file` -> Decapod `execute_mediated_workspace_write` / `decapod action write`) and autonomous multi-turn execution/repair/recovery loop (`src/tools.rs`, `src/runtime.rs`).
+- Canonical versioned `pincher.host.v1` event/state contract, `selection.context.v1`, receipt-backed decision acknowledgements, portfolio-wide deduplicated `GET /v1/inbox`, and shared compatibility fixtures (`src/host_contract.rs`, `src/server.rs`, `fixtures/host_contract_v1/`).
 
 ## Constraints
 - Zero `unsafe` code (`unsafe_code = "forbid"`), zero Clippy warnings, zero secret leakage across logs/events/errors/snapshots/child commands.
@@ -27,9 +29,10 @@ Pincher (`v0.2.0`) is the intrinsically governed Rust agent runtime bridging hum
 | Exposing API keys or session secrets | Any secret appears in `HostEvent`, `RunDetail`, HTTP responses, `Debug` output, or child command environments |
 
 ## Acceptance Criteria
-- [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (31/31) pass cleanly.
-- [x] Native embedded Decapod path runs end-to-end with zero external `decapod` binary on `PATH`.
-- [x] Real provider SSE streaming, denied action handling, failed validation -> correction, interruption -> safe continuation, and authenticated `pincher serve` pass integration tests.
+- [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (`45/45` across unit, `governed_run_contract`, `runtime_mvp`, `authority_parity`, and `provider_and_init`, plus `#2236` conflicting-actor verification) pass cleanly.
+- [x] Native embedded Decapod runs end-to-end with zero external `decapod` binary on `PATH` and matches `ProcessDecapodAdapter` semantics across real disposable repos.
+- [x] Zero failure filtering: unsupported profiles, unapproved plans, failed gates, forged/tampered/foreign receipts, dirty worktrees, moved HEAD, base drift, and expired/conflicting custody fail closed with exact `AuthorityStatus` and `ProofApplicability`.
+- [x] `RequestMode::ReadOnly` refuses all mutating tools (`READ_ONLY_INQUIRY_MUTATION_DENIED`), `SelectionContext` injects read-only orientation only, `GET /v1/inbox` returns a deduplicated portfolio attention inbox, `GET /v1/models` discovers live/local models with honest reasoning capabilities (`#15`), and `POST /v1/init-repo` executes canonical local `decapod init` with verified readback (`#16`).
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -53,15 +56,15 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 31 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (24), `tests/` (2)
-- Core modules: 9 | Workflows: 1 | Integration targets: 2
+- Tracked significant codebase files: 33 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (24), `tests/` (4)
+- Core modules: 9 | Workflows: 1 | Integration targets: 4
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `1bd3b858e1c97a4c65810a65a876d60dd1fd15b1a7b1c480c87d295516712ef8`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (2 files)
+- Repository signal fingerprint: `7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (4 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
