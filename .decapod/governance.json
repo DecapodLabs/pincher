@@ -101,6 +101,17 @@
     "base_commit": "eb23c79afb44f7c45566a6b5849bdd129f7dc5e4",
     "target_base": "origin/main"
   },
+  "claims": {
+    "claim-release-v031": {
+      "statement": "Pincher v0.3.1 release bump updates only package version 0.3.0 -> 0.3.1 (zero dependency changes, decapod = \"=0.180.4\" preserved) and living specs, passing full decapod validate with publication_ready=true.",
+      "falsifier": "Any dependency version changes in Cargo.toml/Cargo.lock, or decapod validate / cargo fmt / cargo clippy / cargo test fails.",
+      "status": "supported",
+      "proof_refs": [
+        "Cargo.toml & Cargo.lock diff restricted strictly to pincher 0.3.0 -> 0.3.1",
+        "decapod v0.180.4 validate (publication_ready=true)"
+      ]
+    }
+  },
   "checkpoints": [
     {
       "id": "cp_v031_01_cargo_toml",
@@ -111,6 +122,11 @@
       "id": "cp_v031_02_cargo_lock",
       "summary": "Bump pincher package version from 0.3.0 to 0.3.1 in Cargo.lock",
       "input_digest": "sha256:48a64bac15961151e32048b5f903271a61b87412ee0c2f40ae649b3387a723ea"
+    },
+    {
+      "id": "cp_v031_03_specs_and_governance",
+      "summary": "Update living specs and governance artifacts for Pincher v0.3.1 release",
+      "input_digest": "sha256:a8df528e8c3cc45d079750fb86581988c23ce98c4b45feac1d80200ea06bcfd0"
     }
   ],
   "intents": {
@@ -150,6 +166,40 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Updated Pincher release version to v0.3.1 referencing merged #18 process RPC parity and #19 decision recovery",
+          "reviewed_code_fingerprint": "9acda60da08e67c9ad75dba41c1cce7ec12da241c22ab39f1307e15182fdd600",
+          "reviewed_diff_fingerprint": "ab24a4fafb4eac277709db1cda0f54bbfaa84ba824e477d990bc3944207e0d7d",
+          "spec_material_hash": "0ba93de85f6a7db8b78b37391c689189e8416abc06d5e5a205f4206a2b61bcb7"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "No CLI, HTTP, RPC, or host contract interfaces changed in the v0.3.1 release version bump",
+          "reviewed_code_fingerprint": "9acda60da08e67c9ad75dba41c1cce7ec12da241c22ab39f1307e15182fdd600",
+          "reviewed_diff_fingerprint": "ab24a4fafb4eac277709db1cda0f54bbfaa84ba824e477d990bc3944207e0d7d",
+          "spec_material_hash": "a88b3dc807b95b4b99c203774c7ce8afa98710b64c7792b5c750e9a03fec94c1"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Updated Pincher v0.3.1 release packaging and reproducible cargo build --release --locked build model pinning decapod = 0.180.4",
+          "reviewed_code_fingerprint": "9acda60da08e67c9ad75dba41c1cce7ec12da241c22ab39f1307e15182fdd600",
+          "reviewed_diff_fingerprint": "ab24a4fafb4eac277709db1cda0f54bbfaa84ba824e477d990bc3944207e0d7d",
+          "spec_material_hash": "6ba66b5027c6e370c45928b65af8bb2ed7547061ffa35ba45dfc776d8a9a8910"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "No security boundaries, authentication, authorization, or dependency pins changed in the v0.3.1 release version bump",
+          "reviewed_code_fingerprint": "9acda60da08e67c9ad75dba41c1cce7ec12da241c22ab39f1307e15182fdd600",
+          "reviewed_diff_fingerprint": "ab24a4fafb4eac277709db1cda0f54bbfaa84ba824e477d990bc3944207e0d7d",
+          "spec_material_hash": "efd78fce54188d65f60de8228acaa4a29d3c9e44e0dec6cb3428ed6c2de512ab"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
@@ -158,14 +208,19 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796732310Z"
+      "updated_at": "1796732424Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:259b42d2d9ee2587ae07ff43144e1b1421c35d8a8c16b503744b85e7d2e99aef",
-      "checks": [],
+      "artifact_hash": "sha256:6864ea55d87ff3e3d1ba9cb6804f0247a6d62d327a2ca2fee94b5b0d6f78968b",
+      "checks": [
+        {
+          "name": "release-version-bump",
+          "status": "passed"
+        }
+      ],
       "current_phase": "intent",
       "custody": {
         "events": [
@@ -180,19 +235,67 @@
             "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01M9ASDXY5EN1PV0BDQY1MW5E9",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01M9ASDXY5EN1PV0BDQY1MW5E9": {
+            "evidence_only": true,
+            "id": "branch_01M9ASDXY5EN1PV0BDQY1MW5E9",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
+            "steps": [
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  "Bumped pincher 0.3.0 -> 0.3.1 with zero dependency changes and updated INTENT/ARCHITECTURE/OPERATIONS specs"
+                ],
+                "proof_refs": [
+                  "release-version-bump"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [],
+      "evidence": [
+        "Bumped pincher 0.3.0 -> 0.3.1 with zero dependency changes and updated INTENT/ARCHITECTURE/OPERATIONS specs"
+      ],
+      "inspected_files": [
+        "Cargo.lock",
+        "Cargo.toml"
+      ],
       "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
-      "modified_files": [],
+      "modified_files": [
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        "Cargo.lock",
+        "Cargo.toml"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],

@@ -1,7 +1,7 @@
 # Intent
 
 ## Project Purpose
-Pincher (`v0.3.0`) is the intrinsically governed Rust agent runtime bridging human intent (from Amnion or Darkmatter) and model providers (NVIDIA NIM, OpenAI, OpenRouter, or custom OpenAI-compatible endpoints) with the frozen crates.io Decapod governance kernel (`decapod = 0.180.4`, checksum `82de9af68058351fd5bf581fa9be4fa844fccd06c1b8076bf8e5450f0ed6e50b`) compiled directly into the binary.
+Pincher (`v0.3.1`, carrying merged `#18` process RPC parity and `#19` independent human decision consumption, autonomous ordinary-blocker recovery, and Amnion `#6` route alignment) is the intrinsically governed Rust agent runtime bridging human intent (from Amnion or Darkmatter) and model providers (NVIDIA NIM, OpenAI, OpenRouter, or custom OpenAI-compatible endpoints) with the frozen crates.io Decapod governance kernel (`decapod = 0.180.4`, checksum `82de9af68058351fd5bf581fa9be4fa844fccd06c1b8076bf8e5450f0ed6e50b`) compiled directly into the binary.
 
 ## Product Outcome & Users
 - **Primary users:** Engineers invoking Pincher directly via CLI (`pincher run`, `resume`, `decide`, `cancel`, `serve`) or indirectly through Amnion and Darkmatter's unified local experience.
@@ -65,7 +65,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d`
+- Repository signal fingerprint: `9acda60da08e67c9ad75dba41c1cce7ec12da241c22ab39f1307e15182fdd600`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (5 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
