@@ -862,8 +862,11 @@ impl GovernanceKernel for NativeDecapodAdapter {
             root: repo_root.join(".decapod").join("data"),
         };
         let env_matches_actor = std::env::var("DECAPOD_AGENT_ID").as_deref() == Ok(agent_id);
+        let ambient_ci = std::env::var_os("GITHUB_ACTIONS").is_some()
+            || std::env::var_os("BUILDKITE").is_some()
+            || std::env::var_os("CI").is_some();
         let decapod_report: std::result::Result<decapod_validate::ValidationReport, String> =
-            if !env_matches_actor
+            if (!env_matches_actor || ambient_ci)
                 && let Some(ref worker_bin) = self.worker_binary
                 && worker_bin.exists()
             {
@@ -3148,7 +3151,14 @@ fn run_linked_validation_worker(
     session_password: Option<&str>,
 ) -> std::result::Result<decapod_validate::ValidationReport, String> {
     let mut cmd = Command::new(worker_bin);
-    cmd.current_dir(worktree_root)
+    cmd.current_dir(worktree_root).env_clear();
+    for var in ALLOWED_SUBPROCESS_ENV_VARS {
+        if let Ok(val) = std::env::var(var) {
+            cmd.env(var, val);
+        }
+    }
+    cmd.env("DISABLE_TELEMETRY", "1")
+        .env("DO_NOT_TRACK", "1")
         .args([
             "__project-check-worker",
             "--store",
