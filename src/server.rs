@@ -7,7 +7,10 @@
 //! - Enforces canonical repository allowlist when `--allowed-repo` is supplied.
 //! - NEVER returns API keys or bearer tokens in any response or error payload.
 
-use crate::host_contract::{HOST_CONTRACT_SCHEMA_VERSION, HostEvent, redact_secrets};
+use crate::host_contract::{
+    EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt, ModelCatalogSnapshot,
+    RequestMode, SelectionContext, redact_secrets,
+};
 use crate::provider::{
     OpenAiCompatibleProvider, ProviderStatus, ProviderUpdateRequest, SecretString,
 };
@@ -178,6 +181,11 @@ struct RepoQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct InboxQuery {
+    repo: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct EventsQuery {
     repo: String,
     run_id: Option<String>,
@@ -196,6 +204,25 @@ struct SubmitIntentBody {
     run_project_tests: bool,
     #[serde(default)]
     synchronous: bool,
+    #[serde(default, alias = "mode")]
+    request_mode: RequestMode,
+    #[serde(default)]
+    selection_context: Option<SelectionContext>,
+    #[serde(default)]
+    plan_approved: bool,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    reasoning_effort: Option<String>,
+    #[serde(default)]
+    egress_scope: Option<EgressScope>,
+}
+
+#[derive(Debug, Deserialize)]
+struct InitRepoBody {
+    path: String,
+    #[serde(default)]
+    create_git_if_missing: bool,
 }
 
 fn default_true() -> bool {
@@ -218,6 +245,10 @@ struct MessageBody {
     repo: String,
     #[serde(alias = "text", alias = "content")]
     message: String,
+    #[serde(default, alias = "mode")]
+    request_mode: Option<RequestMode>,
+    #[serde(default)]
+    selection_context: Option<SelectionContext>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,6 +260,10 @@ struct RepoBody {
 struct ResumeBody {
     repo: String,
     message: Option<String>,
+    #[serde(default, alias = "mode")]
+    request_mode: Option<RequestMode>,
+    #[serde(default)]
+    selection_context: Option<SelectionContext>,
 }
 
 /// Build the Axum router for `pincher serve`.
@@ -239,11 +274,15 @@ pub fn build_router(state: ServerState) -> Router {
             "/v1/provider",
             get(handle_get_provider).post(handle_post_provider),
         )
+        .route("/v1/models", get(handle_list_models))
+        .route("/v1/init-repo", post(handle_init_repo))
         .route("/v1/runs", get(handle_list_runs))
+        .route("/v1/inbox", get(handle_inbox))
         .route("/v1/runs/{run_id}", get(handle_get_run))
         .route("/v1/events", get(handle_events_sse))
         .route("/v1/stream", get(handle_events_sse))
         .route("/v1/intents", post(handle_submit_intent))
+        .route("/v1/explain", post(handle_explain))
         .route("/v1/runs/{run_id}/decisions", post(handle_decision))
         .route("/v1/runs/{run_id}/message", post(handle_message))
         .route("/v1/runs/{run_id}/cancel", post(handle_cancel))
@@ -329,6 +368,36 @@ async fn handle_post_provider(
     Ok(Json(updated))
 }
 
+async fn handle_list_models(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+) -> Result<Json<ModelCatalogSnapshot>, ApiError> {
+    state.verify_bearer(&headers)?;
+    let catalog = state.runtime.provider().discover_models().await;
+    Ok(Json(catalog))
+}
+
+async fn handle_init_repo(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Json(body): Json<InitRepoBody>,
+) -> Result<(StatusCode, Json<InitRepoReceipt>), ApiError> {
+    state.verify_bearer(&headers)?;
+    if body.path.trim().is_empty() {
+        return Err(ApiError::bad_request("`path` must not be empty"));
+    }
+    let receipt = state
+        .runtime
+        .init_local_repo(&body.path, body.create_git_if_missing)
+        .map_err(ApiError::internal)?;
+    let status = if receipt.status == "refused" {
+        StatusCode::UNPROCESSABLE_ENTITY
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(receipt)))
+}
+
 async fn handle_list_runs(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
@@ -341,6 +410,24 @@ async fn handle_list_runs(
         "schema_version": HOST_CONTRACT_SCHEMA_VERSION,
         "runs": runs,
     })))
+}
+
+async fn handle_inbox(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Query(q): Query<InboxQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state.verify_bearer(&headers)?;
+    let repos = if let Some(ref raw_repo) = q.repo {
+        vec![state.verify_repo_allowed(raw_repo)?]
+    } else {
+        state.allowed_repos.clone()
+    };
+    let inbox = state
+        .runtime
+        .build_inbox(&repos)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::to_value(inbox).unwrap_or_default()))
 }
 
 async fn handle_get_run(
@@ -376,6 +463,12 @@ async fn handle_submit_intent(
         auto_init_local: body.auto_init_local,
         max_turns: 24,
         run_project_tests: body.run_project_tests,
+        request_mode: body.request_mode,
+        selection_context: body.selection_context,
+        plan_approved: body.plan_approved,
+        model: body.model,
+        reasoning_effort: body.reasoning_effort,
+        required_egress_scope: body.egress_scope,
     };
     let detail = if body.synchronous {
         state
@@ -394,6 +487,15 @@ async fn handle_submit_intent(
         StatusCode::CREATED,
         Json(serde_json::to_value(detail).unwrap_or_default()),
     ))
+}
+
+async fn handle_explain(
+    state: State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Json(mut body): Json<SubmitIntentBody>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    body.request_mode = RequestMode::ReadOnly;
+    handle_submit_intent(state, headers, Json(body)).await
 }
 
 async fn handle_decision(
@@ -430,7 +532,13 @@ async fn handle_message(
     let repo = state.verify_repo_allowed(&body.repo)?;
     let detail = state
         .runtime
-        .send_message(&repo, &run_id, &body.message)
+        .send_message_with_options(
+            &repo,
+            &run_id,
+            &body.message,
+            body.request_mode,
+            body.selection_context,
+        )
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
@@ -461,7 +569,13 @@ async fn handle_resume(
     let repo = state.verify_repo_allowed(&body.repo)?;
     let detail = state
         .runtime
-        .resume_run(&repo, &run_id, body.message.as_deref())
+        .resume_run_with_options(
+            &repo,
+            &run_id,
+            body.message.as_deref(),
+            body.request_mode,
+            body.selection_context,
+        )
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))

@@ -2,7 +2,7 @@
 //! autonomous multi-turn agent loop.
 
 use crate::host_contract::redact_secrets;
-use crate::kernel_adapter::{SCRUBBED_SECRET_ENV_VARS, collect_bounded_files};
+use crate::kernel_adapter::{ALLOWED_SUBPROCESS_ENV_VARS, collect_bounded_files};
 use crate::provider::ToolDefinition;
 use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
@@ -341,10 +341,18 @@ pub async fn execute_run_command(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    for var in SCRUBBED_SECRET_ENV_VARS {
-        cmd.env_remove(var);
+        .kill_on_drop(true)
+        .env_clear();
+    // Per-scope child-process env allowlisting (#16): copy ONLY explicitly
+    // allowlisted workspace/toolchain variables so ambient provider API keys
+    // and session secrets NEVER leak into tool subprocesses.
+    for var in ALLOWED_SUBPROCESS_ENV_VARS {
+        if let Ok(val) = std::env::var(var) {
+            cmd.env(var, val);
+        }
     }
+    cmd.env("DISABLE_TELEMETRY", "1");
+    cmd.env("DO_NOT_TRACK", "1");
 
     let child = cmd
         .spawn()

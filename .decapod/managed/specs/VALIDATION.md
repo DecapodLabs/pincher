@@ -40,14 +40,14 @@ These declarations select authoring and proof obligations; they do not attest im
 ## Codebase Contract Snapshot
 
 - CI workflows (1): `.github/workflows/decapod-validate.yml`
-- Integration test targets (2): `tests/governed_run_contract.rs`, `tests/runtime_mvp.rs`
+- Integration test targets (4): `tests/authority_parity.rs`, `tests/governed_run_contract.rs`, `tests/provider_and_init.rs`, `tests/runtime_mvp.rs`
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `536d1297842bf41d36a9214689a2e51976cacb6987c0f609b121b033617eaf37`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (2 files)
+- Repository signal fingerprint: `9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (4 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

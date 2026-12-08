@@ -30,26 +30,34 @@ pub use governed_run::{
 };
 
 pub use host_contract::{
-    CommandCheckResult, ConversationMessage, DecisionOption, DecisionReceipt, DeniedActionRecord,
-    HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostEvent, HostFreshness, HostRunState,
-    HostSourceType, PendingDecision, ProofRecord, RunDetail, RunEventStore, RunSummary,
-    ValidationRecord, canonical_v1_fixtures, event_types, redact_secrets,
+    AuthorityStatus, CommandCheckResult, ConversationMessage, DecisionOption, DecisionReceipt,
+    DeniedActionRecord, EgressScope, ExternalAgentHandoff, HOST_CONTRACT_SCHEMA_VERSION,
+    HostContractFixture, HostEvent, HostFreshness, HostRunState, HostSourceType,
+    INIT_REPO_RECEIPT_SCHEMA_VERSION, InboxCategory, InboxItem, InboxResponse, InitRepoReceipt,
+    MODEL_CATALOG_SCHEMA_VERSION, ModelAvailability, ModelCatalogSnapshot, ModelDescriptor,
+    PendingDecision, ProofApplicability, ProofRecord, ProviderErrorDetail, ProviderErrorKind,
+    ReasoningMode, RepoDirectoryState, RequestMode, RunDetail, RunEventStore, RunInferenceBinding,
+    RunSummary, SELECTION_CONTEXT_SCHEMA_VERSION, SelectionContext, ValidationRecord,
+    canonical_v1_fixtures, event_types, redact_secrets,
 };
 
 pub use kernel_adapter::{
-    ActionAdmissionOutcome, AuthorityReconciliation, BoundedContextBundle,
-    CheckpointValidationOutcome, GovernanceKernel, GovernanceTransport, NativeDecapodAdapter,
-    ProcessDecapodAdapter, PromptAdmission, ProposedAction, TaskHandle, WorktreeHandle,
-    build_governance_kernel,
+    ALLOWED_SUBPROCESS_ENV_VARS, ActionAdmissionOutcome, AuthorityReconciliation,
+    BoundedContextBundle, CheckpointValidationOutcome, GovernanceKernel, GovernanceTransport,
+    MediatedWriteOutcome, NativeDecapodAdapter, ProcessDecapodAdapter, PromptAdmission,
+    ProposedAction, TaskHandle, WorktreeHandle, build_governance_kernel, init_local_repository,
+    inspect_repo_directory_state,
 };
 
 pub use provider::{
-    ChatMessage, ModelCompletion, ModelProvider, ModelToolCall, OpenAiCompatibleProvider,
-    ProviderConfig, ProviderStatus, ProviderUpdateRequest, ScriptedProvider, ScriptedTurn,
-    SecretString, ToolDefinition,
+    ChatMessage, CompletionOptions, ModelCompletion, ModelProvider, ModelToolCall,
+    OpenAiCompatibleProvider, ProviderCallError, ProviderConfig, ProviderFamily, ProviderStatus,
+    ProviderUpdateRequest, ScriptedProvider, ScriptedTurn, SecretString, ToolDefinition,
+    apply_reasoning_to_payload, classify_http_error, derive_egress_scope, is_loopback_url,
+    provider_family,
 };
 
-pub use runtime::{PincherRuntime, StartIntentOptions};
+pub use runtime::{PincherRuntime, StartIntentOptions, detect_natural_language_init_repo};
 
 pub use decapod::{
     Decapod, DecapodError,

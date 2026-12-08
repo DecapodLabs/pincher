@@ -2,7 +2,7 @@ use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
 use pincher::{
     GovernanceTransport, HOST_CONTRACT_SCHEMA_VERSION, OpenAiCompatibleProvider, PincherRuntime,
-    ProviderUpdateRequest, RunEventStore, SecretString, StartIntentOptions,
+    ProviderUpdateRequest, RequestMode, RunEventStore, SecretString, StartIntentOptions,
     build_governance_kernel,
     server::{ServerState, serve_with_shutdown},
 };
@@ -59,6 +59,9 @@ enum Commands {
         agent_id: Option<String>,
         #[arg(long)]
         events_jsonl: bool,
+        /// Run in strict read-only inquiry mode (refuses all mutating tool calls at admission).
+        #[arg(long)]
+        read_only: bool,
     },
     /// Resume an interrupted or persisted governed run.
     Resume {
@@ -154,6 +157,8 @@ fn build_runtime(
             base_url: None,
             model: Some(model),
             api_key: None,
+            reasoning_effort: None,
+            egress_scope: None,
             persist: false,
         })?;
     }
@@ -162,8 +167,27 @@ fn build_runtime(
     Ok((runtime, provider))
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    // Support Decapod's supervised in-process kernel worker/init dispatch (#2214, #16):
+    // when invoked with `DECAPOD_VALIDATE_WORKER=1`, `DECAPOD_KERNEL_SUBCOMMAND=1`,
+    // or `__project-check-worker`, delegate directly to the linked `decapod_kernel::run()`.
+    let is_kernel_dispatch = std::env::var("DECAPOD_VALIDATE_WORKER").as_deref() == Ok("1")
+        || std::env::var("DECAPOD_KERNEL_SUBCOMMAND").as_deref() == Ok("1")
+        || std::env::args()
+            .nth(1)
+            .is_some_and(|a| a == "__project-check-worker" || a == "__validate-worker");
+    if is_kernel_dispatch {
+        return decapod_kernel::run().map_err(|e| anyhow!("{e}"));
+    }
+
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("failed to build Tokio runtime")?
+        .block_on(async_main())
+}
+
+async fn async_main() -> Result<()> {
     fmt()
         .with_env_filter(EnvFilter::from_default_env())
         .with_writer(std::io::stderr)
@@ -201,10 +225,14 @@ async fn main() -> Result<()> {
             transport,
             agent_id,
             events_jsonl,
+            read_only,
         } => {
             let (runtime, _) = build_runtime(transport.into(), model, agent_id.clone())?;
             let mut opts = StartIntentOptions::new(&repo, intent);
             opts.agent_id = agent_id;
+            if read_only {
+                opts.request_mode = RequestMode::ReadOnly;
+            }
             let detail = runtime.run_intent(opts).await?;
             if events_jsonl {
                 let events = runtime.read_events(&repo, &detail.summary.run_id, None)?;

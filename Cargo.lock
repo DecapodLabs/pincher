@@ -389,9 +389,9 @@ dependencies = [
 
 [[package]]
 name = "dactyl-db"
-version = "0.23.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ee3db703c328308dea40f9907452187c07b7fe33d8c732e644544deb3cf9628"
+checksum = "8abca9a585a785e42d55ec20e899b494362164c1953de8c8c4894dd35ee6810c"
 dependencies = [
  "hyper-rustls",
  "hyper-util",
@@ -414,8 +414,9 @@ dependencies = [
 
 [[package]]
 name = "decapod"
-version = "0.174.3"
-source = "git+https://github.com/DecapodLabs/decapod.git?tag=v0.174.3#acfc11c55d69e29a196977b8bf394d836b928a01"
+version = "0.180.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82de9af68058351fd5bf581fa9be4fa844fccd06c1b8076bf8e5450f0ed6e50b"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1366,7 +1367,7 @@ checksum = "8b870d8c151b6f2fb93e84a13146138f05d02ed11c7e7c54f8826aaaf7c9f184"
 
 [[package]]
 name = "pincher"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1826,9 +1827,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.149"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
