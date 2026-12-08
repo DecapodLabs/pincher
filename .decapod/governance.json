@@ -133,6 +133,11 @@
       "id": "cp_19_05_lib",
       "summary": "Re-export #19 decision recovery, handoff, and Cloud verification types (#19)",
       "input_digest": "sha256:2fa61e49ae78cdeddbd13eaf833d566efad0c6305ff9d939c0b67284d56bd8f8"
+    },
+    {
+      "id": "cp_19_06_tests",
+      "summary": "Add native and process parity tests for #19 decision consumption and recovery",
+      "input_digest": "sha256:7d37ef1a11c874b595c69e87a21b9281fef7eda749275e078da739db1f6ec3bc"
     }
   ],
   "intents": {
