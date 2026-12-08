@@ -11,10 +11,14 @@ use crate::host_contract::{
     EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt, ModelCatalogSnapshot,
     RequestMode, SelectionContext, redact_secrets,
 };
+use crate::kernel_adapter::CloudDecisionEvidence;
 use crate::provider::{
     OpenAiCompatibleProvider, ProviderStatus, ProviderUpdateRequest, SecretString,
 };
-use crate::runtime::{PincherRuntime, StartIntentOptions};
+use crate::runtime::{
+    ApplyDecisionOptions, ApplyHandoffOptions, PincherRuntime, RuntimeActionError,
+    RuntimeActionErrorKind, StartIntentOptions,
+};
 use anyhow::{Context, Result, anyhow};
 use axum::{
     Json, Router,
@@ -113,6 +117,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[derive(Debug)]
 struct ApiError {
     status: StatusCode,
+    code: Option<String>,
     message: String,
 }
 
@@ -120,6 +125,7 @@ impl ApiError {
     fn unauthorized(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::UNAUTHORIZED,
+            code: None,
             message: msg.into(),
         }
     }
@@ -127,6 +133,7 @@ impl ApiError {
     fn forbidden(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::FORBIDDEN,
+            code: None,
             message: msg.into(),
         }
     }
@@ -134,6 +141,7 @@ impl ApiError {
     fn bad_request(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_REQUEST,
+            code: None,
             message: msg.into(),
         }
     }
@@ -141,6 +149,7 @@ impl ApiError {
     fn not_found(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::NOT_FOUND,
+            code: None,
             message: msg.into(),
         }
     }
@@ -148,17 +157,40 @@ impl ApiError {
     fn internal(err: anyhow::Error) -> Self {
         Self {
             status: StatusCode::INTERNAL_SERVER_ERROR,
+            code: None,
             message: redact_secrets(&err.to_string()),
         }
+    }
+
+    fn from_runtime(err: anyhow::Error) -> Self {
+        if let Some(action_err) = err.downcast_ref::<RuntimeActionError>() {
+            let status = match action_err.kind {
+                RuntimeActionErrorKind::NotFound => StatusCode::NOT_FOUND,
+                RuntimeActionErrorKind::BadRequest => StatusCode::BAD_REQUEST,
+                RuntimeActionErrorKind::Conflict => StatusCode::CONFLICT,
+                RuntimeActionErrorKind::Forbidden => StatusCode::FORBIDDEN,
+            };
+            return Self {
+                status,
+                code: Some(action_err.code.clone()),
+                message: redact_secrets(&action_err.message),
+            };
+        }
+        Self::internal(err)
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "error": redact_secrets(&self.message),
             "status": self.status.as_u16(),
         });
+        if let Some(code) = self.code
+            && let Some(obj) = body.as_object_mut()
+        {
+            obj.insert("code".to_string(), serde_json::Value::String(code));
+        }
         (self.status, Json(body)).into_response()
     }
 }
@@ -238,6 +270,51 @@ struct DecisionBody {
     #[serde(alias = "reply", alias = "response")]
     comment: Option<String>,
     actor: Option<String>,
+    #[serde(default)]
+    request_id: Option<String>,
+    #[serde(default)]
+    subject_rev: Option<String>,
+    #[serde(default)]
+    session_id: Option<String>,
+    #[serde(default)]
+    work_unit_id: Option<String>,
+    #[serde(default)]
+    intent_id: Option<String>,
+    #[serde(default)]
+    external_decision_id: Option<String>,
+    #[serde(default)]
+    evidence: Option<CloudDecisionEvidence>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HandoffBody {
+    repo: String,
+    #[serde(default)]
+    handoff_id: Option<String>,
+    action: String,
+    #[serde(default, alias = "reply", alias = "response")]
+    comment: Option<String>,
+    #[serde(default)]
+    actor: Option<String>,
+    #[serde(default)]
+    request_id: Option<String>,
+    #[serde(default)]
+    subject_rev: Option<String>,
+    #[serde(default)]
+    session_id: Option<String>,
+    #[serde(default)]
+    work_unit_id: Option<String>,
+    #[serde(default)]
+    intent_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PauseBody {
+    repo: String,
+    #[serde(default)]
+    request_id: Option<String>,
+    #[serde(default)]
+    subject_rev: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -284,6 +361,8 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/v1/intents", post(handle_submit_intent))
         .route("/v1/explain", post(handle_explain))
         .route("/v1/runs/{run_id}/decisions", post(handle_decision))
+        .route("/v1/runs/{run_id}/handoff", post(handle_handoff))
+        .route("/v1/runs/{run_id}/pause", post(handle_pause))
         .route("/v1/runs/{run_id}/message", post(handle_message))
         .route("/v1/runs/{run_id}/cancel", post(handle_cancel))
         .route("/v1/runs/{run_id}/resume", post(handle_resume))
@@ -507,18 +586,68 @@ async fn handle_decision(
     state.verify_bearer(&headers)?;
     let repo = state.verify_repo_allowed(&body.repo)?;
     let actor = body.actor.as_deref().unwrap_or("human");
+    let opts = ApplyDecisionOptions {
+        request_id: body.request_id,
+        subject_rev: body.subject_rev,
+        session_id: body.session_id,
+        work_unit_id: body.work_unit_id,
+        intent_id: body.intent_id,
+        external_decision_id: body.external_decision_id,
+        evidence: body.evidence,
+    };
     let detail = state
         .runtime
-        .apply_decision(
+        .apply_decision_with_options(
             &repo,
             &run_id,
             &body.decision_id,
             &body.action,
             body.comment,
             actor,
+            opts,
         )
         .await
-        .map_err(ApiError::internal)?;
+        .map_err(ApiError::from_runtime)?;
+    Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
+}
+
+async fn handle_handoff(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    AxumPath(run_id): AxumPath<String>,
+    Json(body): Json<HandoffBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state.verify_bearer(&headers)?;
+    let repo = state.verify_repo_allowed(&body.repo)?;
+    let opts = ApplyHandoffOptions {
+        handoff_id: body.handoff_id,
+        comment: body.comment,
+        actor: body.actor,
+        request_id: body.request_id,
+        subject_rev: body.subject_rev,
+        session_id: body.session_id,
+        work_unit_id: body.work_unit_id,
+        intent_id: body.intent_id,
+    };
+    let detail = state
+        .runtime
+        .apply_handoff(&repo, &run_id, &body.action, opts)
+        .map_err(ApiError::from_runtime)?;
+    Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
+}
+
+async fn handle_pause(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    AxumPath(run_id): AxumPath<String>,
+    Json(body): Json<PauseBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state.verify_bearer(&headers)?;
+    let repo = state.verify_repo_allowed(&body.repo)?;
+    let detail = state
+        .runtime
+        .pause_run(&repo, &run_id, body.request_id, body.subject_rev)
+        .map_err(ApiError::from_runtime)?;
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
 }
 
