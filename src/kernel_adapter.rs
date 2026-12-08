@@ -29,10 +29,14 @@ use anyhow::{Context, Result, anyhow};
 use chrono::Utc;
 use decapod_kernel::{
     core::{
-        action_admission::{self, AdmissionVerdict, KernelCustodyContext},
+        action_admission::{self, KernelCustodyContext},
         agent_eval::EvalStatus,
         governance_document::{self, BranchWorkContext},
         project_specs,
+        rpc::{
+            ContextResolveParams, RpcRequest, TodoAddParams, TodoClaimParams,
+            WorkspaceEnsureParams, WorkspaceStatusParams,
+        },
         scaffold::{DiagramStyle, ScaffoldOptions, scaffold_project_entrypoints},
         store::{Store, StoreKind},
         todo::{self, ClaimMode, TodoCommand},
@@ -50,7 +54,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Transport identifier reported on every `pincher.host.v1` event.
@@ -593,11 +597,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
         title: &str,
         intent: &str,
     ) -> Result<TaskHandle> {
-        if agent_id.trim().is_empty() || agent_id.trim() == "unknown" {
-            return Err(anyhow!(
-                "AUTHORING_ACTOR_REQUIRED: explicit non-'unknown' actor identity is required"
-            ));
-        }
+        validate_actor_principal(&self.agent_id, agent_id)?;
         let store_root = repo_root.join(".decapod").join("data");
         fs::create_dir_all(&store_root)?;
         todo::initialize_todo_db(&store_root)
@@ -651,6 +651,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
         task_id: &str,
         branch_hint: &str,
     ) -> Result<WorktreeHandle> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
         let canonical_repo =
             fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
         let base_branch = workspace::resolve_base_branch(&canonical_repo, None);
@@ -719,6 +720,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
         task_id: &str,
         intent: &str,
     ) -> Result<BoundedContextBundle> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
         resolve_bounded_context_common(worktree_root, agent_id, task_id, intent, "native")
     }
 
@@ -743,6 +745,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
         content: &str,
         purpose: &str,
     ) -> Result<MediatedWriteOutcome> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
         // 1. Local defense-in-depth path confinement (NOT governance authority).
         let canonical_wt = fs::canonicalize(worktree_root)
             .with_context(|| format!("worktree missing: {}", worktree_root.display()))?;
@@ -840,6 +843,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
         summary: &str,
         run_project_tests: bool,
     ) -> Result<CheckpointValidationOutcome> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
         let base_branch = workspace::resolve_base_branch(repo_root, None);
         let accepted_base_sha = git_rev_parse_ref(repo_root, &base_branch).ok();
         let (candidate_sha, checkpoint_id) = stage_checkpoint_and_commit_native(
@@ -1057,16 +1061,102 @@ impl GovernanceKernel for NativeDecapodAdapter {
     }
 }
 
+/// Minimum external `decapod` kernel version compatible with Pincher's
+/// typed process RPC contract (`TodoClaimParams`, `TodoAddParams`,
+/// `WorkspaceEnsureParams`, `ContextResolveParams`, and `action write`).
+pub const MIN_PROCESS_KERNEL_VERSION: (u64, u64, u64) = (0, 180, 0);
+
+/// Capabilities that an external `decapod` binary MUST advertise via
+/// `decapod capabilities --format json` before Pincher will admit process-mode
+/// mutating or governed RPC operations.
+pub const REQUIRED_PROCESS_CAPABILITIES: &[&str] = &[
+    "todo.add",
+    "todo.claim",
+    "workspace.ensure",
+    "workspace.status",
+    "context.resolve",
+    "prompt.eval",
+    "action.admit",
+    "validate.run",
+];
+
+/// Negotiated capability summary for an external `decapod` binary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessKernelCapabilities {
+    pub version: String,
+    pub advertised_capabilities: BTreeSet<String>,
+}
+
+fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64)> {
+    let core = raw
+        .trim()
+        .trim_start_matches('v')
+        .split(['-', '+'])
+        .next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+/// Validate that a caller-supplied actor identifier is explicit, non-`unknown`,
+/// and matches the adapter's authenticated principal. Never grant authority
+/// from an arbitrary actor label that disagrees with the bound session actor.
+pub fn validate_actor_principal(authenticated_actor: &str, requested_actor: &str) -> Result<()> {
+    let auth = authenticated_actor.trim();
+    let req = requested_actor.trim();
+    if auth.is_empty() || auth == "unknown" || req.is_empty() || req == "unknown" {
+        return Err(anyhow!(
+            "AUTHORING_ACTOR_REQUIRED: explicit non-'unknown' actor identity is required"
+        ));
+    }
+    if auth != req {
+        return Err(anyhow!(
+            "ACTOR_PRINCIPAL_MISMATCH: requested actor `{req}` does not match authenticated adapter principal `{auth}`"
+        ));
+    }
+    Ok(())
+}
+
+/// Return `true` when ambient CI variables (`GITHUB_ACTIONS`, `BUILDKITE`)
+/// belong to an outer runner whose checkout directory does NOT contain `cwd`
+/// (e.g., disposable integration-test repositories in `/tmp`). When `cwd` IS
+/// inside the CI checkout, preserve ambient CI variables so Decapod's
+/// `scope=ci_local` guard remains intact.
+fn should_isolate_ambient_ci(cwd: &Path) -> bool {
+    let ambient_ci =
+        std::env::var_os("GITHUB_ACTIONS").is_some() || std::env::var_os("BUILDKITE").is_some();
+    if !ambient_ci {
+        return false;
+    }
+    let canon_cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    for var in ["GITHUB_WORKSPACE", "BUILDKITE_BUILD_CHECKOUT_PATH"] {
+        if let Ok(ws) = std::env::var(var)
+            && !ws.trim().is_empty()
+        {
+            let ws_path = PathBuf::from(ws.trim());
+            let canon_ws = fs::canonicalize(&ws_path).unwrap_or(ws_path);
+            if canon_cwd.starts_with(&canon_ws) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Process-based Decapod adapter executing an external `decapod` binary via
-/// `decapod eval --stdin --format json`, `decapod rpc --stdin`,
-/// `decapod action write`, and `decapod validate --format json`.
-/// Secrets are NEVER placed in `argv`.
+/// `decapod capabilities --format json`, `decapod eval --stdin --format json`,
+/// `decapod rpc --stdin`, `decapod action write`, `decapod govern`, and
+/// `decapod validate --format json`.
+/// Secrets are NEVER placed in `argv`, and failures NEVER fall back to native.
 #[derive(Clone)]
 pub struct ProcessDecapodAdapter {
     binary: PathBuf,
     repo_root: Option<PathBuf>,
     agent_id: String,
     session_password: Option<String>,
+    capabilities_cache: Arc<OnceLock<std::result::Result<ProcessKernelCapabilities, String>>>,
 }
 
 impl fmt::Debug for ProcessDecapodAdapter {
@@ -1093,11 +1183,13 @@ impl ProcessDecapodAdapter {
             repo_root: None,
             agent_id: agent_id.into(),
             session_password: std::env::var("DECAPOD_SESSION_PASSWORD").ok(),
+            capabilities_cache: Arc::new(OnceLock::new()),
         }
     }
 
     pub fn with_binary(mut self, binary: impl Into<PathBuf>) -> Self {
         self.binary = binary.into();
+        self.capabilities_cache = Arc::new(OnceLock::new());
         self
     }
 
@@ -1112,6 +1204,10 @@ impl ProcessDecapodAdapter {
         s
     }
 
+    pub fn agent_id(&self) -> &str {
+        &self.agent_id
+    }
+
     fn base_command(&self, cwd: &Path) -> Command {
         let mut cmd = Command::new(&self.binary);
         cmd.current_dir(cwd)
@@ -1122,8 +1218,116 @@ impl ProcessDecapodAdapter {
         if let Some(ref pw) = self.session_password {
             // Passed strictly via env, NEVER argv.
             cmd.env("DECAPOD_SESSION_PASSWORD", pw);
+        } else {
+            // Never inherit another principal's ambient session credentials.
+            cmd.env_remove("DECAPOD_SESSION_PASSWORD")
+                .env_remove("DECAPOD_SESSION_TOKEN");
+        }
+        if should_isolate_ambient_ci(cwd) {
+            cmd.env_remove("GITHUB_ACTIONS")
+                .env_remove("BUILDKITE")
+                .env_remove("GITHUB_BASE_REF")
+                .env_remove("BUILDKITE_PULL_REQUEST_BASE_BRANCH");
         }
         cmd
+    }
+
+    /// Negotiate version and required RPC capabilities from the configured
+    /// external `decapod` binary (`decapod capabilities --format json`).
+    /// Fails closed on unsupported versions or missing capabilities.
+    pub fn negotiate_capabilities(&self) -> Result<ProcessKernelCapabilities> {
+        let cached = self.capabilities_cache.get_or_init(|| {
+            let output = Command::new(&self.binary)
+                .args(["capabilities", "--format", "json"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .output()
+                .map_err(|e| {
+                    format!(
+                        "PROCESS_KERNEL_UNAVAILABLE: failed to spawn {} capabilities --format json: {e}",
+                        self.binary.display()
+                    )
+                })?;
+            let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+            if !output.status.success() {
+                return Err(format!(
+                    "PROCESS_KERNEL_INCOMPATIBLE: {} capabilities --format json exited {:?}: {}",
+                    self.binary.display(),
+                    output.status.code(),
+                    redact_secrets(if !stderr.trim().is_empty() {
+                        stderr.trim()
+                    } else {
+                        stdout.trim()
+                    })
+                ));
+            }
+            let parsed: serde_json::Value = serde_json::from_str(&stdout).map_err(|e| {
+                format!(
+                    "PROCESS_KERNEL_INCOMPATIBLE: {} capabilities --format json returned invalid JSON: {e}",
+                    self.binary.display()
+                )
+            })?;
+            let version = parsed
+                .get("version")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| {
+                    format!(
+                        "PROCESS_KERNEL_INCOMPATIBLE: {} capabilities output missing `version`",
+                        self.binary.display()
+                    )
+                })?
+                .to_string();
+            let triple = parse_semver_triple(&version).ok_or_else(|| {
+                format!(
+                    "PROCESS_KERNEL_INCOMPATIBLE: unparseable decapod version `{version}`"
+                )
+            })?;
+            if triple < MIN_PROCESS_KERNEL_VERSION {
+                return Err(format!(
+                    "PROCESS_KERNEL_INCOMPATIBLE: external decapod `{version}` is older than minimum required `{}.{}.{}`",
+                    MIN_PROCESS_KERNEL_VERSION.0,
+                    MIN_PROCESS_KERNEL_VERSION.1,
+                    MIN_PROCESS_KERNEL_VERSION.2
+                ));
+            }
+            let advertised_capabilities: BTreeSet<String> = parsed
+                .get("capabilities")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| {
+                            item.get("name")
+                                .and_then(|n| n.as_str())
+                                .map(str::to_string)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let missing: Vec<&str> = REQUIRED_PROCESS_CAPABILITIES
+                .iter()
+                .copied()
+                .filter(|req| !advertised_capabilities.contains(*req))
+                .collect();
+            if !missing.is_empty() {
+                return Err(format!(
+                    "PROCESS_KERNEL_INCOMPATIBLE: external decapod `{version}` missing required capabilities [{}]",
+                    missing.join(", ")
+                ));
+            }
+            Ok(ProcessKernelCapabilities {
+                version,
+                advertised_capabilities,
+            })
+        });
+
+        match cached {
+            Ok(caps) => Ok(caps.clone()),
+            Err(msg) => Err(anyhow!("{msg}")),
+        }
     }
 
     pub fn call_rpc_stdin(
@@ -1132,18 +1336,19 @@ impl ProcessDecapodAdapter {
         op: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value> {
-        let payload = serde_json::json!({
-            "op": op,
-            "params": params,
-            "id": format!("rpc_{}", ulid::Ulid::new().to_string().to_lowercase()),
-        });
+        let request = RpcRequest {
+            op: op.to_string(),
+            params,
+            id: format!("rpc_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            session: None,
+        };
         let mut child = self
             .base_command(cwd)
             .args(["rpc", "--stdin"])
             .spawn()
             .with_context(|| format!("failed to spawn {} rpc --stdin", self.binary.display()))?;
         if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(serde_json::to_string(&payload)?.as_bytes())?;
+            stdin.write_all(serde_json::to_string(&request)?.as_bytes())?;
         }
         let output = child.wait_with_output()?;
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -1154,10 +1359,197 @@ impl ProcessDecapodAdapter {
         if !output.status.success() {
             return Err(anyhow!(
                 "decapod rpc --stdin ({op}) failed: {}",
-                redact_secrets(&stderr)
+                redact_secrets(if !stderr.trim().is_empty() {
+                    stderr.trim()
+                } else {
+                    stdout.trim()
+                })
             ));
         }
-        Ok(serde_json::json!({ "raw": redact_secrets(&stdout) }))
+        Err(anyhow!(
+            "decapod rpc --stdin ({op}) returned non-JSON output: {}",
+            redact_secrets(stdout.trim())
+        ))
+    }
+
+    /// Invoke `decapod rpc --stdin` using a pinned `decapod_kernel::core::rpc`
+    /// typed parameter struct and enforce `success == true`.
+    pub fn call_rpc_typed<P: Serialize>(
+        &self,
+        cwd: &Path,
+        op: &str,
+        params: &P,
+    ) -> Result<serde_json::Value> {
+        self.negotiate_capabilities()?;
+        let params_val = serde_json::to_value(params)
+            .with_context(|| format!("failed to serialize typed RPC params for `{op}`"))?;
+        let resp = self.call_rpc_stdin(cwd, op, params_val)?;
+        if resp.get("success").and_then(|v| v.as_bool()) != Some(true) {
+            let code = resp
+                .pointer("/error/code")
+                .and_then(|v| v.as_str())
+                .unwrap_or("rpc_error");
+            let msg = resp
+                .pointer("/error/message")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| resp.to_string());
+            return Err(anyhow!(
+                "process rpc `{op}` rejected ({code}): {}",
+                redact_secrets(&msg)
+            ));
+        }
+        Ok(resp)
+    }
+
+    fn stage_checkpoint_and_commit_process(
+        &self,
+        worktree_root: &Path,
+        commit_message: &str,
+        summary: &str,
+    ) -> Result<(String, Option<String>)> {
+        let status = git_status_porcelain(worktree_root);
+        let mut checkpoint_id: Option<String> = None;
+
+        if !status.trim().is_empty() {
+            let add_status = Command::new("git")
+                .current_dir(worktree_root)
+                .args(["add", "-A"])
+                .status()
+                .context("failed to run git add -A")?;
+            if !add_status.success() {
+                return Err(anyhow!("git add -A failed in {}", worktree_root.display()));
+            }
+
+            // Unstage machine-owned `.decapod/data` and `.decapod/governance.json`
+            // so `decapod govern artifacts checkpoint` hashes authored material cleanly.
+            let _ = Command::new("git")
+                .current_dir(worktree_root)
+                .args([
+                    "reset",
+                    "-q",
+                    "HEAD",
+                    "--",
+                    ".decapod/data",
+                    governance_document::GOVERNANCE_PATH,
+                ])
+                .status();
+
+            let diff_cached = Command::new("git")
+                .current_dir(worktree_root)
+                .args(["diff", "--cached", "--quiet"])
+                .status()?;
+            if !diff_cached.success() {
+                // If authored living-spec prose changed, refresh the manifest via the
+                // external `decapod rpc --stdin` (`specs.refresh`) before checkpointing.
+                let specs_changed = Command::new("git")
+                    .current_dir(worktree_root)
+                    .args([
+                        "diff",
+                        "--cached",
+                        "--name-only",
+                        "--",
+                        ".decapod/managed/specs",
+                    ])
+                    .output()
+                    .ok()
+                    .map(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+                    .unwrap_or(false);
+                if specs_changed {
+                    let _ = self.call_rpc_typed(
+                        worktree_root,
+                        "specs.refresh",
+                        &decapod_kernel::core::rpc::SpecsRefreshParams {},
+                    );
+                    let _ = Command::new("git")
+                        .current_dir(worktree_root)
+                        .args(["add", "-A"])
+                        .status();
+                    let _ = Command::new("git")
+                        .current_dir(worktree_root)
+                        .args([
+                            "reset",
+                            "-q",
+                            "HEAD",
+                            "--",
+                            ".decapod/data",
+                            governance_document::GOVERNANCE_PATH,
+                        ])
+                        .status();
+                }
+
+                let cp_id = format!("cp_{}", ulid::Ulid::new().to_string().to_lowercase());
+                let clean_msg = redact_secrets(commit_message);
+                let subject = clean_msg.lines().next().unwrap_or(&clean_msg).trim();
+                let cp_summary = if !subject.is_empty() {
+                    subject.to_string()
+                } else {
+                    redact_secrets(summary)
+                };
+
+                let cp_out = self
+                    .base_command(worktree_root)
+                    .args([
+                        "govern",
+                        "artifacts",
+                        "checkpoint",
+                        "--id",
+                        &cp_id,
+                        "--summary",
+                        &cp_summary,
+                    ])
+                    .output()
+                    .context("failed to spawn decapod govern artifacts checkpoint")?;
+                if !cp_out.status.success() {
+                    let stderr = String::from_utf8_lossy(&cp_out.stderr);
+                    let stdout = String::from_utf8_lossy(&cp_out.stdout);
+                    return Err(anyhow!(
+                        "process govern artifacts checkpoint failed: {}",
+                        redact_secrets(if !stderr.trim().is_empty() {
+                            stderr.trim()
+                        } else {
+                            stdout.trim()
+                        })
+                    ));
+                }
+                checkpoint_id = Some(cp_id.clone());
+
+                let stage_gov = Command::new("git")
+                    .current_dir(worktree_root)
+                    .args(["add", governance_document::GOVERNANCE_PATH])
+                    .status()
+                    .context("failed to stage governance document")?;
+                if !stage_gov.success() {
+                    return Err(anyhow!("failed to stage .decapod/governance.json"));
+                }
+
+                let trailer = format!("Decapod-Checkpoint: {cp_id}");
+                let commit_out = Command::new("git")
+                    .current_dir(worktree_root)
+                    .args([
+                        "-c",
+                        "user.name=Pincher Runtime",
+                        "-c",
+                        "user.email=pincher@decapod.local",
+                        "commit",
+                        "-m",
+                        &clean_msg,
+                        "-m",
+                        &trailer,
+                    ])
+                    .output()
+                    .context("failed to execute git commit")?;
+                if !commit_out.status.success() {
+                    return Err(anyhow!(
+                        "git commit failed: {}",
+                        redact_secrets(&String::from_utf8_lossy(&commit_out.stderr))
+                    ));
+                }
+            }
+        }
+
+        let head_sha = git_rev_parse_head(worktree_root)?;
+        Ok((head_sha, checkpoint_id))
     }
 }
 
@@ -1167,29 +1559,22 @@ impl GovernanceKernel for ProcessDecapodAdapter {
     }
 
     fn kernel_version(&self) -> String {
-        let output = Command::new(&self.binary).arg("-V").output();
-        match output {
-            Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-                .trim()
-                .trim_start_matches("decapod ")
-                .to_string(),
-            _ => {
-                // Fallback to `decapod rpc --op schema.get` or `--version`
-                Command::new(&self.binary)
-                    .arg("--version")
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .map(|o| {
-                        String::from_utf8_lossy(&o.stdout)
-                            .trim()
-                            .trim_start_matches("decapod ")
-                            .to_string()
-                    })
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "unavailable".to_string())
-            }
+        if let Ok(caps) = self.negotiate_capabilities() {
+            return caps.version;
         }
+        // Fallback probe for non-standard/older external binaries so callers can
+        // observe the reported version string rather than silent failure.
+        if let Ok(out) = Command::new(&self.binary)
+            .args(["capabilities", "--format", "json"])
+            .output()
+            && out.status.success()
+            && let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&out.stdout)
+            && let Some(ver) = parsed.get("version").and_then(|v| v.as_str())
+            && !ver.trim().is_empty()
+        {
+            return ver.trim().to_string();
+        }
+        "unavailable".to_string()
     }
 
     fn evaluate_prompt(&self, prompt: &str) -> Result<PromptAdmission> {
@@ -1324,63 +1709,53 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         title: &str,
         intent: &str,
     ) -> Result<TaskHandle> {
-        if agent_id.trim().is_empty() || agent_id.trim() == "unknown" {
-            return Err(anyhow!(
-                "AUTHORING_ACTOR_REQUIRED: explicit non-'unknown' actor identity is required"
-            ));
-        }
-        let add_out = self
-            .base_command(repo_root)
-            .args([
-                "todo",
-                "add",
-                &title.chars().take(120).collect::<String>(),
-                "--description",
-                &redact_secrets(intent)
-                    .chars()
-                    .take(1024)
-                    .collect::<String>(),
-                "--priority",
-                "high",
-                "--tags",
-                "pincher,governed",
-                "--format",
-                "json",
-            ])
-            .output()
-            .context("failed to spawn decapod todo add")?;
-        let add_stdout = String::from_utf8_lossy(&add_out.stdout).to_string();
-        if !add_out.status.success() {
-            return Err(anyhow!(
-                "process todo add failed: {}",
-                redact_secrets(&String::from_utf8_lossy(&add_out.stderr))
-            ));
-        }
-        let added: serde_json::Value = serde_json::from_str(&add_stdout)
-            .with_context(|| format!("process todo add returned non-JSON: {add_stdout}"))?;
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        let add_params = TodoAddParams {
+            title: title.chars().take(120).collect(),
+            description: redact_secrets(intent).chars().take(1024).collect(),
+            priority: "high".to_string(),
+            tags: "pincher,governed".to_string(),
+            owner: String::new(),
+            due: None,
+            ref_id: String::new(),
+            scope: String::new(),
+            dir: None,
+            depends_on: String::new(),
+            blocks: String::new(),
+            parent: None,
+            one_shot: 1,
+        };
+        let added = self.call_rpc_typed(repo_root, "todo.add", &add_params)?;
         let task_id = added
             .pointer("/result/id")
+            .or_else(|| added.pointer("/result/result/id"))
             .or_else(|| added.get("id"))
             .and_then(|v| v.as_str())
-            .ok_or_else(|| anyhow!("process todo add did not return a task id: {added}"))?
+            .ok_or_else(|| anyhow!("process todo.add did not return a task id: {added}"))?
             .to_string();
 
-        let claim_resp = self.call_rpc_stdin(
-            repo_root,
-            "todo.claim",
-            serde_json::json!({ "id": task_id, "agent": agent_id }),
-        )?;
-        if claim_resp.get("success").and_then(|v| v.as_bool()) == Some(false) {
+        let claim_params = TodoClaimParams {
+            id: task_id.clone(),
+            lease_seconds: Some(3600),
+            intent_anchor: Some(format!("intent:{}", short_digest(intent))),
+        };
+        let claim_resp = self.call_rpc_typed(repo_root, "todo.claim", &claim_params)?;
+        if let Some(assigned) = claim_resp
+            .pointer("/result/result/assigned_to")
+            .or_else(|| claim_resp.pointer("/result/assigned_to"))
+            .and_then(|v| v.as_str())
+            && assigned.trim() != self.agent_id.trim()
+        {
             return Err(anyhow!(
-                "process todo.claim failed for {task_id}: {}",
-                redact_secrets(&claim_resp.to_string())
+                "ACTOR_PRINCIPAL_MISMATCH: todo.claim assigned `{task_id}` to `{assigned}`, expected authenticated principal `{}`",
+                self.agent_id
             ));
         }
 
         Ok(TaskHandle {
             task_id,
             title: title.to_string(),
-            owner: agent_id.to_string(),
+            owner: self.agent_id.clone(),
             status: "open".to_string(),
         })
     }
@@ -1392,31 +1767,65 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         task_id: &str,
         branch_hint: &str,
     ) -> Result<WorktreeHandle> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
         let canonical_repo =
             fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
         let base_branch = workspace::resolve_base_branch(&canonical_repo, None);
-        let slug = sanitize_branch_slug(branch_hint);
-        let branch_name = format!("agent/{agent_id}/{task_id}-{slug}");
 
-        let resp = self.call_rpc_stdin(
-            &canonical_repo,
-            "workspace.ensure",
-            serde_json::json!({ "branch": branch_name }),
-        )?;
-        if resp.get("success").and_then(|v| v.as_bool()) == Some(false) {
-            return Err(anyhow!(
-                "process workspace.ensure failed: {}",
-                redact_secrets(&resp.to_string())
-            ));
+        // Reuse existing worktree for this task if it already exists on disk,
+        // confirming status through the external Decapod process.
+        if let Some(existing_wt) = workspace::find_workspace_for_task(&canonical_repo, task_id)
+            && existing_wt.exists()
+        {
+            let status_resp =
+                self.call_rpc_typed(&existing_wt, "workspace.status", &WorkspaceStatusParams {})?;
+            let branch = status_resp
+                .pointer("/result/git_branch")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| git_current_branch(&existing_wt));
+            let head_sha = git_rev_parse_head(&existing_wt)?;
+            return Ok(WorktreeHandle {
+                repo_root: canonical_repo,
+                worktree_path: existing_wt,
+                branch,
+                base_branch,
+                head_sha,
+            });
         }
 
-        let wt_path = workspace::find_workspace_for_task(&canonical_repo, task_id)
+        let slug = sanitize_branch_slug(branch_hint);
+        let branch_name = format!("agent/{}/{task_id}-{slug}", self.agent_id);
+
+        let resp = self.call_rpc_typed(
+            &canonical_repo,
+            "workspace.ensure",
+            &WorkspaceEnsureParams {
+                branch: Some(branch_name.clone()),
+            },
+        )?;
+
+        let wt_path = resp
+            .pointer("/result/worktree_path")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.exists())
+            .or_else(|| workspace::find_workspace_for_task(&canonical_repo, task_id))
             .ok_or_else(|| anyhow!("process workspace.ensure did not materialize a worktree"))?;
+        let returned_branch = resp
+            .pointer("/result/branch")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or(branch_name);
         let head_sha = git_rev_parse_head(&wt_path)?;
         Ok(WorktreeHandle {
             repo_root: canonical_repo,
             worktree_path: wt_path,
-            branch: branch_name,
+            branch: returned_branch,
             base_branch,
             head_sha,
         })
@@ -1429,18 +1838,17 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         task_id: &str,
         intent: &str,
     ) -> Result<BoundedContextBundle> {
-        let resp = self.call_rpc_stdin(
-            worktree_root,
-            "context.resolve",
-            serde_json::json!({ "intent": redact_secrets(intent) }),
-        )?;
-        if resp.get("success").and_then(|v| v.as_bool()) == Some(false) {
-            return Err(anyhow!(
-                "process context.resolve failed: {}",
-                redact_secrets(&resp.to_string())
-            ));
-        }
-        resolve_bounded_context_common(worktree_root, agent_id, task_id, intent, "process")
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        let params = ContextResolveParams {
+            task_id: Some(task_id.to_string()),
+            op: None,
+            touched_paths: None,
+            intent_tags: None,
+            query: Some(redact_secrets(intent)),
+            limit: Some(5),
+        };
+        let _resp = self.call_rpc_typed(worktree_root, "context.resolve", &params)?;
+        resolve_bounded_context_common(worktree_root, &self.agent_id, task_id, intent, "process")
     }
 
     fn admit_action(
@@ -1462,6 +1870,8 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         content: &str,
         purpose: &str,
     ) -> Result<MediatedWriteOutcome> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        self.negotiate_capabilities()?;
         // 1. Defense-in-depth confinement before invoking Decapod CLI.
         let canonical_wt = fs::canonicalize(worktree_root)
             .with_context(|| format!("worktree missing: {}", worktree_root.display()))?;
@@ -1480,9 +1890,10 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         tmp.flush()?;
         let tmp_path = tmp.path().to_path_buf();
 
+        // Strictly use `base_command` (`DECAPOD_AGENT_ID = &self.agent_id`);
+        // never override child identity with an unauthenticated label.
         let output = self
             .base_command(&canonical_wt)
-            .env("DECAPOD_AGENT_ID", agent_id)
             .args([
                 "action",
                 "write",
@@ -1567,15 +1978,12 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         summary: &str,
         run_project_tests: bool,
     ) -> Result<CheckpointValidationOutcome> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        self.negotiate_capabilities()?;
         let base_branch = workspace::resolve_base_branch(repo_root, None);
         let accepted_base_sha = git_rev_parse_ref(repo_root, &base_branch).ok();
-        let (candidate_sha, checkpoint_id) = stage_checkpoint_and_commit_native(
-            worktree_root,
-            &base_branch,
-            task_id,
-            commit_message,
-            summary,
-        )?;
+        let (candidate_sha, checkpoint_id) =
+            self.stage_checkpoint_and_commit_process(worktree_root, commit_message, summary)?;
         let candidate_tree_sha = git_rev_parse_tree(worktree_root).ok();
 
         let mut failures = Vec::new();
@@ -1585,6 +1993,7 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         let mut reported_scope: Option<String> = None;
         let mut reported_pub_ready: Option<bool> = None;
         let mut cli_succeeded = false;
+        let mut validated_report: Option<decapod_validate::ValidationReport> = None;
 
         let out = self
             .base_command(worktree_root)
@@ -1597,6 +2006,10 @@ impl GovernanceKernel for ProcessDecapodAdapter {
                 let stderr = String::from_utf8_lossy(&output.stderr).to_string();
                 if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&stdout) {
                     let report = parsed.get("report").unwrap_or(&parsed);
+                    let envelope_ok = parsed
+                        .get("status")
+                        .and_then(|v| v.as_str())
+                        .is_none_or(|s| s == "ok");
                     pass_count = report
                         .get("pass_count")
                         .and_then(|v| v.as_u64())
@@ -1620,6 +2033,18 @@ impl GovernanceKernel for ProcessDecapodAdapter {
                             fail_count = fail_count.saturating_add(1);
                             failures.push(redact_secrets(msg));
                         }
+                    }
+                    if cli_succeeded
+                        && envelope_ok
+                        && fail_count == 0
+                        && !human_auth_required
+                        && let Ok(deserialized) = serde_json::from_value::<
+                            decapod_validate::ValidationReport,
+                        >(report.clone())
+                        && deserialized.fail_count == 0
+                        && !deserialized.human_authorization_required
+                    {
+                        validated_report = Some(deserialized);
                     }
                     if !cli_succeeded && fail_count == 0 {
                         fail_count = fail_count.saturating_add(1);
@@ -1677,24 +2102,121 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         }
 
         // Independently read back canonical ValidationReceipt from `.decapod/governance.json`.
+        // In Decapod v0.180.4+, full CLI `decapod validate` deliberately avoids mutating the
+        // frozen candidate worktree's `.decapod/governance.json` (`record_receipt = false`),
+        // returning the signed `ValidationReport` in JSON instead. When CLI validation passed
+        // with zero failures and returned a valid `ValidationReport`, build and persist the
+        // canonical `ValidationReceipt` identically to `NativeDecapodAdapter` so restart
+        // readback and reconciliation verify exact-candidate proof across both transports.
         let canonical_receipt = if cli_succeeded && fail_count == 0 && !human_auth_required {
             match read_canonical_validation_receipt(worktree_root) {
                 Ok(Some(receipt)) if receipt.git_revision == candidate_sha => Some(receipt),
                 Ok(Some(receipt)) => {
-                    fail_count = fail_count.saturating_add(1);
-                    failures.push(format!(
-                        "canonical validation receipt git_revision {} does not match candidate {}",
-                        receipt.git_revision, candidate_sha
-                    ));
-                    None
+                    if let Some(ref report) = validated_report {
+                        let fp = project_specs::repo_signal_fingerprint(worktree_root)
+                            .unwrap_or_else(|_| "unavailable".to_string());
+                        let traj = trajectory::load_trajectory_cookie(worktree_root)
+                            .ok()
+                            .flatten();
+                        match decapod_validate::build_validation_receipt(
+                            report,
+                            candidate_sha.clone(),
+                            fp,
+                            traj.as_ref(),
+                        ) {
+                            Ok(fresh_receipt) => {
+                                if let Err(err) = fresh_receipt.validate_integrity() {
+                                    fail_count = fail_count.saturating_add(1);
+                                    failures.push(format!(
+                                        "canonical validation receipt invalid: {err}"
+                                    ));
+                                    None
+                                } else if let Ok(val) = serde_json::to_value(&fresh_receipt)
+                                    && let Err(err) = governance_document::write_section(
+                                        worktree_root,
+                                        "validation",
+                                        &val,
+                                    )
+                                {
+                                    fail_count = fail_count.saturating_add(1);
+                                    failures.push(format!(
+                                        "failed to persist canonical validation receipt: {err}"
+                                    ));
+                                    None
+                                } else {
+                                    Some(fresh_receipt)
+                                }
+                            }
+                            Err(err) => {
+                                fail_count = fail_count.saturating_add(1);
+                                failures.push(format!(
+                                    "canonical validation receipt git_revision {} does not match candidate {} (and rebuild failed: {err})",
+                                    receipt.git_revision, candidate_sha
+                                ));
+                                None
+                            }
+                        }
+                    } else {
+                        fail_count = fail_count.saturating_add(1);
+                        failures.push(format!(
+                            "canonical validation receipt git_revision {} does not match candidate {}",
+                            receipt.git_revision, candidate_sha
+                        ));
+                        None
+                    }
                 }
                 Ok(None) => {
-                    fail_count = fail_count.saturating_add(1);
-                    failures.push(
-                        "decapod validate exited 0 but did not persist a canonical validation receipt"
-                            .to_string(),
-                    );
-                    None
+                    if let Some(ref report) = validated_report {
+                        let fp = project_specs::repo_signal_fingerprint(worktree_root)
+                            .unwrap_or_else(|_| "unavailable".to_string());
+                        let traj = trajectory::load_trajectory_cookie(worktree_root)
+                            .ok()
+                            .flatten();
+                        match decapod_validate::build_validation_receipt(
+                            report,
+                            candidate_sha.clone(),
+                            fp,
+                            traj.as_ref(),
+                        ) {
+                            Ok(receipt) => {
+                                if let Err(err) = receipt.validate_integrity() {
+                                    fail_count = fail_count.saturating_add(1);
+                                    failures.push(format!(
+                                        "canonical validation receipt invalid: {err}"
+                                    ));
+                                    None
+                                } else if let Ok(val) = serde_json::to_value(&receipt)
+                                    && let Err(err) = governance_document::write_section(
+                                        worktree_root,
+                                        "validation",
+                                        &val,
+                                    )
+                                {
+                                    fail_count = fail_count.saturating_add(1);
+                                    failures.push(format!(
+                                        "failed to persist canonical validation receipt: {err}"
+                                    ));
+                                    None
+                                } else {
+                                    Some(receipt)
+                                }
+                            }
+                            Err(err) => {
+                                fail_count = fail_count.saturating_add(1);
+                                failures.push(format!(
+                                    "failed to construct canonical Decapod validation receipt: {err}"
+                                ));
+                                None
+                            }
+                        }
+                    } else {
+                        fail_count = fail_count.saturating_add(1);
+                        failures.push(
+                            "decapod validate exited 0 but did not return a verifiable ValidationReport or canonical validation receipt"
+                                .to_string(),
+                        );
+                        None
+                    }
                 }
                 Err(err) => {
                     fail_count = fail_count.saturating_add(1);
@@ -1835,6 +2357,8 @@ pub fn classify_validation_outcome(
     let profile_blocked_markers = [
         "container_workspace_required",
         "missing_required_profile",
+        "readiness_profile_required",
+        "readiness_blocked",
         "repository_contract_required",
         "controller_contract_unsupported",
         "plan_missing",
@@ -2626,35 +3150,42 @@ impl DecapodControlPlane for NativeDecapodAdapter {
         custody: &CustodyEvidence,
         validation: &ValidationEvidence,
     ) -> std::result::Result<ProofEvidence, DecapodPortError> {
-        let wt = Path::new(custody.workspace.as_str());
-        let head = git_rev_parse_head(wt).map_err(|e| DecapodPortError::Incomplete {
+        obtain_canonical_proof_from_worktree(custody, validation)
+    }
+}
+
+fn obtain_canonical_proof_from_worktree(
+    custody: &CustodyEvidence,
+    validation: &ValidationEvidence,
+) -> std::result::Result<ProofEvidence, DecapodPortError> {
+    let wt = Path::new(custody.workspace.as_str());
+    let head = git_rev_parse_head(wt).map_err(|e| DecapodPortError::Incomplete {
+        operation: "obtain_proof".to_string(),
+        reason: redact_secrets(&e.to_string()),
+    })?;
+    // Independently read back canonical Decapod ValidationReceipt — never
+    // synthesize proof from `validation.passed` alone!
+    let receipt = read_canonical_validation_receipt(wt)
+        .map_err(|e| DecapodPortError::Incomplete {
             operation: "obtain_proof".to_string(),
             reason: redact_secrets(&e.to_string()),
+        })?
+        .ok_or_else(|| DecapodPortError::Incomplete {
+            operation: "obtain_proof".to_string(),
+            reason: "no canonical Decapod validation receipt found".to_string(),
         })?;
-        // Independently read back canonical Decapod ValidationReceipt — never
-        // synthesize proof from `validation.passed` alone!
-        let receipt = read_canonical_validation_receipt(wt)
-            .map_err(|e| DecapodPortError::Incomplete {
-                operation: "obtain_proof".to_string(),
-                reason: redact_secrets(&e.to_string()),
-            })?
-            .ok_or_else(|| DecapodPortError::Incomplete {
-                operation: "obtain_proof".to_string(),
-                reason: "no canonical Decapod validation receipt found".to_string(),
-            })?;
-        let exact_match = validation.passed
-            && receipt.git_revision == head
-            && list_dirty_non_governance_files(wt).is_empty();
-        let reference = ProofEvidenceRef::new(format!("decapod:proof:{}", receipt.receipt_hash))
-            .map_err(|e| DecapodPortError::Incomplete {
-                operation: "obtain_proof".to_string(),
-                reason: e.to_string(),
-            })?;
-        Ok(ProofEvidence {
-            reference,
-            backed: exact_match,
-        })
-    }
+    let exact_match = validation.passed
+        && receipt.git_revision == head
+        && list_dirty_non_governance_files(wt).is_empty();
+    let reference = ProofEvidenceRef::new(format!("decapod:proof:{}", receipt.receipt_hash))
+        .map_err(|e| DecapodPortError::Incomplete {
+            operation: "obtain_proof".to_string(),
+            reason: e.to_string(),
+        })?;
+    Ok(ProofEvidence {
+        reference,
+        backed: exact_match,
+    })
 }
 
 impl DecapodControlPlane for ProcessDecapodAdapter {
@@ -2662,14 +3193,154 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
         &self,
         binding: &CustodyBinding,
     ) -> std::result::Result<CustodyEvidence, DecapodPortError> {
-        NativeDecapodAdapter {
-            repo_root: self.repo_root.clone(),
-            agent_id: self.agent_id.clone(),
-            session_password: self.session_password.clone(),
-            session_token: None,
-            worker_binary: None,
+        let session = binding
+            .session
+            .clone()
+            .ok_or_else(|| DecapodPortError::CustodyRejected {
+                reason: CustodyFailure::Missing {
+                    fields: vec![crate::governed_run::CustodyField::Session],
+                },
+            })?;
+        let task = binding
+            .task
+            .clone()
+            .ok_or_else(|| DecapodPortError::CustodyRejected {
+                reason: CustodyFailure::Missing {
+                    fields: vec![crate::governed_run::CustodyField::Task],
+                },
+            })?;
+        let work_unit =
+            binding
+                .work_unit
+                .clone()
+                .ok_or_else(|| DecapodPortError::CustodyRejected {
+                    reason: CustodyFailure::Missing {
+                        fields: vec![crate::governed_run::CustodyField::WorkUnit],
+                    },
+                })?;
+        let repository =
+            binding
+                .repository
+                .clone()
+                .ok_or_else(|| DecapodPortError::CustodyRejected {
+                    reason: CustodyFailure::Missing {
+                        fields: vec![crate::governed_run::CustodyField::Repository],
+                    },
+                })?;
+        let workspace_ref =
+            binding
+                .workspace
+                .clone()
+                .ok_or_else(|| DecapodPortError::CustodyRejected {
+                    reason: CustodyFailure::Missing {
+                        fields: vec![crate::governed_run::CustodyField::Workspace],
+                    },
+                })?;
+
+        self.negotiate_capabilities()
+            .map_err(|e| DecapodPortError::CustodyRejected {
+                reason: CustodyFailure::Rejected {
+                    reason: redact_secrets(&e.to_string()),
+                },
+            })?;
+
+        let repo_root = self
+            .repo_root
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(repository.as_str()));
+
+        // Verify live task custody via the external `decapod` binary (NO fallback to native).
+        let todo_out = self
+            .base_command(&repo_root)
+            .args(["todo", "get", "--id", task.as_str(), "--format", "json"])
+            .output()
+            .map_err(|e| DecapodPortError::CustodyRejected {
+                reason: CustodyFailure::Rejected {
+                    reason: format!("failed to spawn decapod todo get: {e}"),
+                },
+            })?;
+        if !todo_out.status.success() {
+            return Err(DecapodPortError::CustodyRejected {
+                reason: CustodyFailure::Rejected {
+                    reason: redact_secrets(&String::from_utf8_lossy(&todo_out.stderr)),
+                },
+            });
         }
-        .validate_custody(binding)
+        let todo_val: serde_json::Value =
+            serde_json::from_slice(&todo_out.stdout).map_err(|e| {
+                DecapodPortError::CustodyRejected {
+                    reason: CustodyFailure::Rejected {
+                        reason: format!("process todo get returned invalid JSON: {e}"),
+                    },
+                }
+            })?;
+        let task_obj = todo_val
+            .get("item")
+            .or_else(|| todo_val.get("task"))
+            .unwrap_or(&todo_val);
+        let assigned_to = task_obj
+            .get("assigned_to")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if assigned_to.trim() != self.agent_id.trim() {
+            return Err(DecapodPortError::CustodyRejected {
+                reason: CustodyFailure::Rejected {
+                    reason: format!(
+                        "task `{}` is assigned to `{assigned_to}`, not authenticated principal `{}`",
+                        task.as_str(),
+                        self.agent_id
+                    ),
+                },
+            });
+        }
+
+        let workspace_path = PathBuf::from(workspace_ref.as_str());
+        let workspace_allowed = if workspace_path.exists() {
+            self.call_rpc_typed(
+                &workspace_path,
+                "workspace.status",
+                &WorkspaceStatusParams {},
+            )
+            .map(|resp| {
+                let can_work = resp
+                    .pointer("/result/can_work")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let is_protected = resp
+                    .pointer("/result/git_is_protected")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                can_work && !is_protected
+            })
+            .unwrap_or(false)
+        } else {
+            false
+        };
+
+        let lease_gen = task_obj
+            .get("lease_generation")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let receipt = CustodyReceiptRef::new(format!(
+            "decapod_custody_{}_gen{}_{}",
+            task,
+            lease_gen,
+            short_digest(&todo_val.to_string())
+        ))
+        .map_err(|e| DecapodPortError::Incomplete {
+            operation: "validate_custody".to_string(),
+            reason: e.to_string(),
+        })?;
+
+        Ok(CustodyEvidence {
+            session,
+            task,
+            work_unit,
+            repository,
+            workspace: workspace_ref,
+            receipt,
+            workspace_allowed,
+        })
     }
 
     fn resolve_context(
@@ -2757,14 +3428,7 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
         custody: &CustodyEvidence,
         validation: &ValidationEvidence,
     ) -> std::result::Result<ProofEvidence, DecapodPortError> {
-        NativeDecapodAdapter {
-            repo_root: self.repo_root.clone(),
-            agent_id: self.agent_id.clone(),
-            session_password: self.session_password.clone(),
-            session_token: None,
-            worker_binary: None,
-        }
-        .obtain_proof(custody, validation)
+        obtain_canonical_proof_from_worktree(custody, validation)
     }
 }
 
@@ -3318,33 +3982,11 @@ fn read_persisted_session_token(
 fn mediated_outcome_from_kernel(
     outcome: action_admission::MediatedActionOutcome,
 ) -> MediatedWriteOutcome {
-    let verdict = match outcome.decision.verdict {
-        AdmissionVerdict::Allow => "allow",
-        AdmissionVerdict::Deny => "deny",
-        AdmissionVerdict::RequireScopedApproval => "require_scoped_approval",
-        AdmissionVerdict::UnsupportedEnforcement => "unsupported_enforcement",
-    }
-    .to_string();
-    let cause = format!("{:?}", outcome.decision.cause);
-    let receipt_id = outcome.receipt.as_ref().map(|r| r.operation_id.clone());
-    let receipt_sha256 = outcome.receipt.as_ref().map(|r| r.receipt_digest.clone());
-    let boundary_qualification = outcome
-        .witness
-        .as_ref()
-        .map(|w| format!("{:?}", w.boundary_qualification))
-        .unwrap_or_else(|| format!("{:?}", outcome.decision.provenance.boundary_qualification));
-    MediatedWriteOutcome {
-        admitted: outcome.decision.verdict == AdmissionVerdict::Allow,
-        governed_ready: outcome.governed_ready,
-        verdict,
-        cause,
-        reason: redact_secrets(&outcome.decision.reason),
-        decision_id: Some(outcome.decision.operation_id),
-        witness_digest: outcome.witness.map(|w| w.post_effect_digest),
-        receipt_id,
-        receipt_sha256,
-        boundary_qualification,
-    }
+    // Serialize through the canonical Decapod serde schema so `native` and
+    // `process` produce identical `verdict`, `cause`, and
+    // `boundary_qualification` strings.
+    let val = serde_json::to_value(&outcome).unwrap_or_default();
+    mediated_outcome_from_json(&val)
 }
 
 fn mediated_outcome_from_json(val: &serde_json::Value) -> MediatedWriteOutcome {
@@ -3644,54 +4286,101 @@ fn stage_checkpoint_and_commit_native(
             return Err(anyhow!("git add -A failed in {}", worktree_root.display()));
         }
 
-        // Unstage machine-owned `.decapod/data` if accidentally tracked/staged.
+        // Unstage machine-owned `.decapod/data` and `.decapod/governance.json`
+        // so checkpoints bind strictly to staged authored material.
         let _ = Command::new("git")
             .current_dir(worktree_root)
-            .args(["reset", "-q", "HEAD", "--", ".decapod/data"])
+            .args([
+                "reset",
+                "-q",
+                "HEAD",
+                "--",
+                ".decapod/data",
+                governance_document::GOVERNANCE_PATH,
+            ])
             .status();
 
-        // Ensure workbranch governance document exists and record checkpoint truthfully.
-        if governance_document::load(worktree_root)
-            .map_err(|e| anyhow!("failed to load governance document: {e}"))?
-            .is_none()
-        {
-            governance_document::initialize_workbranch(
-                worktree_root,
-                base_branch,
-                Some(&BranchWorkContext {
-                    title: commit_message.to_string(),
-                    intent: summary.to_string(),
-                    todo_ids: vec![task_id.to_string()],
-                    scope: vec![".".to_string()],
-                }),
-            )
-            .map_err(|e| anyhow!("failed to initialize workbranch governance: {e}"))?;
-        }
-
-        let cp_id = format!("cp_{}", ulid::Ulid::new().to_string().to_lowercase());
-        let cp_summary = if summary.trim().is_empty() {
-            commit_message
-        } else {
-            summary
-        };
-        governance_document::checkpoint(worktree_root, &cp_id, cp_summary, vec![])
-            .map_err(|e| anyhow!("failed to record governance checkpoint {cp_id}: {e}"))?;
-        checkpoint_id = Some(cp_id);
-        let stage_gov = Command::new("git")
-            .current_dir(worktree_root)
-            .args(["add", governance_document::GOVERNANCE_PATH])
-            .status()
-            .context("failed to stage governance document")?;
-        if !stage_gov.success() {
-            return Err(anyhow!("failed to stage .decapod/governance.json"));
-        }
-
-        let diff_cached = Command::new("git")
+        let staged_material = !Command::new("git")
             .current_dir(worktree_root)
             .args(["diff", "--cached", "--quiet"])
-            .status()?;
-        if !diff_cached.success() {
+            .status()?
+            .success();
+
+        if staged_material {
+            // If authored living-spec prose changed, refresh the specs manifest via
+            // Decapod's own `specs.refresh` surface before checkpointing so the
+            // candidate commit is never rejected for `OUT_OF_SYNC_SPECS`.
+            let specs_changed = Command::new("git")
+                .current_dir(worktree_root)
+                .args([
+                    "diff",
+                    "--cached",
+                    "--name-only",
+                    "--",
+                    ".decapod/managed/specs",
+                ])
+                .output()
+                .ok()
+                .map(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+                .unwrap_or(false);
+            if specs_changed {
+                let _ = project_specs::refresh_specs_manifest(worktree_root, &[]);
+                let _ = Command::new("git")
+                    .current_dir(worktree_root)
+                    .args(["add", "-A"])
+                    .status();
+                let _ = Command::new("git")
+                    .current_dir(worktree_root)
+                    .args([
+                        "reset",
+                        "-q",
+                        "HEAD",
+                        "--",
+                        ".decapod/data",
+                        governance_document::GOVERNANCE_PATH,
+                    ])
+                    .status();
+            }
+
+            // Ensure workbranch governance document exists and record checkpoint truthfully.
+            if governance_document::load(worktree_root)
+                .map_err(|e| anyhow!("failed to load governance document: {e}"))?
+                .is_none()
+            {
+                governance_document::initialize_workbranch(
+                    worktree_root,
+                    base_branch,
+                    Some(&BranchWorkContext {
+                        title: commit_message.to_string(),
+                        intent: summary.to_string(),
+                        todo_ids: vec![task_id.to_string()],
+                        scope: vec![".".to_string()],
+                    }),
+                )
+                .map_err(|e| anyhow!("failed to initialize workbranch governance: {e}"))?;
+            }
+
+            let cp_id = format!("cp_{}", ulid::Ulid::new().to_string().to_lowercase());
             let clean_msg = redact_secrets(commit_message);
+            let subject = clean_msg.lines().next().unwrap_or(&clean_msg).trim();
+            let cp_summary = if !subject.is_empty() {
+                subject.to_string()
+            } else {
+                redact_secrets(summary)
+            };
+            governance_document::checkpoint(worktree_root, &cp_id, &cp_summary, vec![])
+                .map_err(|e| anyhow!("failed to record governance checkpoint {cp_id}: {e}"))?;
+            checkpoint_id = Some(cp_id.clone());
+            let stage_gov = Command::new("git")
+                .current_dir(worktree_root)
+                .args(["add", governance_document::GOVERNANCE_PATH])
+                .status()
+                .context("failed to stage governance document")?;
+            if !stage_gov.success() {
+                return Err(anyhow!("failed to stage .decapod/governance.json"));
+            }
+
+            let trailer = format!("Decapod-Checkpoint: {cp_id}");
             let commit_out = Command::new("git")
                 .current_dir(worktree_root)
                 .args([
@@ -3702,6 +4391,8 @@ fn stage_checkpoint_and_commit_native(
                     "commit",
                     "-m",
                     &clean_msg,
+                    "-m",
+                    &trailer,
                 ])
                 .output()
                 .context("failed to execute git commit")?;

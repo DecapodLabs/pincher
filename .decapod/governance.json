@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "7b07aff0f35cfae0d24cb2a1284e5e1e4b335de9",
-    "release": "v0.2.0",
+    "accepted_commit": "8075772c24f6ddcb3f10a90a177b5fb8f0980654",
+    "release": "v0.3.0",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -98,68 +98,26 @@
     }
   },
   "change": {
-    "id": "change_01M99FPBK015E1TNSMXXK2F92Z",
-    "base_commit": "7b07aff0f35cfae0d24cb2a1284e5e1e4b335de9",
+    "id": "change_01M9AJC48KG9HV6DTY1ZH8JRM8",
+    "base_commit": "8075772c24f6ddcb3f10a90a177b5fb8f0980654",
     "target_base": "origin/main"
   },
   "claims": {
-    "local-init-isolation-noprogress-16": {
-      "statement": "Pincher #16 initializes explicit local git repositories via POST /v1/init-repo and natural-language prompts using frozen crates.io decapod = 0.180.4 with canonical readback, refuses non-git/symlink/traversal/system-root/ReadOnly mutations, allowlists subprocess env with DISABLE_TELEMETRY=1 and DO_NOT_TRACK=1, halts repeated validation no-progress cleanly, and hardens adapters against #2232 and #2236.",
-      "falsifier": "Any hand-fabricated .decapod file or silent git init occurs, ambient API keys leak into child processes, repeated identical failing validation spins to max_turns, Debug leaks session secrets, or ambient DECAPOD_AGENT_ID overrides actor-isolated workspace.status.",
-      "status": "supported",
-      "proof_refs": [
-        "cargo test (45/45 passed)"
-      ]
-    },
-    "model-catalog-reasoning-egress-15": {
-      "statement": "Pincher #15 discovers OpenAI-compatible and loopback-only Ollama models via GET /v1/models without inventing models or reasoning levels, translates provider-native reasoning controls while stripping assistant thinking on tool replay, binds RunInferenceBinding onto runs/events with LocalOnly egress enforcement, and classifies provider errors with strict secret redaction.",
-      "falsifier": "Any fake model or unsupported reasoning effort is fabricated, assistant message.thinking leaks on wire replay, a LocalOnly run routes to a Hosted provider, or a secret leaks in errors/events.",
-      "status": "supported",
-      "proof_refs": [
-        "cargo test --test provider_and_init (8/8 passed)"
-      ]
-    },
-    "native-authority-receipts-14": {
-      "statement": "Pincher v0.3.0 links frozen crates.io decapod = 0.180.4, removes host-side failure filtering and fabricated val/prf proof authority, routes workspace writes through execute_mediated_workspace_write / decapod action write, and independently verifies canonical ValidationReceipt integrity and exact HEAD/tree/base/custody in reconcile_run_authority with Native-vs-Process parity.",
-      "falsifier": "Any failed required Decapod gate is filtered out, any forged/tampered/foreign/stale/wrong-base/expired-custody proof reconciles as VerifiedCurrent, or Native and Process adapters diverge in tests/authority_parity.rs.",
-      "status": "supported",
-      "proof_refs": [
-        "DECAPOD_BIN=decapod-v0.180.4 cargo test --test authority_parity (4/4 passed)"
-      ]
-    },
-    "selection-readonly-inbox-10": {
-      "statement": "Pincher v0.3.0 enforces RequestMode::ReadOnly at tool admission (READ_ONLY_INQUIRY_MUTATION_DENIED), injects SelectionContext (selection.context.v1) strictly as read-only orientation, exposes receipt-backed DecisionReceipt fields, and serves a deduplicated portfolio-wide GET /v1/inbox.",
-      "falsifier": "Any mutating tool executes in read_only mode, SelectionContext grants authorization, or GET /v1/inbox fails to deduplicate decisions and surface stale/historical evidence.",
-      "status": "supported",
-      "proof_refs": [
-        "cargo test --test runtime_mvp (13/13 passed)"
-      ]
+    "claim-process-rpc-parity-18": {
+      "statement": "ProcessDecapodAdapter and RpcClient emit exact decapod v0.180.4 typed RPC request schemas (TodoAddParams, TodoClaimParams without 'agent', WorkspaceEnsureParams, WorkspaceStatusParams, ContextResolveParams, ContextCapsuleQueryParams), validate requesting actor against authenticated principal without fallback to native, negotiate capabilities explicitly, and pass native-vs-process parity integration tests against the separately installed SHA-256 verified decapod v0.180.4 binary.",
+      "falsifier": "Any process RPC payload rejected by decapod v0.180.4 deny_unknown_fields, any accepted actor spoof/mismatch, any silent fallback from ProcessDecapodAdapter to NativeDecapodAdapter, or any parity failure in real decapod v0.180.4 process lifecycle/custody/repair/cancellation/receipt tests.",
+      "status": "open"
     }
   },
   "checkpoints": [
     {
-      "id": "cp_pincher_v030_init_recovery",
-      "summary": "chore(governance): bootstrap clean v0.180.4 admitted workstream with history recovery and release surfaces",
-      "input_digest": "sha256:7e63099d10f040115b27002cbe70541c8893ac1d30e735b73263da982e4d9bb1"
-    },
-    {
-      "id": "cp_v030_final_specs_reviews",
-      "summary": "chore(governance): refresh v0.180.4 living-spec attestations, manifest, and canonical spec reviews",
-      "input_digest": "sha256:01527a9efc8152a81ba05d4605b0472f2404deebe7776389268ddbb636258e27"
-    },
-    {
-      "id": "cp_v030_clean_env_contract_reviews",
-      "summary": "chore(governance): finalize clean-env proof.repository_contract (RUSTC_WRAPPER, SDKROOT, RUSTUP_TOOLCHAIN) and content-bound spec reviews",
-      "input_digest": "sha256:304f866cdd0180932e157b54d06e20be11159f6730f0416f1a3714f44071a421"
-    },
-    {
-      "id": "cp_v030_ci_env_specs_reviews",
-      "summary": "chore(governance): refresh living-spec attestations and spec reviews after CI worker isolation fix",
-      "input_digest": "sha256:e1e442aa037261f8a235c626c5e9c0f27c7d14a0c61d63b537d3819b189d1c6b"
+      "id": "cp_p18_01_kernel_adapter",
+      "summary": "fix(kernel): repair process RPC envelopes, actor validation, capability negotiation, and receipt parity (#18)",
+      "input_digest": "sha256:7a5f7f2a961fdbad68b14031524c81d4373269abaadad3fe08ff02ea34f3fd66"
     }
   ],
   "intents": {
-    "intent:change_01M99FPBK015E1TNSMXXK2F92Z": {
+    "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -169,14 +127,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
+      "id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Pincher v0.3.0 clean admitted workstream (#14, #15, #16, decapod 0.180.4)",
-      "refined_intent": "Pincher v0.3.0 clean admitted workstream (#14, #15, #16, decapod 0.180.4)",
+      "raw_intent": "Pincher #18: repair process todo.claim envelope, audit all process RPC payloads against decapod 0.180.4, and qualify native vs process parity",
+      "refined_intent": "Pincher #18: repair process todo.claim envelope, audit all process RPC payloads against decapod 0.180.4, and qualify native vs process parity",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -189,181 +147,65 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Pincher v0.3.0 clean admitted workstream (#14, #15, #16, decapod 0.180.4)",
+      "intent": "Pincher #18: repair process todo.claim envelope, audit all process RPC payloads against decapod 0.180.4, and qualify native vs process parity",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
       "schema_version": "1.1.0",
-      "spec_reviews": [
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated ARCHITECTURE.md for Pincher v0.3.0 native authority separation and allowlisted worker isolation",
-          "reviewed_code_fingerprint": "9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243",
-          "reviewed_diff_fingerprint": "e26d53222b18c1097b443decaaa0b4ddd5ada8ff3233d44ba4240574e0179f9c",
-          "spec_material_hash": "621576c306e422fff7e3517810661e31042f210497344d3b16de745f339d57e6"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated INTERFACES.md for Pincher v0.3.0 (#14, #15, #16) on frozen decapod 0.180.4 with CI-isolated validation worker",
-          "reviewed_code_fingerprint": "9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243",
-          "reviewed_diff_fingerprint": "e26d53222b18c1097b443decaaa0b4ddd5ada8ff3233d44ba4240574e0179f9c",
-          "spec_material_hash": "0010793a47083e01a5bf4b24b9c3e4ca71b20bc1c66ee209aca471656b6e07c2"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Operational validation verified under both local env -i and GitHub Actions CI env; attestation refreshed",
-          "reviewed_code_fingerprint": "9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243",
-          "reviewed_diff_fingerprint": "e26d53222b18c1097b443decaaa0b4ddd5ada8ff3233d44ba4240574e0179f9c",
-          "spec_material_hash": "5c7ead782b7c5cc2f31830474fddae3c6e8c7e5c592fcd5ffff3c3ff308fae7c"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Security invariants remain intact and strengthened by env_clear() allowlisting on validation worker subprocesses",
-          "reviewed_code_fingerprint": "9dce0fead92a2743bf3e3f621f9a033b37910556b4c32f087d8b59e46467c243",
-          "reviewed_diff_fingerprint": "e26d53222b18c1097b443decaaa0b4ddd5ada8ff3233d44ba4240574e0179f9c",
-          "spec_material_hash": "83c2d18563ccbe2d47ef566acaaeb9ea1b8c97eafaf1832e02f0a37a1bb93a09"
-        }
-      ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Pincher v0.3.0 clean admitted workstream (#14, #15, #16, decapod 0.180.4)",
+      "title": "Pincher #18: repair process todo.claim envelope, audit all process RPC payloads against decapod 0.180.4, and qualify native vs process parity",
       "todo_ids": [
-        "code_01m99fnp1g255x37"
+        "code_01m9aj9q6kkee7w0"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796691275Z"
+      "updated_at": "1796725435Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:36be7b3ca0739a1f4f1e2f834c72676298cf200eceeab00f0787f99110db5b2b",
-      "checks": [
-        {
-          "name": "cargo-clippy",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-fmt",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-test",
-          "status": "passed"
-        }
-      ],
+      "artifact_hash": "sha256:00021059e50a575c73bce6b35d311ef813ed870134f78a19a74c0561e79d8179",
+      "checks": [],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
+            "intent_id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
+            "intent_id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
             "kind": "refined",
             "sequence": 3
-          },
-          {
-            "detail": "trajectory:branch_01M99FPBPJ6XVSEXX151T3EE7H",
-            "event_id": "event:4",
-            "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
-            "kind": "trajectory_step_recorded",
-            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 3,
         "schema_version": "1.1.0",
-        "trajectories": {
-          "branch_01M99FPBPJ6XVSEXX151T3EE7H": {
-            "evidence_only": true,
-            "id": "branch_01M99FPBPJ6XVSEXX151T3EE7H",
-            "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
-            "steps": [
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:4",
-                "observations": [
-                  "Cargo.toml",
-                  "Cargo.lock",
-                  "src/host_contract.rs",
-                  "src/provider.rs",
-                  "src/tools.rs",
-                  "src/main.rs",
-                  "src/kernel_adapter.rs",
-                  "src/lib.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "tests/runtime_mvp.rs",
-                  "tests/authority_parity.rs",
-                  "tests/provider_and_init.rs",
-                  ".decapod/config.toml",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  "Clean admitted v0.180.4 workstream recovering 03aff9234f7c; identical frozen Pincher v0.3.0 tree; cargo fmt --check, cargo clippy --all-targets -- -D warnings, and DECAPOD_BIN=decapod-v0.180.4 cargo test (45/45)"
-                ],
-                "proof_refs": [
-                  "cargo-fmt",
-                  "cargo-clippy",
-                  "cargo-test"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              }
-            ]
-          }
-        }
+        "trajectories": {}
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "Clean admitted v0.180.4 workstream recovering 03aff9234f7c; identical frozen Pincher v0.3.0 tree; cargo fmt --check, cargo clippy --all-targets -- -D warnings, and DECAPOD_BIN=decapod-v0.180.4 cargo test (45/45)"
-      ],
+      "evidence": [],
       "inspected_files": [],
-      "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
-      "modified_files": [
-        ".decapod/config.toml",
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        "Cargo.lock",
-        "Cargo.toml",
-        "src/host_contract.rs",
-        "src/kernel_adapter.rs",
-        "src/lib.rs",
-        "src/main.rs",
-        "src/provider.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "src/tools.rs",
-        "tests/authority_parity.rs",
-        "tests/provider_and_init.rs",
-        "tests/runtime_mvp.rs"
-      ],
+      "intent_id": "intent:change_01M9AJC48KG9HV6DTY1ZH8JRM8",
+      "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M99FPBPJ6XVSEXX151T3EE7H",
+      "run_id": "branch_01M9AJC4BTJSBVDGZJS7Y9NC9B",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01m99fnp1g255x37",
+      "task_id": "code_01m9aj9q6kkee7w0",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
