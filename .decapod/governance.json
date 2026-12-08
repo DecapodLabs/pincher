@@ -118,6 +118,11 @@
       "id": "cp_19_02_kernel_adapter",
       "summary": "Add autonomous blocker recovery, decision consumption, and fail-closed Cloud verification (#19)",
       "input_digest": "sha256:db4a536f0da1bd57697eebdde0ca2be20f73d6eb9db5160d06e052f2f3676845"
+    },
+    {
+      "id": "cp_19_03_runtime",
+      "summary": "Harden decision consumption, handoff/pause lifecycle, and autonomous recovery loop (#19)",
+      "input_digest": "sha256:73059ae48374d2b9bbd5580b7b513e4c733f69a63c3e119cc12642e24ca11c96"
     }
   ],
   "intents": {
