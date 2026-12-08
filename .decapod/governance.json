@@ -141,6 +141,11 @@
       "id": "cp_pincher_v030_init_recovery",
       "summary": "chore(governance): bootstrap clean v0.180.4 admitted workstream with history recovery and release surfaces",
       "input_digest": "sha256:7e63099d10f040115b27002cbe70541c8893ac1d30e735b73263da982e4d9bb1"
+    },
+    {
+      "id": "cp_v030_final_specs_reviews",
+      "summary": "chore(governance): refresh v0.180.4 living-spec attestations, manifest, and canonical spec reviews",
+      "input_digest": "sha256:01527a9efc8152a81ba05d4605b0472f2404deebe7776389268ddbb636258e27"
     }
   ],
   "intents": {
@@ -180,6 +185,40 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Updated ARCHITECTURE.md for Pincher v0.3.0 native authority separation, mediated writes, and runtime boundaries",
+          "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
+          "reviewed_diff_fingerprint": "b2b89edae3aa78168ec074a526980c1eb22cd1cca2c71b9662ed1a7ef07449b1",
+          "spec_material_hash": "621576c306e422fff7e3517810661e31042f210497344d3b16de745f339d57e6"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Updated INTERFACES.md for Pincher v0.3.0 (#14, #15, #16) on frozen crates.io decapod = 0.180.4 (checksum 82de9af68058351fd5bf581fa9be4fa844fccd06c1b8076bf8e5450f0ed6e50b)",
+          "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
+          "reviewed_diff_fingerprint": "b2b89edae3aa78168ec074a526980c1eb22cd1cca2c71b9662ed1a7ef07449b1",
+          "spec_material_hash": "0010793a47083e01a5bf4b24b9c3e4ca71b20bc1c66ee209aca471656b6e07c2"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Operational validation and worktree lifecycle verified under decapod 0.180.4; attestation refreshed",
+          "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
+          "reviewed_diff_fingerprint": "b2b89edae3aa78168ec074a526980c1eb22cd1cca2c71b9662ed1a7ef07449b1",
+          "spec_material_hash": "5c7ead782b7c5cc2f31830474fddae3c6e8c7e5c592fcd5ffff3c3ff308fae7c"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Security invariants remain intact and strengthened by #2232/#2224 in decapod 0.180.4 and subprocess env allowlisting",
+          "reviewed_code_fingerprint": "7bb07e631669cee8eabb71316fc6c47bc1ae729f6942319f08b384c86aff525a",
+          "reviewed_diff_fingerprint": "b2b89edae3aa78168ec074a526980c1eb22cd1cca2c71b9662ed1a7ef07449b1",
+          "spec_material_hash": "83c2d18563ccbe2d47ef566acaaeb9ea1b8c97eafaf1832e02f0a37a1bb93a09"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Pincher v0.3.0 clean admitted workstream (#14, #15, #16, decapod 0.180.4)",
@@ -188,14 +227,27 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796688571Z"
+      "updated_at": "1796688642Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:7402cbb5e4b3a9a677f37fe49efb3f99f9f84ffd34ae9689daf58421073ec3f5",
-      "checks": [],
+      "artifact_hash": "sha256:36be7b3ca0739a1f4f1e2f834c72676298cf200eceeab00f0787f99110db5b2b",
+      "checks": [
+        {
+          "name": "cargo-clippy",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-test",
+          "status": "passed"
+        }
+      ],
       "current_phase": "intent",
       "custody": {
         "events": [
@@ -210,19 +262,88 @@
             "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01M99FPBPJ6XVSEXX151T3EE7H",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01M99FPBPJ6XVSEXX151T3EE7H": {
+            "evidence_only": true,
+            "id": "branch_01M99FPBPJ6XVSEXX151T3EE7H",
+            "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
+            "steps": [
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  "src/host_contract.rs",
+                  "src/provider.rs",
+                  "src/tools.rs",
+                  "src/main.rs",
+                  "src/kernel_adapter.rs",
+                  "src/lib.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "tests/runtime_mvp.rs",
+                  "tests/authority_parity.rs",
+                  "tests/provider_and_init.rs",
+                  ".decapod/config.toml",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  "Clean admitted v0.180.4 workstream recovering 03aff9234f7c; identical frozen Pincher v0.3.0 tree; cargo fmt --check, cargo clippy --all-targets -- -D warnings, and DECAPOD_BIN=decapod-v0.180.4 cargo test (45/45)"
+                ],
+                "proof_refs": [
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "cargo-test"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [],
+      "evidence": [
+        "Clean admitted v0.180.4 workstream recovering 03aff9234f7c; identical frozen Pincher v0.3.0 tree; cargo fmt --check, cargo clippy --all-targets -- -D warnings, and DECAPOD_BIN=decapod-v0.180.4 cargo test (45/45)"
+      ],
       "inspected_files": [],
       "intent_id": "intent:change_01M99FPBK015E1TNSMXXK2F92Z",
-      "modified_files": [],
+      "modified_files": [
+        ".decapod/config.toml",
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        "Cargo.lock",
+        "Cargo.toml",
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/provider.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "src/tools.rs",
+        "tests/authority_parity.rs",
+        "tests/provider_and_init.rs",
+        "tests/runtime_mvp.rs"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
