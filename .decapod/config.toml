@@ -29,20 +29,125 @@ validation_buildkite_preflights = false
 name = "cargo-clippy"
 command = "cargo"
 args = ["clippy", "--all-targets", "--", "-D", "warnings"]
+required = true
 
 [[proof.commands]]
 name = "cargo-fmt"
 command = "cargo"
 args = ["fmt", "--check"]
+required = true
 
 [[proof.commands]]
 name = "cargo-test"
 command = "cargo"
 args = ["test"]
+required = true
+
+[proof.repository_contract]
+reviewed_commands_digest = "sha256:19697b8e51b71696451ce650157346f5cb8c99ee894844d67861401d1f20a122"
+
+[proof.repository_contract.executions.cargo-fmt]
+directory = "."
+timeout_seconds = 120
+
+[proof.repository_contract.executions.cargo-fmt.environment]
+CARGO_HOME = "/Users/arx/.cargo"
+CARGO_NET_OFFLINE = "true"
+PATH = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin"
+RUSTUP_HOME = "/Users/arx/.rustup"
+
+[proof.repository_contract.executions.cargo-fmt.platforms.macos-aarch64]
+program = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo"
+
+[proof.repository_contract.executions.cargo-fmt.platforms.macos-aarch64.toolchain_files]
+cargo_clippy = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo-clippy"
+cargo_fmt = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo-fmt"
+clippy_driver = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/clippy-driver"
+rust_analyzer = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-analyzer"
+rust_gdb = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-gdb"
+rust_gdbgui = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-gdbgui"
+rust_lldb = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-lldb"
+rustc = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustc"
+rustdoc = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustdoc"
+rustfmt = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustfmt"
+
+[proof.repository_contract.executions.cargo-clippy]
+directory = "."
+timeout_seconds = 900
+
+[proof.repository_contract.executions.cargo-clippy.environment]
+AR = "/Library/Developer/CommandLineTools/usr/bin/ar"
+CARGO_HOME = "/Users/arx/.cargo"
+CARGO_NET_OFFLINE = "true"
+CARGO_TARGET_DIR = "/Users/arx/.local/share/pincher-ci/target"
+CC = "/Library/Developer/CommandLineTools/usr/bin/clang"
+PATH = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin"
+RUSTC = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustc"
+RUSTFLAGS = "-C linker=/Library/Developer/CommandLineTools/usr/bin/clang"
+RUSTUP_HOME = "/Users/arx/.rustup"
+
+[proof.repository_contract.executions.cargo-clippy.platforms.macos-aarch64]
+program = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo"
+
+[proof.repository_contract.executions.cargo-clippy.platforms.macos-aarch64.toolchain_files]
+ar = "/Library/Developer/CommandLineTools/usr/bin/ar"
+cargo_clippy = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo-clippy"
+cargo_fmt = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo-fmt"
+clang = "/Library/Developer/CommandLineTools/usr/bin/clang"
+clippy_driver = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/clippy-driver"
+rust_analyzer = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-analyzer"
+rust_gdb = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-gdb"
+rust_gdbgui = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-gdbgui"
+rust_lldb = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-lldb"
+rustc = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustc"
+rustdoc = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustdoc"
+rustfmt = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustfmt"
+
+[proof.repository_contract.executions.cargo-test]
+directory = "."
+timeout_seconds = 1800
+
+[proof.repository_contract.executions.cargo-test.environment]
+AR = "/Library/Developer/CommandLineTools/usr/bin/ar"
+CARGO_HOME = "/Users/arx/.cargo"
+CARGO_NET_OFFLINE = "true"
+CARGO_TARGET_DIR = "/Users/arx/.local/share/pincher-ci/target"
+CC = "/Library/Developer/CommandLineTools/usr/bin/clang"
+PATH = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin:/Users/arx/.local/share/pincher-ci/bin"
+RUSTC = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustc"
+RUSTFLAGS = "-C linker=/Library/Developer/CommandLineTools/usr/bin/clang"
+RUSTUP_HOME = "/Users/arx/.rustup"
+
+[proof.repository_contract.executions.cargo-test.platforms.macos-aarch64]
+program = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo"
+
+[proof.repository_contract.executions.cargo-test.platforms.macos-aarch64.toolchain_files]
+ar = "/Library/Developer/CommandLineTools/usr/bin/ar"
+cargo_clippy = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo-clippy"
+cargo_fmt = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/cargo-fmt"
+clang = "/Library/Developer/CommandLineTools/usr/bin/clang"
+clippy_driver = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/clippy-driver"
+git = "/Users/arx/.local/share/pincher-ci/bin/git"
+git_bin = "/usr/bin/git"
+grep = "/Users/arx/.local/share/pincher-ci/bin/grep"
+grep_bin = "/usr/bin/grep"
+rust_analyzer = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-analyzer"
+rust_gdb = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-gdb"
+rust_gdbgui = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-gdbgui"
+rust_lldb = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rust-lldb"
+rustc = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustc"
+rustdoc = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustdoc"
+rustfmt = "/Users/arx/.rustup/toolchains/1.96.1-aarch64-apple-darwin/bin/rustfmt"
+sh = "/Users/arx/.local/share/pincher-ci/bin/sh"
+sh_bin = "/bin/sh"
+
+[[proof.repository_contract.source_coverage]]
+commands = ["cargo-clippy", "cargo-fmt", "cargo-test"]
+source = ".github/workflows/decapod-validate.yml"
 
 [proof.required_profile]
 id = "repo.pr-readiness.v1"
-reviewed_sources_digest = "sha256:8ccf8a64b3e1dde02c1082876503b0c36e4d696b91e2d645085d89d695a91603"
+reviewed_sources_digest = "sha256:ab40e358c0ecfbc5f7b1dcea25c67605a948bb732f5b605e42881fb595edbf50"
 
 [repo]
 architecture_direction = "Pincher is the Rust-first prompt actor and complete agent runtime between Amnion and Decapod. Amnion is the user-facing host: it accepts chat intent and presents Pincher events. Pincher owns prompt and context construction, model API orchestration, inference, tool and function calling, the agent loop, patch planning and application, typed state and event emission, deterministic request/retry/idempotency envelopes, multi-agent coordination, and automatic Decapod trigger and RPC integration. Decapod is a governed control-plane dependency that validates, authorizes, and records Pincher actions; Pincher is not merely a Decapod client. Keep Amnion’s UI and transport concerns thin while keeping governance decisions in Decapod."
