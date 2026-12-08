@@ -132,6 +132,11 @@
       "id": "cp_v031_04_reviewed_sources_digest",
       "summary": "Update reviewed_sources_digest for v0.3.1 release-only version bump",
       "input_digest": "sha256:b54aca3eb589d264214abbafceef6ea509b6f65ca3923e8394a98f664669dd37"
+    },
+    {
+      "id": "cp_v031_05_manifest_refresh",
+      "summary": "Refresh managed spec manifest after reviewed_sources_digest update",
+      "input_digest": "sha256:c79ad2b22cf68599012ddb58de6c6e5ca60cb78be3eee65c7dc532384c443277"
     }
   ],
   "intents": {
