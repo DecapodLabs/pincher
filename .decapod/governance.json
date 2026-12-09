@@ -162,6 +162,11 @@
       "id": "cp_v031_10_dockerfile_01821",
       "summary": "Refresh managed Dockerfile pin for Decapod 0.182.1",
       "input_digest": "sha256:fc67103f3f29405ea777867cb434f0389ac86382db4d6a2ef226402acfdcd51c"
+    },
+    {
+      "id": "cp_v031_11_manifest_01821",
+      "summary": "Refresh managed spec manifest for Decapod 0.182.1",
+      "input_digest": "sha256:4251acab96d3428b96c5524fc863d0b3648e9534b1d48511434fb835987bfc01"
     }
   ],
   "intents": {
