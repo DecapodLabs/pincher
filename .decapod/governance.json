@@ -177,6 +177,11 @@
       "id": "cp_v031_13_test_pkg_version",
       "summary": "Use CARGO_PKG_VERSION in runtime_mvp version assertion for 0.3.1 release",
       "input_digest": "sha256:e2739157058e6ebe196849d91525ce3c59f213c84e33e2386beba960b52cecfd"
+    },
+    {
+      "id": "cp_v031_14_attest_architecture_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/ARCHITECTURE.md after test version fix",
+      "input_digest": "sha256:7b9d31f45499d672cfea13dc54b2ef7ef5df117c44ce8b8e85dda2792e631208"
     }
   ],
   "intents": {
