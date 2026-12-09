@@ -197,6 +197,11 @@
       "id": "cp_v031_17_attest_operations_md",
       "summary": "Refresh codebase attestation in .decapod/managed/specs/OPERATIONS.md after test version fix",
       "input_digest": "sha256:8bbec266b083cfb099825007e57e4fad3b2479bbb6cbd41e1454eee25e2b4f39"
+    },
+    {
+      "id": "cp_v031_18_attest_readme_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/README.md after test version fix",
+      "input_digest": "sha256:49f7c201664cc5e7cfa049492df7d11775d69095cff69037a2a7895262e8c39b"
     }
   ],
   "intents": {
