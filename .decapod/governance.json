@@ -172,6 +172,11 @@
       "id": "cp_v031_12_rebind_spec_reviews",
       "summary": "Re-bind spec reviews to current diff fingerprint after Decapod 0.182.1 refresh",
       "input_digest": "sha256:4a56977af0515b04806bbaaaa2eb43cad5b114a03ef3e5359fea2e4bfe8a4a2b"
+    },
+    {
+      "id": "cp_v031_13_test_pkg_version",
+      "summary": "Use CARGO_PKG_VERSION in runtime_mvp version assertion for 0.3.1 release",
+      "input_digest": "sha256:e2739157058e6ebe196849d91525ce3c59f213c84e33e2386beba960b52cecfd"
     }
   ],
   "intents": {
