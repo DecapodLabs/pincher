@@ -187,6 +187,11 @@
       "id": "cp_v031_15_attest_intent_md",
       "summary": "Refresh codebase attestation in .decapod/managed/specs/INTENT.md after test version fix",
       "input_digest": "sha256:772eddee0f9e36449df6d6d810458e438b38023f09f25185ca3bd6bf6c37a68c"
+    },
+    {
+      "id": "cp_v031_16_attest_interfaces_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/INTERFACES.md after test version fix",
+      "input_digest": "sha256:08fc560852500c727d7bde1a71b95ebb9d329a560082f586aa8a61eca712524b"
     }
   ],
   "intents": {
