@@ -142,6 +142,11 @@
       "id": "cp_v031_06_agents_md_01821",
       "summary": "Refresh AGENTS.md entrypoint for Decapod 0.182.1",
       "input_digest": "sha256:e19454ed618e256471f3c67570eb17a237f69347c78bf265813d48cf8dbcfc9f"
+    },
+    {
+      "id": "cp_v031_07_claude_md_01821",
+      "summary": "Refresh CLAUDE.md entrypoint for Decapod 0.182.1",
+      "input_digest": "sha256:8918f2a19cb4246dfbe42c79b2436b61de7832c9ffe6c392a7fd1a68423dd9cc"
     }
   ],
   "intents": {
