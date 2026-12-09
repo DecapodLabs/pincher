@@ -147,6 +147,11 @@
       "id": "cp_v031_07_claude_md_01821",
       "summary": "Refresh CLAUDE.md entrypoint for Decapod 0.182.1",
       "input_digest": "sha256:8918f2a19cb4246dfbe42c79b2436b61de7832c9ffe6c392a7fd1a68423dd9cc"
+    },
+    {
+      "id": "cp_v031_08_codex_md_01821",
+      "summary": "Refresh CODEX.md entrypoint for Decapod 0.182.1",
+      "input_digest": "sha256:86f9b0ebe2a4e19cca2c4583c916d48cd5b9b55ee30e911d705e7d25ff7db4fb"
     }
   ],
   "intents": {
