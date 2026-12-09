@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "ab198eaaa583e67d0916d2863243d27ced3100e0",
+    "accepted_commit": "eb23c79afb44f7c45566a6b5849bdd129f7dc5e4",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,61 +97,140 @@
     }
   },
   "change": {
-    "id": "change_01M9APEZAZK9MF7X71T0EDXQ8W",
-    "base_commit": "ab198eaaa583e67d0916d2863243d27ced3100e0",
+    "id": "change_01M9ASDXR4HX66G6JHGXBSKPFQ",
+    "base_commit": "eb23c79afb44f7c45566a6b5849bdd129f7dc5e4",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-decision-recovery-19": {
-      "statement": "Pincher consumes independent Local and Cloud human decisions with fail-closed expiry, revision, binding, idempotency, and Amnion-aligned handoff/pause/canonical_ack_sha256 parity while autonomously recovering ordinary Decapod blockers across native and process transports without terminal handoffs.",
-      "falsifier": "Any bare Cloud UI click succeeds without verified Cloud evidence, any expired/stale/foreign/conflicting decision advances state, any ordinary recovery self-approves an irreducible gate or impersonates operator, or cargo test fails under PINCHER_REQUIRE_EXTERNAL_DECAPOD=1.",
+    "claim-release-v031": {
+      "statement": "Pincher v0.3.1 release bump updates only package version 0.3.0 -> 0.3.1 (zero dependency changes, decapod = \"=0.180.4\" preserved) and living specs, passing full decapod validate with publication_ready=true.",
+      "falsifier": "Any dependency version changes in Cargo.toml/Cargo.lock, or decapod validate / cargo fmt / cargo clippy / cargo test fails.",
       "status": "supported",
       "proof_refs": [
-        "cargo clippy --all-targets -- -D warnings (0 warnings)",
-        "cargo fmt --check (clean)",
-        "cargo test (57/57 passed under PINCHER_REQUIRE_EXTERNAL_DECAPOD=1 + GITHUB_ACTIONS=true)"
+        "Cargo.toml & Cargo.lock diff restricted strictly to pincher 0.3.0 -> 0.3.1",
+        "decapod v0.180.4 validate (publication_ready=true)"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp_19_01_host_contract",
-      "summary": "Add typed irreducible-gate fields, canonical_ack_sha256, and run.paused event (#19)",
-      "input_digest": "sha256:42ccc5d6e636c441f366692d1d789a18c20f2843e7aa290de757ff5324f11577"
+      "id": "cp_v031_01_cargo_toml",
+      "summary": "Bump pincher package version from 0.3.0 to 0.3.1 in Cargo.toml",
+      "input_digest": "sha256:a7d887e31529f5c52d65bbe120221f9341c39859cca8c22242ed5a42260d8a86"
     },
     {
-      "id": "cp_19_02_kernel_adapter",
-      "summary": "Add autonomous blocker recovery, decision consumption, and fail-closed Cloud verification (#19)",
-      "input_digest": "sha256:db4a536f0da1bd57697eebdde0ca2be20f73d6eb9db5160d06e052f2f3676845"
+      "id": "cp_v031_02_cargo_lock",
+      "summary": "Bump pincher package version from 0.3.0 to 0.3.1 in Cargo.lock",
+      "input_digest": "sha256:48a64bac15961151e32048b5f903271a61b87412ee0c2f40ae649b3387a723ea"
     },
     {
-      "id": "cp_19_03_runtime",
-      "summary": "Harden decision consumption, handoff/pause lifecycle, and autonomous recovery loop (#19)",
-      "input_digest": "sha256:73059ae48374d2b9bbd5580b7b513e4c733f69a63c3e119cc12642e24ca11c96"
+      "id": "cp_v031_03_specs_and_governance",
+      "summary": "Update living specs and governance artifacts for Pincher v0.3.1 release",
+      "input_digest": "sha256:a8df528e8c3cc45d079750fb86581988c23ce98c4b45feac1d80200ea06bcfd0"
     },
     {
-      "id": "cp_19_04_server",
-      "summary": "Add Amnion-aligned handoff/pause HTTP routes and typed error status mapping (#19)",
-      "input_digest": "sha256:5328c193a905f0b40655f7d2da5d42fa5bbd75b8e6e5c70c53988fbf608151ad"
+      "id": "cp_v031_04_reviewed_sources_digest",
+      "summary": "Update reviewed_sources_digest for v0.3.1 release-only version bump",
+      "input_digest": "sha256:b54aca3eb589d264214abbafceef6ea509b6f65ca3923e8394a98f664669dd37"
     },
     {
-      "id": "cp_19_05_lib",
-      "summary": "Re-export #19 decision recovery, handoff, and Cloud verification types (#19)",
-      "input_digest": "sha256:2fa61e49ae78cdeddbd13eaf833d566efad0c6305ff9d939c0b67284d56bd8f8"
+      "id": "cp_v031_05_manifest_refresh",
+      "summary": "Refresh managed spec manifest after reviewed_sources_digest update",
+      "input_digest": "sha256:c79ad2b22cf68599012ddb58de6c6e5ca60cb78be3eee65c7dc532384c443277"
     },
     {
-      "id": "cp_19_06_tests",
-      "summary": "Add native and process parity tests for #19 decision consumption and recovery",
-      "input_digest": "sha256:7d37ef1a11c874b595c69e87a21b9281fef7eda749275e078da739db1f6ec3bc"
+      "id": "cp_v031_06_agents_md_01821",
+      "summary": "Refresh AGENTS.md entrypoint for Decapod 0.182.1",
+      "input_digest": "sha256:e19454ed618e256471f3c67570eb17a237f69347c78bf265813d48cf8dbcfc9f"
     },
     {
-      "id": "cp_19_07_specs_and_governance",
-      "summary": "Update living specs, manifest attestations, claim, and spec reviews for #19",
-      "input_digest": "sha256:94948ca7bad63e899325d37733b2a457ea67393cf666ce33196e477105d4f96c"
+      "id": "cp_v031_07_claude_md_01821",
+      "summary": "Refresh CLAUDE.md entrypoint for Decapod 0.182.1",
+      "input_digest": "sha256:8918f2a19cb4246dfbe42c79b2436b61de7832c9ffe6c392a7fd1a68423dd9cc"
+    },
+    {
+      "id": "cp_v031_08_codex_md_01821",
+      "summary": "Refresh CODEX.md entrypoint for Decapod 0.182.1",
+      "input_digest": "sha256:86f9b0ebe2a4e19cca2c4583c916d48cd5b9b55ee30e911d705e7d25ff7db4fb"
+    },
+    {
+      "id": "cp_v031_09_gemini_md_01821",
+      "summary": "Refresh GEMINI.md entrypoint for Decapod 0.182.1",
+      "input_digest": "sha256:63d48cdd7fb83acf79dff69954cc20fdb390222d7921b992cf4e5811e4f8d7ed"
+    },
+    {
+      "id": "cp_v031_10_dockerfile_01821",
+      "summary": "Refresh managed Dockerfile pin for Decapod 0.182.1",
+      "input_digest": "sha256:fc67103f3f29405ea777867cb434f0389ac86382db4d6a2ef226402acfdcd51c"
+    },
+    {
+      "id": "cp_v031_11_manifest_01821",
+      "summary": "Refresh managed spec manifest for Decapod 0.182.1",
+      "input_digest": "sha256:4251acab96d3428b96c5524fc863d0b3648e9534b1d48511434fb835987bfc01"
+    },
+    {
+      "id": "cp_v031_12_rebind_spec_reviews",
+      "summary": "Re-bind spec reviews to current diff fingerprint after Decapod 0.182.1 refresh",
+      "input_digest": "sha256:4a56977af0515b04806bbaaaa2eb43cad5b114a03ef3e5359fea2e4bfe8a4a2b"
+    },
+    {
+      "id": "cp_v031_13_test_pkg_version",
+      "summary": "Use CARGO_PKG_VERSION in runtime_mvp version assertion for 0.3.1 release",
+      "input_digest": "sha256:e2739157058e6ebe196849d91525ce3c59f213c84e33e2386beba960b52cecfd"
+    },
+    {
+      "id": "cp_v031_14_attest_architecture_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/ARCHITECTURE.md after test version fix",
+      "input_digest": "sha256:7b9d31f45499d672cfea13dc54b2ef7ef5df117c44ce8b8e85dda2792e631208"
+    },
+    {
+      "id": "cp_v031_15_attest_intent_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/INTENT.md after test version fix",
+      "input_digest": "sha256:772eddee0f9e36449df6d6d810458e438b38023f09f25185ca3bd6bf6c37a68c"
+    },
+    {
+      "id": "cp_v031_16_attest_interfaces_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/INTERFACES.md after test version fix",
+      "input_digest": "sha256:08fc560852500c727d7bde1a71b95ebb9d329a560082f586aa8a61eca712524b"
+    },
+    {
+      "id": "cp_v031_17_attest_operations_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/OPERATIONS.md after test version fix",
+      "input_digest": "sha256:8bbec266b083cfb099825007e57e4fad3b2479bbb6cbd41e1454eee25e2b4f39"
+    },
+    {
+      "id": "cp_v031_18_attest_readme_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/README.md after test version fix",
+      "input_digest": "sha256:49f7c201664cc5e7cfa049492df7d11775d69095cff69037a2a7895262e8c39b"
+    },
+    {
+      "id": "cp_v031_19_attest_security_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/SECURITY.md after test version fix",
+      "input_digest": "sha256:e62e56955942d0c6387bf16c193394c7eeebbab5987147b04fb65c9e072d0b2b"
+    },
+    {
+      "id": "cp_v031_20_attest_semantics_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/SEMANTICS.md after test version fix",
+      "input_digest": "sha256:9d3b7d97365a0c381e7a23d2721340361875f5b18d7e60dd5e22c83ed359aa63"
+    },
+    {
+      "id": "cp_v031_21_attest_validation_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/VALIDATION.md after test version fix",
+      "input_digest": "sha256:648c9ac08f6c512af824cffa7b75bcc472b1cea329520d100b1140594a6a4388"
+    },
+    {
+      "id": "cp_v031_22_attest_manifest_json",
+      "summary": "Refresh codebase attestation in .decapod/managed/.manifest.json after test version fix",
+      "input_digest": "sha256:43379a363546a4859f25535177d9147c9c931acfcff98919325995bd7c57c7f3"
+    },
+    {
+      "id": "cp_v031_23_rebind_spec_reviews",
+      "summary": "Re-bind spec reviews after runtime_mvp version assertion fix",
+      "input_digest": "sha256:ef4e951c2ae237e4c4f1511965dbb858102a1c1c9f593b96a3832306a172f84f"
     }
   ],
   "intents": {
-    "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W": {
+    "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -161,16 +240,63 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+      "id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
-      "refined_intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
+      "raw_intent": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
+      "refined_intent": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
       "status": "refined",
       "updated_sequence": 3
+    }
+  },
+  "epochs": {
+    "ve_35e3042681d0fd1b": {
+      "constitution_hash": "sha256:7b99d5e2e363811e466a807b065ce5d879f8f684b55a8c875d0eaea7d692bec1",
+      "constitution_version": "embedded-docs@0.180.4",
+      "epoch_id": "ve_35e3042681d0fd1b",
+      "evaluator_identity": "decapod-validate@0.180.4",
+      "evaluator_set_hash": "sha256:fbef3de361e4c92b317a392843c28672ad8c6740e8fa0f433db1d9faa6f93704",
+      "generated_specs_fingerprint": "9acda60da08e67c9ad75dba41c1cce7ec12da241c22ab39f1307e15182fdd600",
+      "generated_specs_manifest_hash": "sha256:bc1226ca3e9ed68c696e01774c5725c723000e14e51f1e474a80af51fd51509e",
+      "material_hashes": {
+        "constitution:core/DECAPOD": "sha256:7b99d5e2e363811e466a807b065ce5d879f8f684b55a8c875d0eaea7d692bec1",
+        "generated_spec:.decapod/managed/specs/ARCHITECTURE.md": "sha256:c48428c0e157567c328ad95dbe94d43f77fec87e274d6e7001b47412b029b37b",
+        "generated_spec:.decapod/managed/specs/INTENT.md": "sha256:5cf0a60bb60ec0b9dfeb5a4fc6f045943bd24cbba0ed56c1b38b341f710582d0",
+        "generated_spec:.decapod/managed/specs/INTERFACES.md": "sha256:388ed9ce5303c07ea5186fed35aa79b6dd5e2bc43f7c4d10d4d0ff5ef1dbd2fa",
+        "generated_spec:.decapod/managed/specs/OPERATIONS.md": "sha256:9f47ff7bd7adfd0041e1cba824bb76acd5ff304bdb3858089672c1c4a3fbebb5",
+        "generated_spec:.decapod/managed/specs/README.md": "sha256:ad9ce383880c3f30f52e34d0811d46f93764e4d43f2f38a134631b2507c2915a",
+        "generated_spec:.decapod/managed/specs/SECURITY.md": "sha256:3b2a5e732cff1485a6f58325e3e382311956f3e2c9dbc355ed067e9577ab33c3",
+        "generated_spec:.decapod/managed/specs/SEMANTICS.md": "sha256:fd0ec98bb48a799d231f1eba6bf101187930048e96fcb9e0b9e0b7a799a009dc",
+        "generated_spec:.decapod/managed/specs/VALIDATION.md": "sha256:79bccc21492124d170b5a10b983ee36600fc83397c864fc38250049fa977440b",
+        "generated_specs_fingerprint": "9acda60da08e67c9ad75dba41c1cce7ec12da241c22ab39f1307e15182fdd600",
+        "generated_specs_manifest": "sha256:bc1226ca3e9ed68c696e01774c5725c723000e14e51f1e474a80af51fd51509e",
+        "governance_context": "sha256:e043ef1b12c0bba30292e117e709c601668c1cfaf96838698ef70309551d74ab",
+        "governance_material:.decapod/managed/Dockerfile.decapod": "sha256:c0c643ad6c969c3014bc8ded4336279ea5ba70e1587ed4446df35415ae4a1502",
+        "governance_material:AGENTS.md": "sha256:8ced3bb6cd8addfad0272455bcf1c8e4490eef7c6b7be48b7b91d4764fe16b84",
+        "governance_material:CLAUDE.md": "sha256:4172410c12b66feb556d8e3b598885214b9fbfa9cfa166a53a013de98a72bea3",
+        "governance_material:CODEX.md": "sha256:320c1f577155c61fd622680c40af7018c8b8911fd919a1b5de6edac5c94400d9",
+        "governance_material:GEMINI.md": "sha256:ecada9a21c514f746ce86888b19dedf944bde0802f06b7839b22fc969fe98cfd",
+        "governance_section:claims": "sha256:4f3505789de9032b5945358422c784f68a0d922b9a363aff016736df311ee188",
+        "governance_section:plan": "sha256:c7f348f74f4b359aef35d85d6a272a5d1d5ec72823d72c2db0199cf53d3b4b42",
+        "living_spec_material:.decapod/managed/specs/ARCHITECTURE.md": "sha256:0ba93de85f6a7db8b78b37391c689189e8416abc06d5e5a205f4206a2b61bcb7",
+        "living_spec_material:.decapod/managed/specs/INTENT.md": "sha256:4535e61ac6ae5f4bb6a7b0fe04f5d810ec6ac21610624ebe2ffafa0232ec2a1d",
+        "living_spec_material:.decapod/managed/specs/INTERFACES.md": "sha256:a88b3dc807b95b4b99c203774c7ce8afa98710b64c7792b5c750e9a03fec94c1",
+        "living_spec_material:.decapod/managed/specs/OPERATIONS.md": "sha256:6ba66b5027c6e370c45928b65af8bb2ed7547061ffa35ba45dfc776d8a9a8910",
+        "living_spec_material:.decapod/managed/specs/README.md": "sha256:cebf416b4c768b4d952e97d8a9d6bbc1547d2981b0141f034b923a97bfc8d6d2",
+        "living_spec_material:.decapod/managed/specs/SECURITY.md": "sha256:efd78fce54188d65f60de8228acaa4a29d3c9e44e0dec6cb3428ed6c2de512ab",
+        "living_spec_material:.decapod/managed/specs/SEMANTICS.md": "sha256:ae56a5ecd369639b410fed60013a3d07cab857e41cd1129a9a4c5b03fa3c5755",
+        "living_spec_material:.decapod/managed/specs/VALIDATION.md": "sha256:d00d4fb326f151acb4789b45e2b5751122d4c83efac80d2fcbc0173df030c5fa",
+        "proof_rubric": "sha256:99e8ef25629da391e9b479db9fff52b82f340224f7a69d8a88d2992ae8e90466",
+        "validation_profile": "sha256:37a8eec1ce19687d132fe29051dca629d164e2c4958ba141d5f4133a33f0688f"
+      },
+      "proof_rubric": "decapod-validate/current-proof-v1",
+      "proof_rubric_hash": "sha256:99e8ef25629da391e9b479db9fff52b82f340224f7a69d8a88d2992ae8e90466",
+      "schema_version": "1.0.0",
+      "validation_profile": "default",
+      "validation_profile_hash": "sha256:37a8eec1ce19687d132fe29051dca629d164e2c4958ba141d5f4133a33f0688f"
     }
   },
   "sections": {
@@ -181,7 +307,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
+      "intent": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -191,170 +317,451 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #19 autonomous ordinary-blocker recovery, governance-only checkpoint commits for plan approval, and typed irreducible-gate consumption across native and process adapters",
-          "reviewed_code_fingerprint": "ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d",
-          "reviewed_diff_fingerprint": "27d78a3644c42d228070d999a399a3eaf43c982ecb65d8c8ad1729bd885df709",
-          "spec_material_hash": "fca72d34d1ca462dedc47f80f795f34101ad8c37a5418cc811481b9e51ef9574"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #19 typed PendingDecision/DecisionReceipt fields, canonical_ack_sha256, run.paused, and Amnion-aligned /handoff and /pause HTTP routes with typed error status codes",
-          "reviewed_code_fingerprint": "ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d",
-          "reviewed_diff_fingerprint": "27d78a3644c42d228070d999a399a3eaf43c982ecb65d8c8ad1729bd885df709",
-          "spec_material_hash": "a88b3dc807b95b4b99c203774c7ce8afa98710b64c7792b5c750e9a03fec94c1"
+          "reason": "Updated Pincher release version to v0.3.1 referencing merged #18 process RPC parity and #19 decision recovery after test version assertion fix",
+          "reviewed_code_fingerprint": "bbad0182afbfbb5eae00c36a5c815b0fca39a8e3af511e39e0f52f6a1d995190",
+          "reviewed_diff_fingerprint": "ae109dab0a1dddf23e3a58a204b71f32b0c8e0f00ad77b1bb3cfb76163beeaf1",
+          "spec_material_hash": "0ba93de85f6a7db8b78b37391c689189e8416abc06d5e5a205f4206a2b61bcb7"
         },
         {
           "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "No deployment topology, release packaging, or operational runbook commands changed; runtime recovery and HTTP routes are captured in INTERFACES, ARCHITECTURE, and SECURITY",
-          "reviewed_code_fingerprint": "ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d",
-          "reviewed_diff_fingerprint": "27d78a3644c42d228070d999a399a3eaf43c982ecb65d8c8ad1729bd885df709",
-          "spec_material_hash": "5c7ead782b7c5cc2f31830474fddae3c6e8c7e5c592fcd5ffff3c3ff308fae7c"
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "No CLI, HTTP, RPC, or host contract interfaces changed in the v0.3.1 release version bump or test version assertion fix",
+          "reviewed_code_fingerprint": "bbad0182afbfbb5eae00c36a5c815b0fca39a8e3af511e39e0f52f6a1d995190",
+          "reviewed_diff_fingerprint": "ae109dab0a1dddf23e3a58a204b71f32b0c8e0f00ad77b1bb3cfb76163beeaf1",
+          "spec_material_hash": "a88b3dc807b95b4b99c203774c7ce8afa98710b64c7792b5c750e9a03fec94c1"
         },
         {
           "disposition": "updated",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Updated Pincher v0.3.1 release packaging and reproducible cargo build --release --locked build model pinning decapod = 0.180.4",
+          "reviewed_code_fingerprint": "bbad0182afbfbb5eae00c36a5c815b0fca39a8e3af511e39e0f52f6a1d995190",
+          "reviewed_diff_fingerprint": "ae109dab0a1dddf23e3a58a204b71f32b0c8e0f00ad77b1bb3cfb76163beeaf1",
+          "spec_material_hash": "6ba66b5027c6e370c45928b65af8bb2ed7547061ffa35ba45dfc776d8a9a8910"
+        },
+        {
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented #19 fail-closed Cloud verification, operator impersonation rejection, non-self-approval of irreducible gates, and replay/expiry/revision/binding enforcement",
-          "reviewed_code_fingerprint": "ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d",
-          "reviewed_diff_fingerprint": "27d78a3644c42d228070d999a399a3eaf43c982ecb65d8c8ad1729bd885df709",
+          "reason": "No security boundaries, authentication, authorization, or dependency pins changed in the v0.3.1 release version bump or test version assertion fix",
+          "reviewed_code_fingerprint": "bbad0182afbfbb5eae00c36a5c815b0fca39a8e3af511e39e0f52f6a1d995190",
+          "reviewed_diff_fingerprint": "ae109dab0a1dddf23e3a58a204b71f32b0c8e0f00ad77b1bb3cfb76163beeaf1",
           "spec_material_hash": "efd78fce54188d65f60de8228acaa4a29d3c9e44e0dec6cb3428ed6c2de512ab"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Pincher #19: consume independent human decisions, execute autonomous Decapod recovery without terminal handoffs, and align Amnion #6 HTTP/contract routes",
+      "title": "Release Pincher v0.3.1 (bump Cargo.toml/Cargo.lock to 0.3.1 and update living specs)",
       "todo_ids": [
-        "cicd_01m9apca3pbnv59v"
+        "test_01m9asamc4ttxg43"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796731127Z"
+      "updated_at": "1796776648Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:5b3422b2857a8e183c0cd0b7e304c9bab569b110c633538521bc764c9cacd3eb",
+      "artifact_hash": "sha256:d49b2241a6876b3fef4a450e25e1af6776cf97e7420e937434aa6d64fc570eaf",
       "checks": [
         {
-          "name": "cargo-clippy",
+          "name": "decapod validate",
           "status": "passed"
         },
         {
-          "name": "cargo-fmt",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-test",
+          "name": "release-version-bump",
           "status": "passed"
         }
       ],
-      "current_phase": "intent",
+      "current_phase": "validation",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01M9APEZF00BHYBWYTY5GYKRPE",
+            "detail": "trajectory:branch_01M9ASDXY5EN1PV0BDQY1MW5E9",
             "event_id": "event:4",
-            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01M9ASDXY5EN1PV0BDQY1MW5E9",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01M9APEZF00BHYBWYTY5GYKRPE": {
+          "branch_01M9ASDXY5EN1PV0BDQY1MW5E9": {
             "evidence_only": true,
-            "id": "branch_01M9APEZF00BHYBWYTY5GYKRPE",
-            "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+            "id": "branch_01M9ASDXY5EN1PV0BDQY1MW5E9",
+            "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
             "steps": [
               {
                 "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
-                  "src/host_contract.rs",
-                  "src/kernel_adapter.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/lib.rs",
-                  "src/host_contract.rs",
-                  "src/kernel_adapter.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/lib.rs",
-                  "tests/decision_recovery.rs",
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  "Cargo.toml",
+                  "Cargo.lock",
                   ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/INTERFACES.md",
                   ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/SECURITY.md",
-                  "57/57 tests passed including 7/7 new tests/decision_recovery.rs across native and process decapod v0.180.4"
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  "Bumped pincher 0.3.0 -> 0.3.1 with zero dependency changes and updated INTENT/ARCHITECTURE/OPERATIONS specs"
                 ],
                 "proof_refs": [
-                  "cargo-fmt",
-                  "cargo-clippy",
-                  "cargo-test"
+                  "release-version-bump"
                 ],
                 "scope": [
                   "root"
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "validation",
+                "command": "decapod validate",
+                "custody_event_id": "event:5",
+                "observations": [
+                  ".decapod/governance.json",
+                  ".decapod/governance.json",
+                  "validation epoch ve_35e3042681d0fd1b completed with zero failures"
+                ],
+                "proof_refs": [
+                  "decapod validate"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
         }
       },
-      "declared_commands": [],
+      "declared_commands": [
+        "decapod validate"
+      ],
       "destination": "pull request",
       "evidence": [
-        "57/57 tests passed including 7/7 new tests/decision_recovery.rs across native and process decapod v0.180.4"
+        "Bumped pincher 0.3.0 -> 0.3.1 with zero dependency changes and updated INTENT/ARCHITECTURE/OPERATIONS specs",
+        "validation epoch ve_35e3042681d0fd1b completed with zero failures"
       ],
       "inspected_files": [
-        "src/host_contract.rs",
-        "src/kernel_adapter.rs",
-        "src/lib.rs",
-        "src/runtime.rs",
-        "src/server.rs"
+        "Cargo.lock",
+        "Cargo.toml"
       ],
-      "intent_id": "intent:change_01M9APEZAZK9MF7X71T0EDXQ8W",
+      "intent_id": "intent:change_01M9ASDXR4HX66G6JHGXBSKPFQ",
       "modified_files": [
+        ".decapod/governance.json",
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/SECURITY.md",
-        "src/host_contract.rs",
-        "src/kernel_adapter.rs",
-        "src/lib.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "tests/decision_recovery.rs"
+        ".decapod/managed/specs/OPERATIONS.md",
+        "Cargo.lock",
+        "Cargo.toml"
       ],
       "next_transitions": [
-        "Refine plan and declare falsifiable checks"
+        "Refine plan and declare falsifiable checks",
+        "publish"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9APEZF00BHYBWYTY5GYKRPE",
+      "run_id": "branch_01M9ASDXY5EN1PV0BDQY1MW5E9",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "cicd_01m9apca3pbnv59v",
+      "task_id": "test_01m9asamc4ttxg43",
       "tool_calls": [],
       "unresolved_assumptions": []
+    },
+    "validation": {
+      "ci_prediction": {
+        "confidence": "medium",
+        "recommendations": [
+          "Review the reported validation warnings before relying on the CI result.",
+          "Use `decapod validate -v --format json` to inspect the affected gate output."
+        ],
+        "result": "review"
+      },
+      "decapod_release": "0.180.4",
+      "drift_findings": [],
+      "elapsed_ms": 15021,
+      "epoch_ref": "ve_35e3042681d0fd1b",
+      "fail_count": 0,
+      "failures": [],
+      "gate_timings": [
+        {
+          "elapsed_ms": 2780,
+          "name": "validate_project_specs_docs"
+        },
+        {
+          "elapsed_ms": 2726,
+          "name": "validate_validation_rules"
+        },
+        {
+          "elapsed_ms": 2714,
+          "name": "validate_stale_workspaces"
+        },
+        {
+          "elapsed_ms": 1069,
+          "name": "validate_plan_governed_execution_gate"
+        },
+        {
+          "elapsed_ms": 596,
+          "name": "validate_git_workspace_context"
+        },
+        {
+          "elapsed_ms": 411,
+          "name": "validate_markdown_primitives_roundtrip_gate"
+        },
+        {
+          "elapsed_ms": 280,
+          "name": "validate_obligations"
+        },
+        {
+          "elapsed_ms": 276,
+          "name": "validate_project_config_toml"
+        },
+        {
+          "elapsed_ms": 229,
+          "name": "validate_knowledge_integrity"
+        },
+        {
+          "elapsed_ms": 225,
+          "name": "validate_security_admission_gate"
+        },
+        {
+          "elapsed_ms": 175,
+          "name": "validate_lineage_hard_gate"
+        },
+        {
+          "elapsed_ms": 156,
+          "name": "validate_knowledge_promotions_if_present"
+        },
+        {
+          "elapsed_ms": 144,
+          "name": "validate_lcm_rebuild_gate"
+        },
+        {
+          "elapsed_ms": 137,
+          "name": "validate_policy_integrity"
+        },
+        {
+          "elapsed_ms": 137,
+          "name": "validate_watcher_audit"
+        },
+        {
+          "elapsed_ms": 134,
+          "name": "validate_archive_integrity"
+        },
+        {
+          "elapsed_ms": 130,
+          "name": "validate_git_protected_branch"
+        },
+        {
+          "elapsed_ms": 124,
+          "name": "validate_federation_gates"
+        },
+        {
+          "elapsed_ms": 122,
+          "name": "validate_control_plane_contract"
+        },
+        {
+          "elapsed_ms": 116,
+          "name": "validate_git_push_pr_gate"
+        },
+        {
+          "elapsed_ms": 114,
+          "name": "validate_legacy_jsonl_retired"
+        },
+        {
+          "elapsed_ms": 113,
+          "name": "validate_lcm_immutability"
+        },
+        {
+          "elapsed_ms": 111,
+          "name": "validate_database_schema_versions"
+        },
+        {
+          "elapsed_ms": 98,
+          "name": "validate_health_cache_integrity"
+        },
+        {
+          "elapsed_ms": 53,
+          "name": "validate_repomap_determinism"
+        },
+        {
+          "elapsed_ms": 38,
+          "name": "validate_schema_determinism"
+        },
+        {
+          "elapsed_ms": 37,
+          "name": "validate_generated_artifact_whitelist"
+        },
+        {
+          "elapsed_ms": 35,
+          "name": "validate_gatekeeper_gate"
+        },
+        {
+          "elapsed_ms": 21,
+          "name": "validate_tooling_gate"
+        },
+        {
+          "elapsed_ms": 14,
+          "name": "validate_watcher_purity"
+        },
+        {
+          "elapsed_ms": 13,
+          "name": "validate_state_commit_gate"
+        },
+        {
+          "elapsed_ms": 13,
+          "name": "validate_override_authority"
+        },
+        {
+          "elapsed_ms": 13,
+          "name": "validate_repo_map"
+        },
+        {
+          "elapsed_ms": 13,
+          "name": "validate_no_legacy_namespaces"
+        },
+        {
+          "elapsed_ms": 12,
+          "name": "validate_open_file_limits"
+        },
+        {
+          "elapsed_ms": 11,
+          "name": "validate_heartbeat_invocation_gate"
+        },
+        {
+          "elapsed_ms": 11,
+          "name": "validate_root_dockerfile_seed_detection"
+        },
+        {
+          "elapsed_ms": 11,
+          "name": "validate_coplayer_policy_tightening"
+        },
+        {
+          "elapsed_ms": 11,
+          "name": "validate_risk_map_violations"
+        },
+        {
+          "elapsed_ms": 11,
+          "name": "validate_canon_mutation"
+        },
+        {
+          "elapsed_ms": 11,
+          "name": "validate_interface_contract_bootstrap"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_entrypoint_invariants"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_spec_drift"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_recursive_improvement_passes_if_present"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_risk_map"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_context_capsule_policy_contract"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_context_capsules_if_present"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_health_purity"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_trajectory_artifacts_if_present"
+        },
+        {
+          "elapsed_ms": 10,
+          "name": "validate_validation_receipt_if_present"
+        },
+        {
+          "elapsed_ms": 9,
+          "name": "validate_research_claims_if_present"
+        },
+        {
+          "elapsed_ms": 9,
+          "name": "validate_docs_templates_bucket"
+        },
+        {
+          "elapsed_ms": 9,
+          "name": "validate_eval_gate_if_required"
+        },
+        {
+          "elapsed_ms": 9,
+          "name": "validate_workunit_manifests_if_present"
+        },
+        {
+          "elapsed_ms": 9,
+          "name": "validate_embedded_self_contained"
+        },
+        {
+          "elapsed_ms": 9,
+          "name": "validate_internalization_artifacts_if_present"
+        },
+        {
+          "elapsed_ms": 9,
+          "name": "validate_project_scoped_state"
+        },
+        {
+          "elapsed_ms": 9,
+          "name": "validate_composed_capability_contract"
+        },
+        {
+          "elapsed_ms": 8,
+          "name": "validate_machine_contract"
+        }
+      ],
+      "git_revision": "2548e51997862228330275bba128bc5556633af9",
+      "kind": "validation_receipt",
+      "parallelism": 1,
+      "pass_count": 196,
+      "prediction_uses_warnings": true,
+      "receipt_hash": "sha256:18ee4ab257dfdab49eb6f0702b604371fd71dbbe523be4542f587ebf97eedc68",
+      "repo_signal_fingerprint": "9acda60da08e67c9ad75dba41c1cce7ec12da241c22ab39f1307e15182fdd600",
+      "schema_version": "1.0.0",
+      "status": "ok",
+      "temporary_artifacts_cleaned": 0,
+      "trajectory_artifact_hash": "sha256:d49b2241a6876b3fef4a450e25e1af6776cf97e7420e937434aa6d64fc570eaf",
+      "trajectory_run_id": "branch_01M9ASDXY5EN1PV0BDQY1MW5E9",
+      "warn_count": 4,
+      "warnings": [
+        "Risk map missing (run `decapod govern policy riskmap init`)",
+        "Stale workspaces preserved for explicit review: <external-path> (unregistered_workspace: workspace ownership is unverified; --force does not authorize deleting unrelated directories. Inspect and preserve or remove this directory explicitly), <external-path> (unregistered_workspace: workspace directory is not registered with git; inspect it and rerun with --force only after preserving any needed files), <external-path> (active_claim: abandoned invocation container reconciled; active task files preserved), <external-path> (active_claim: abandoned invocation container reconciled; active task files preserved), <external-path> (current_workspace: workspace contains the current process; rerun prune from the host checkout after leaving this workspace so Git can release the branch), <external-path> (unregistered_workspace: workspace directory is not registered with git; inspect it and rerun with --force only after preserving any needed files), <external-path> (unregistered_workspace: workspace directory is not registered with git; inspect it and rerun with --force only after preserving any needed files), <external-path> (unregistered_workspace: workspace directory is not registered with git; inspect it and rerun with --force only after preserving any needed files), <external-path> (active_claim: abandoned invocation container reconciled; active task files preserved), <external-path> (unregistered_workspace: workspace directory is not registered with git; inspect it and rerun with --force only after preserving any needed files), <external-path> (unregistered_workspace: workspace directory is not registered with git; inspect it and rerun with --force only after preserving any needed files), <external-path> (unregistered_workspace: workspace directory is not registered with git; inspect it and rerun with --force only after preserving any needed files)",
+        "Watcher audit trail missing (run `decapod govern watcher run`)",
+        "Workspace branch 'agent/antigravity-pincher-v031/test_01m9asamc4ttxg43-release-v031' has unpushed commits or does not exist on origin. Branch pushes and iteration are allowed before preflight; hold PR creation until intent is converged, the branch is mergeable, and full `decapod validate` succeeds against the exact current candidate and accepted target."
+      ]
     }
   }
 }

@@ -1,7 +1,7 @@
 # Architecture
 
 ## Direction
-Pincher (`v0.3.0`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod = "=0.180.4"`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` against the exact same separately installed `decapod v0.180.4` binary for strict CLI/RPC transport parity (`#18`) with zero fallback to native.
+Pincher (`v0.3.1`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod = "=0.180.4"`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` against the exact same separately installed `decapod v0.180.4` binary for strict CLI/RPC transport parity (`#18`) and independent Local/Cloud decision consumption + autonomous Decapod recovery (`#19`) with zero fallback to native.
 
 ## Current Facts
 - Compiles `decapod_kernel` `v0.180.4` natively via Cargo without requiring an external `decapod` executable on `PATH`, and dispatches supervised `DECAPOD_VALIDATE_WORKER=1` / `__project-check-worker` invocations in `src/main.rs` directly to `decapod_kernel::run()` for multi-actor validation isolation without process-global env mutation.
@@ -81,7 +81,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `ae0aafbdee8d64f8fab417128cef7a78cb8dc223d91ff8e8b02f75a726fe2f2d`
+- Repository signal fingerprint: `bbad0182afbfbb5eae00c36a5c815b0fca39a8e3af511e39e0f52f6a1d995190`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (5 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
