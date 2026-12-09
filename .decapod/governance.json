@@ -137,6 +137,11 @@
       "id": "cp_v031_05_manifest_refresh",
       "summary": "Refresh managed spec manifest after reviewed_sources_digest update",
       "input_digest": "sha256:c79ad2b22cf68599012ddb58de6c6e5ca60cb78be3eee65c7dc532384c443277"
+    },
+    {
+      "id": "cp_v031_06_agents_md_01821",
+      "summary": "Refresh AGENTS.md entrypoint for Decapod 0.182.1",
+      "input_digest": "sha256:e19454ed618e256471f3c67570eb17a237f69347c78bf265813d48cf8dbcfc9f"
     }
   ],
   "intents": {
