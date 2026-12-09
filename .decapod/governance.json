@@ -157,6 +157,11 @@
       "id": "cp_v031_09_gemini_md_01821",
       "summary": "Refresh GEMINI.md entrypoint for Decapod 0.182.1",
       "input_digest": "sha256:63d48cdd7fb83acf79dff69954cc20fdb390222d7921b992cf4e5811e4f8d7ed"
+    },
+    {
+      "id": "cp_v031_10_dockerfile_01821",
+      "summary": "Refresh managed Dockerfile pin for Decapod 0.182.1",
+      "input_digest": "sha256:fc67103f3f29405ea777867cb434f0389ac86382db4d6a2ef226402acfdcd51c"
     }
   ],
   "intents": {
