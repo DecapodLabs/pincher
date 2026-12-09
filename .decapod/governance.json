@@ -207,6 +207,11 @@
       "id": "cp_v031_19_attest_security_md",
       "summary": "Refresh codebase attestation in .decapod/managed/specs/SECURITY.md after test version fix",
       "input_digest": "sha256:e62e56955942d0c6387bf16c193394c7eeebbab5987147b04fb65c9e072d0b2b"
+    },
+    {
+      "id": "cp_v031_20_attest_semantics_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/SEMANTICS.md after test version fix",
+      "input_digest": "sha256:9d3b7d97365a0c381e7a23d2721340361875f5b18d7e60dd5e22c83ed359aa63"
     }
   ],
   "intents": {
