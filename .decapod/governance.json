@@ -182,6 +182,11 @@
       "id": "cp_v031_14_attest_architecture_md",
       "summary": "Refresh codebase attestation in .decapod/managed/specs/ARCHITECTURE.md after test version fix",
       "input_digest": "sha256:7b9d31f45499d672cfea13dc54b2ef7ef5df117c44ce8b8e85dda2792e631208"
+    },
+    {
+      "id": "cp_v031_15_attest_intent_md",
+      "summary": "Refresh codebase attestation in .decapod/managed/specs/INTENT.md after test version fix",
+      "input_digest": "sha256:772eddee0f9e36449df6d6d810458e438b38023f09f25185ca3bd6bf6c37a68c"
     }
   ],
   "intents": {
