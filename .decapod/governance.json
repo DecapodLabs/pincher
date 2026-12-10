@@ -105,12 +105,26 @@
     "claim-v032-governance-projections": {
       "statement": "Managed entrypoints, Dockerfile pin, living specs (materially authored prose for v0.3.2 shipping #2294 and #8 under Decapod v0.184.0), spec manifest, and 1-file-per-commit Decapod-Checkpoint trailers pass verify-checkpoints and full decapod validate",
       "falsifier": "verify-checkpoints reports non-ok status, FINGERPRINT_ONLY_SPECS triggers, or decapod validate returns publication_ready != true",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        ".decapod/managed/.manifest.json",
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md"
+      ]
     },
     "claim-v032-version-bump": {
       "statement": "Cargo.toml and Cargo.lock bump pincher from 0.3.1 to 0.3.2 with zero dependency churn (decapod = \"=0.180.4\" preserved) and cargo build --release --locked / cargo test / cargo clippy pass cleanly",
       "falsifier": "Any Cargo.toml/Cargo.lock dependency changes, locked build failure, clippy warning, or test failure",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "Cargo.lock:pincher=0.3.2",
+        "Cargo.toml:version=0.3.2",
+        "cargo clippy --all-targets -- -D warnings:passed",
+        "cargo fmt --check:passed",
+        "cargo test --locked:75/75 passed"
+      ]
     }
   },
   "checkpoints": [
@@ -118,6 +132,11 @@
       "id": "cp-v032-01-plan",
       "summary": "Initialize approved plan and falsifiable claims for Pincher v0.3.2 release",
       "input_digest": "sha256:1228f115fdf6b5a55fc565802c8bd177c1699c59f2db5ad177f3229d8d68ba10"
+    },
+    {
+      "id": "cp-v032-18-governance",
+      "summary": "Record spec reviews, supported claims, trajectory, and final governance checkpoint for Pincher v0.3.2",
+      "input_digest": "sha256:01388e5d858f884a5cdc0b0858dec1e9f5cfaded941a807f6e1dd99a4fc2290c"
     }
   ],
   "intents": {
@@ -161,6 +180,40 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Updated Pincher v0.3.2 architecture direction and deployment topology for #2294, #8, and Decapod v0.184.0 governed release baseline",
+          "reviewed_code_fingerprint": "d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d",
+          "reviewed_diff_fingerprint": "1636b7511a4c5baf93c746086f91808d2a511034d254428affd1d7a7eac527be",
+          "spec_material_hash": "a99cb37a53c2461f48a65ff6d048ac5875b8e3959e7eff3e89a554d745d27bff"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Updated Pincher v0.3.2 CLI version contract and release/governance projection baseline notes",
+          "reviewed_code_fingerprint": "d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d",
+          "reviewed_diff_fingerprint": "1636b7511a4c5baf93c746086f91808d2a511034d254428affd1d7a7eac527be",
+          "spec_material_hash": "017cfc73ddd69452e310bb7f54c11d1ede015d471cc8a7dc9d7dd8c59d29d7d5"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Updated Pincher v0.3.2 reproducible detached-worktree release build and SHA-256 asset packaging specification",
+          "reviewed_code_fingerprint": "d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d",
+          "reviewed_diff_fingerprint": "1636b7511a4c5baf93c746086f91808d2a511034d254428affd1d7a7eac527be",
+          "spec_material_hash": "997e2add4314f28ce3b72368d146dadabccf86b04f56c31134726c4c1e04f32f"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Security threat model and authorization invariants unchanged by release version bump; managed codebase attestation refreshed",
+          "reviewed_code_fingerprint": "d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d",
+          "reviewed_diff_fingerprint": "1636b7511a4c5baf93c746086f91808d2a511034d254428affd1d7a7eac527be",
+          "spec_material_hash": "4465088c596e435b05e61ed1d6cce3e9ee658c88f87d02881fdc85666786d7d5"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Release Pincher v0.3.2 carrying Decapod #2294 authorization alignment, #8 resume/cancel/retry/idempotency, and Decapod v0.184.0 baseline",
@@ -169,15 +222,28 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796942015Z"
+      "updated_at": "1796942534Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:aa63117c949ffdc68fa03889b76670a1d93f890b388e6f374c76583cc922067b",
-      "checks": [],
-      "current_phase": "intent",
+      "artifact_hash": "sha256:c04c6ff3cbfe67a76a2a4bbfca4726b1cc70ca470da3d59a8f749a73fd08fa93",
+      "checks": [
+        {
+          "name": "cargo-clippy",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-test",
+          "status": "passed"
+        }
+      ],
+      "current_phase": "verify",
       "custody": {
         "events": [
           {
@@ -191,19 +257,109 @@
             "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01M9H1A32KJBN03PE0NJ4VFJH0",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01M9H1A32KJBN03PE0NJ4VFJH0": {
+            "evidence_only": true,
+            "id": "branch_01M9H1A32KJBN03PE0NJ4VFJH0",
+            "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
+            "steps": [
+              {
+                "action": "verify",
+                "command": "cargo fmt --check",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  ".decapod/config.toml",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  "AGENTS.md",
+                  "CLAUDE.md",
+                  "CODEX.md",
+                  "GEMINI.md",
+                  ".decapod/managed/Dockerfile.decapod",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/README.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  ".decapod/managed/specs/SEMANTICS.md",
+                  ".decapod/managed/specs/VALIDATION.md",
+                  ".decapod/managed/.manifest.json",
+                  "All 75 unit and integration tests pass under cargo test --locked with 0 failures and 0 clippy warnings for Pincher v0.3.2"
+                ],
+                "proof_refs": [
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "cargo-test"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
-      "declared_commands": [],
+      "declared_commands": [
+        "cargo clippy --all-targets -- -D warnings",
+        "cargo fmt --check",
+        "cargo test --locked",
+        "decapod rpc --op specs.refresh"
+      ],
       "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [],
+      "evidence": [
+        "All 75 unit and integration tests pass under cargo test --locked with 0 failures and 0 clippy warnings for Pincher v0.3.2"
+      ],
+      "inspected_files": [
+        ".decapod/config.toml",
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        ".decapod/managed/specs/SECURITY.md",
+        "Cargo.lock",
+        "Cargo.toml"
+      ],
       "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
-      "modified_files": [],
+      "modified_files": [
+        ".decapod/managed/.manifest.json",
+        ".decapod/managed/Dockerfile.decapod",
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        ".decapod/managed/specs/README.md",
+        ".decapod/managed/specs/SECURITY.md",
+        ".decapod/managed/specs/SEMANTICS.md",
+        ".decapod/managed/specs/VALIDATION.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "CODEX.md",
+        "Cargo.lock",
+        "Cargo.toml",
+        "GEMINI.md"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
