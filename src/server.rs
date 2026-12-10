@@ -687,7 +687,7 @@ async fn handle_cancel(
     let detail = state
         .runtime
         .cancel_run(&repo, &run_id)
-        .map_err(ApiError::internal)?;
+        .map_err(ApiError::from_runtime)?;
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
 }
 
@@ -709,7 +709,7 @@ async fn handle_resume(
             body.selection_context,
         )
         .await
-        .map_err(ApiError::internal)?;
+        .map_err(ApiError::from_runtime)?;
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
 }
 
