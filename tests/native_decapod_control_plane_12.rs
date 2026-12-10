@@ -111,22 +111,33 @@ fn init_plain_git_repo_with_origin(tmp: &Path, name: &str) -> (PathBuf, PathBuf)
     (repo, bare)
 }
 
-/// Build a sanitized `PATH` directory containing symlinks to `git`, `sh`, and
-/// `grep` ONLY — proving zero `decapod` executable is discoverable on `PATH`.
+/// Build a sanitized `PATH` directory containing symlinks to native `git`, `sh`,
+/// and `grep` binaries ONLY — proving zero `decapod` executable is discoverable
+/// on `PATH` and avoiding shell wrapper scripts under restricted CI `PATH`s.
 #[cfg(unix)]
 fn build_decapod_free_path(dir: &Path) -> String {
     use std::os::unix::fs::symlink;
 
-    for tool in ["git", "sh", "grep"] {
-        let which = Command::new("sh")
-            .args(["-c", &format!("command -v {tool}")])
-            .output()
-            .expect("locate basic unix tool");
-        assert!(
-            which.status.success(),
-            "required host utility '{tool}' not found on PATH"
-        );
-        let src = PathBuf::from(String::from_utf8_lossy(&which.stdout).trim());
+    for (tool, candidates) in [
+        ("git", &["/usr/bin/git", "/usr/local/bin/git"][..]),
+        ("sh", &["/bin/sh", "/usr/bin/sh"][..]),
+        ("grep", &["/usr/bin/grep", "/bin/grep"][..]),
+    ] {
+        let src = candidates
+            .iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| {
+                let which = Command::new("sh")
+                    .args(["-c", &format!("command -v {tool}")])
+                    .output()
+                    .expect("locate basic unix tool");
+                assert!(
+                    which.status.success(),
+                    "required host utility '{tool}' not found on PATH"
+                );
+                PathBuf::from(String::from_utf8_lossy(&which.stdout).trim())
+            });
         let dst = dir.join(tool);
         if !dst.exists() {
             symlink(&src, &dst).expect("symlink unix utility into sanitized PATH");
@@ -160,6 +171,15 @@ fn build_run_request(
 }
 
 fn resolve_grep_program() -> String {
+    for candidate in ["/usr/bin/grep", "/bin/grep"] {
+        let path = Path::new(candidate);
+        if path.is_file() {
+            return fs::canonicalize(path)
+                .unwrap_or_else(|_| path.to_path_buf())
+                .to_string_lossy()
+                .to_string();
+        }
+    }
     let which = Command::new("sh")
         .args(["-c", "command -v grep"])
         .output()
