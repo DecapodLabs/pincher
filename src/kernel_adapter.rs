@@ -237,6 +237,23 @@ pub struct DecisionExecutionOutcome {
     pub detail: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PolicyConsumeCarrier {
+    /// `--receipt <envelope>` (Ed25519 v1 or WebAuthn v2 signed receipt envelope or file path).
+    SignedReceipt,
+    /// `--cloud-decision-id <uuid>` (explicit verified Decapod Cloud governance decision UUID).
+    CloudDecisionId,
+    /// `--cloud-lookup` (live exact-subject Decapod Cloud governance lookup).
+    CloudLookup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyConsumeOutcome {
+    pub carrier: PolicyConsumeCarrier,
+    pub scope: String,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CloudDecisionEvidence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -393,6 +410,7 @@ pub struct NativeDecapodAdapter {
     dynamic_session_password: Arc<Mutex<Option<String>>>,
     session_token: Option<String>,
     worker_binary: Option<PathBuf>,
+    policy_cli_binary: Option<PathBuf>,
     cloud_verifier: Option<CloudDecisionVerifier>,
 }
 
@@ -413,6 +431,7 @@ impl fmt::Debug for NativeDecapodAdapter {
                 &self.session_token.as_ref().map(|_| "[REDACTED]"),
             )
             .field("worker_binary", &self.worker_binary)
+            .field("policy_cli_binary", &self.policy_cli_binary)
             .field("cloud_verifier_configured", &self.cloud_verifier.is_some())
             .finish()
     }
@@ -448,6 +467,7 @@ impl NativeDecapodAdapter {
                 ))
             }),
             worker_binary: auto_worker,
+            policy_cli_binary: None,
             cloud_verifier: None,
         }
     }
@@ -474,6 +494,46 @@ impl NativeDecapodAdapter {
     pub fn with_worker_binary(mut self, binary: impl Into<PathBuf>) -> Self {
         self.worker_binary = Some(binary.into());
         self
+    }
+
+    /// Override the `decapod` CLI executable invoked for
+    /// `decapod govern policy consume` receipt consumption (#2294).
+    /// Defaults to `DECAPOD_BIN` or `"decapod"` on `PATH`.
+    pub fn with_policy_cli_binary(mut self, binary: impl Into<PathBuf>) -> Self {
+        self.policy_cli_binary = Some(binary.into());
+        self
+    }
+
+    /// Invoke `decapod govern policy consume` under the adapter's basic-trust
+    /// agent identity to verify and persist an independently authenticated
+    /// transition receipt (Ed25519 v1, WebAuthn v2, or verified Cloud decision)
+    /// before re-running exact-candidate validation (#2294).
+    pub fn consume_policy_transition_receipt(
+        &self,
+        worktree_root: &Path,
+        decision: &PendingDecision,
+        receipt: &DecisionReceipt,
+    ) -> Result<PolicyConsumeOutcome> {
+        let bin = self
+            .policy_cli_binary
+            .clone()
+            .or_else(|| {
+                std::env::var("DECAPOD_BIN")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            })
+            .unwrap_or_else(|| PathBuf::from("decapod"));
+        let pw = self.current_session_password();
+        execute_policy_consume_cli(
+            &bin,
+            worktree_root,
+            &self.agent_id,
+            pw.as_deref(),
+            decision,
+            receipt,
+        )
     }
 
     /// Attach an independent Cloud decision verifier callback (#19).
@@ -1333,11 +1393,35 @@ impl GovernanceKernel for NativeDecapodAdapter {
         let is_plan_gate = decision.category == "plan_approval"
             || decision.scope.as_deref() == Some("workbranch.plan.approve");
 
-        if !is_contract_gate {
-            self.approve_workbranch_plan(worktree_root)?;
+        if is_contract_gate {
+            let consume_out =
+                self.consume_policy_transition_receipt(worktree_root, decision, receipt)?;
+            let outcome = self.checkpoint_and_validate(
+                repo_root,
+                worktree_root,
+                agent_id,
+                task_id,
+                &format!("Apply authorized decision {}", decision.decision_id),
+                &format!(
+                    "Consumed policy transition receipt {} ({}, carrier={:?})",
+                    decision.decision_id, receipt.receipt_id, consume_out.carrier
+                ),
+                run_project_tests,
+            )?;
+            return Ok(DecisionExecutionOutcome {
+                executed: true,
+                action_taken: "policy.consume_and_validate".to_string(),
+                validation: Some(outcome),
+                detail: format!(
+                    "Consumed independently authenticated policy receipt ({:?}, scope `{}`) via `decapod govern policy consume` and read back canonical Decapod validation receipt",
+                    consume_out.carrier, consume_out.scope
+                ),
+            });
         }
 
-        if is_contract_gate || is_plan_gate {
+        self.approve_workbranch_plan(worktree_root)?;
+
+        if is_plan_gate {
             let outcome = self.checkpoint_and_validate(
                 repo_root,
                 worktree_root,
@@ -1352,11 +1436,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
             )?;
             return Ok(DecisionExecutionOutcome {
                 executed: true,
-                action_taken: if is_contract_gate {
-                    "validate.with_decision".to_string()
-                } else {
-                    "plan.approve_and_validate".to_string()
-                },
+                action_taken: "plan.approve_and_validate".to_string(),
                 validation: Some(outcome),
                 detail: format!(
                     "Consumed authorized decision `{}` and read back canonical Decapod validation receipt",
@@ -1534,6 +1614,27 @@ impl ProcessDecapodAdapter {
     pub fn with_cloud_verifier(mut self, verifier: CloudDecisionVerifier) -> Self {
         self.cloud_verifier = Some(verifier);
         self
+    }
+
+    /// Invoke `decapod govern policy consume` under the adapter's basic-trust
+    /// agent identity to verify and persist an independently authenticated
+    /// transition receipt (Ed25519 v1, WebAuthn v2, or verified Cloud decision)
+    /// before re-running exact-candidate validation (#2294).
+    pub fn consume_policy_transition_receipt(
+        &self,
+        worktree_root: &Path,
+        decision: &PendingDecision,
+        receipt: &DecisionReceipt,
+    ) -> Result<PolicyConsumeOutcome> {
+        let pw = self.current_session_password();
+        execute_policy_consume_cli(
+            &self.binary,
+            worktree_root,
+            &self.agent_id,
+            pw.as_deref(),
+            decision,
+            receipt,
+        )
     }
 
     pub fn for_repo(repo_root: impl Into<PathBuf>, agent_id: impl Into<String>) -> Self {
@@ -2837,11 +2938,35 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         let is_plan_gate = decision.category == "plan_approval"
             || decision.scope.as_deref() == Some("workbranch.plan.approve");
 
-        if !is_contract_gate {
-            self.approve_workbranch_plan(worktree_root)?;
+        if is_contract_gate {
+            let consume_out =
+                self.consume_policy_transition_receipt(worktree_root, decision, receipt)?;
+            let outcome = self.checkpoint_and_validate(
+                repo_root,
+                worktree_root,
+                agent_id,
+                task_id,
+                &format!("Apply authorized decision {}", decision.decision_id),
+                &format!(
+                    "Consumed policy transition receipt {} ({}, carrier={:?})",
+                    decision.decision_id, receipt.receipt_id, consume_out.carrier
+                ),
+                run_project_tests,
+            )?;
+            return Ok(DecisionExecutionOutcome {
+                executed: true,
+                action_taken: "policy.consume_and_validate".to_string(),
+                validation: Some(outcome),
+                detail: format!(
+                    "Consumed independently authenticated policy receipt ({:?}, scope `{}`) via `decapod govern policy consume` and read back canonical Decapod validation receipt via process CLI",
+                    consume_out.carrier, consume_out.scope
+                ),
+            });
         }
 
-        if is_contract_gate || is_plan_gate {
+        self.approve_workbranch_plan(worktree_root)?;
+
+        if is_plan_gate {
             let outcome = self.checkpoint_and_validate(
                 repo_root,
                 worktree_root,
@@ -2856,11 +2981,7 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             )?;
             return Ok(DecisionExecutionOutcome {
                 executed: true,
-                action_taken: if is_contract_gate {
-                    "validate.with_decision".to_string()
-                } else {
-                    "plan.approve_and_validate".to_string()
-                },
+                action_taken: "plan.approve_and_validate".to_string(),
                 validation: Some(outcome),
                 detail: format!(
                     "Consumed authorized decision `{}` and read back canonical Decapod validation receipt via process CLI",
@@ -2887,6 +3008,173 @@ impl GovernanceKernel for ProcessDecapodAdapter {
     ) -> CloudVerificationOutcome {
         verify_cloud_decision_strict(self.cloud_verifier.as_ref(), decision, evidence)
     }
+}
+
+/// Build canonical `decapod govern policy consume` arguments from a
+/// [`PendingDecision`] and [`DecisionReceipt`], failing closed whenever no
+/// independently authenticated receipt carrier or verified Cloud proof is
+/// present (#2294).
+pub fn build_policy_consume_args(
+    decision: &PendingDecision,
+    receipt: &DecisionReceipt,
+) -> Result<(PolicyConsumeCarrier, String, Vec<String>)> {
+    let scope = decision
+        .scope
+        .as_deref()
+        .or(receipt.scope.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("repo.pr-readiness.v1")
+        .to_string();
+
+    let receipt_envelope = receipt
+        .policy_receipt_envelope
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let external_decision_id = receipt
+        .external_decision_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let authority_basis = receipt
+        .authority_basis
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("");
+    let is_cloud_channel = decision.consent_channel.as_deref() == Some("cloud_portal");
+    let is_cloud_verified = authority_basis.eq_ignore_ascii_case("cloud_verified_decision");
+    let is_cloud_lookup = authority_basis.eq_ignore_ascii_case("cloud_lookup");
+
+    let mut args = vec![
+        "govern".to_string(),
+        "policy".to_string(),
+        "consume".to_string(),
+        "--scope".to_string(),
+        scope.clone(),
+    ];
+
+    if let Some(tid) = decision
+        .cloud_request_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        args.push("--transition-id".to_string());
+        args.push(tid.to_string());
+    }
+
+    let carrier = if is_cloud_channel {
+        if is_cloud_verified {
+            if let Some(ext_id) = external_decision_id {
+                args.push("--cloud-decision-id".to_string());
+                args.push(ext_id.to_string());
+                PolicyConsumeCarrier::CloudDecisionId
+            } else if let Some(envelope) = receipt_envelope {
+                args.push("--receipt".to_string());
+                args.push(envelope.to_string());
+                PolicyConsumeCarrier::SignedReceipt
+            } else {
+                args.push("--cloud-lookup".to_string());
+                PolicyConsumeCarrier::CloudLookup
+            }
+        } else if is_cloud_lookup {
+            args.push("--cloud-lookup".to_string());
+            PolicyConsumeCarrier::CloudLookup
+        } else if let Some(envelope) = receipt_envelope {
+            args.push("--receipt".to_string());
+            args.push(envelope.to_string());
+            PolicyConsumeCarrier::SignedReceipt
+        } else {
+            return Err(anyhow!(
+                "CLOUD_AUTHORITY_UNVERIFIED: cloud_portal repository contract transition `{}` requires verified Cloud decision evidence (`external_decision_id` or signed receipt); bare approval cannot invoke `decapod govern policy consume`",
+                decision.decision_id
+            ));
+        }
+    } else if let Some(envelope) = receipt_envelope {
+        args.push("--receipt".to_string());
+        args.push(envelope.to_string());
+        PolicyConsumeCarrier::SignedReceipt
+    } else if is_cloud_verified {
+        if let Some(ext_id) = external_decision_id {
+            args.push("--cloud-decision-id".to_string());
+            args.push(ext_id.to_string());
+            PolicyConsumeCarrier::CloudDecisionId
+        } else {
+            args.push("--cloud-lookup".to_string());
+            PolicyConsumeCarrier::CloudLookup
+        }
+    } else if is_cloud_lookup {
+        args.push("--cloud-lookup".to_string());
+        PolicyConsumeCarrier::CloudLookup
+    } else {
+        return Err(anyhow!(
+            "LOCAL_AUTHORITY_RECEIPT_REQUIRED: local repository contract transition `{}` cannot be authorized by a bare approval; initiate native `local_webauthn` browser/passkey approval via `decapod govern policy request` (no manual Ed25519 keygen or human CLI handoff) and attach the signed receipt envelope",
+            decision.decision_id
+        ));
+    };
+
+    args.push("--format".to_string());
+    args.push("json".to_string());
+    Ok((carrier, scope, args))
+}
+
+fn execute_policy_consume_cli(
+    binary: &Path,
+    worktree_root: &Path,
+    agent_id: &str,
+    session_password: Option<&str>,
+    decision: &PendingDecision,
+    receipt: &DecisionReceipt,
+) -> Result<PolicyConsumeOutcome> {
+    reject_operator_impersonation(agent_id)?;
+    let (carrier, scope, args) = build_policy_consume_args(decision, receipt)?;
+    let mut cmd = Command::new(binary);
+    cmd.current_dir(worktree_root)
+        .env("DECAPOD_AGENT_ID", agent_id)
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(pw) = session_password.map(str::trim).filter(|s| !s.is_empty()) {
+        // Passed strictly via env, NEVER argv.
+        cmd.env("DECAPOD_SESSION_PASSWORD", pw);
+    } else {
+        cmd.env_remove("DECAPOD_SESSION_PASSWORD")
+            .env_remove("DECAPOD_SESSION_TOKEN");
+    }
+    if should_isolate_ambient_ci(worktree_root) {
+        cmd.env_remove("GITHUB_ACTIONS")
+            .env_remove("BUILDKITE")
+            .env_remove("GITHUB_BASE_REF")
+            .env_remove("BUILDKITE_PULL_REQUEST_BASE_BRANCH");
+    }
+    let out = cmd.output().with_context(|| {
+        format!(
+            "POLICY_CONSUME_UNAVAILABLE: failed to spawn `{}` govern policy consume",
+            binary.display()
+        )
+    })?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    let extra_secrets: Vec<&str> = session_password.into_iter().collect();
+    if !out.status.success() {
+        let raw_msg = if !stderr.trim().is_empty() {
+            stderr.trim()
+        } else {
+            stdout.trim()
+        };
+        return Err(anyhow!(
+            "POLICY_CONSUME_REJECTED: decapod govern policy consume exited {:?}: {}",
+            out.status.code(),
+            redact_secrets_with_extra(raw_msg, &extra_secrets)
+        ));
+    }
+    Ok(PolicyConsumeOutcome {
+        carrier,
+        scope,
+        detail: redact_secrets_with_extra(stdout.trim(), &extra_secrets),
+    })
 }
 
 /// Reject any attempt by the execution host to impersonate the privileged
