@@ -7,6 +7,7 @@ Pincher (`v0.3.1`, carrying merged `#18` process RPC parity and `#19` independen
 - **Primary users:** Engineers invoking Pincher directly via CLI (`pincher run`, `resume`, `decide`, `cancel`, `serve`) or indirectly through Amnion and Darkmatter's unified local experience.
 - **Strict authority separation (`#14`):** Pincher drives the multi-turn loop and enforces local path confinement strictly as defense-in-depth, NEVER as governance authority. Decapod alone adjudicates prompt admission, session/task lease custody, mediated workspace writes (`execute_mediated_workspace_write`), workbranch plans, exact-candidate validation, and canonical cryptographic `ValidationReceipt` proof.
 - **Independent Local WebAuthn & Cloud receipt consumption (`#2294`):** Repository proof-contract transitions (`repository_contract_transition` / `repo.pr-readiness.v1`) never treat bare UI approval clicks as cryptographic authority. Cloud gates emit Propodus Portal deep links (`<portal_url>/?governance_request=<id>&project_id=<encoded_slug>`), local gates surface `local_webauthn` guidance via `decapod govern policy request` (zero human CLI commands or manual Ed25519 keygen), and `consume_decision_and_execute` invokes `decapod govern policy consume` under the basic-trust agent identity (`--receipt` for Ed25519 v1 / WebAuthn v2 envelopes, or `--cloud-decision-id` / `--cloud-lookup` for verified Cloud decisions) before exact-candidate validation.
+- **Authoritative approval resume, cancellation, bounded retries, poison quarantine, and idempotency (`#8`):** Blocked, cancelled, or transiently failed runs resume strictly from fresh authoritative Decapod state without silently altering custody or scope (`GovernedRunEngine::resume_with_reconciler`, `ResumeRequest`, `CustodyFailure::ScopeDrift`). Bounded `WorkClass`-partitioned retry budgets (`RetryPolicy`, `MAX_BOUNDED_RETRY_ATTEMPTS`), explicit uncertain-effect reconciliation (`EffectReconciler`, `FailClosedReconciler`, `ReconciliationStatus`), explicit poison-work quarantine (`PoisonPolicy`, `PoisonRecord`), cooperative cancellation race tracking (`CancellationToken`, `CancellationRaceOutcome`, `RunState::Cancelled`), non-authoritative runtime idempotency deduplication (`IdempotencyLedger`, `PincherRuntime` mutating tool-call dedup), and canonical headless escalation mapping (`EscalationDisposition`, `EscalationOutcome`) ensure safe continuation with preserved original failure causes and zero duplicate authorized side effects.
 - **Read-only vs governed-change separation:** `RequestMode::ReadOnly` inquiries refuse all mutating tools at admission (`READ_ONLY_INQUIRY_MUTATION_DENIED`), while `SelectionContext` (`selection.context.v1`) supplies bounded read-only orientation without ever granting authorization.
 
 ## Scope
@@ -58,15 +59,15 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 34 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (24), `tests/` (5)
-- Core modules: 9 | Workflows: 1 | Integration targets: 5
+- Tracked significant codebase files: 35 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (24), `tests/` (6)
+- Core modules: 9 | Workflows: 1 | Integration targets: 6
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `4b11fc5987712f9b55f79f41dacf03801c56ba575453d79bcbe85f023949d4fb`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (5 files)
+- Repository signal fingerprint: `6466a3e1098343c92060b0a0df3eb58c3a9f4d4b4c387e04b195ac76ddfbb4bc`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (6 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

@@ -12,8 +12,9 @@
 - Structured `pincher.host.v1` SSE/JSONL events track every state transition, denied action, validation check, and proof receipt.
 
 ## Incident Response
-- On interruption, crash, or host restart, `pincher resume` reconciles `~/.cache/pincher/runs/` observations against canonical Decapod state and worktree refs before continuing execution.
-- If a provider endpoint fails or rate-limits, typed failure events preserve custody so the user can reconfigure provider settings or resume safely.
+- On interruption, crash, or host restart, `pincher resume` (`PincherRuntime::resume_run_with_options`) and `GovernedRunEngine::resume_with_reconciler` reconcile `~/.cache/pincher/runs/` observations against canonical Decapod state and worktree refs before continuing execution, deduplicating already-completed mutating tool calls (`completed_tool_calls`) and reusing committed `ProviderProposal` evidence so retries and restarts do not duplicate authorized side effects.
+- If a provider endpoint fails transiently (`RateLimited`, `Timeout`, `Unavailable`, `StreamIncomplete`), bounded `RetryPolicy` budgets by `WorkClass` (`MAX_BOUNDED_RETRY_ATTEMPTS = 8`) execute deterministic retries while preserving `original_failure` / `original_error` and remediation guidance. Permanent errors and `UncertainEffect` failures never auto-retry without authoritative reconciliation (`EffectReconciler`).
+- Repeated failures crossing `PoisonPolicy` thresholds quarantine the run (`PoisonRecord`, `RUN_POISONED`) fail-closed until an operator inspects the preserved root cause and initiates a fresh work unit. Late cancellations racing terminal `Ready`, `Failed`, or `HandedOff` outcomes preserve terminal authority (`CancellationRaceOutcome::AlreadyTerminal`).
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -44,7 +45,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `4b11fc5987712f9b55f79f41dacf03801c56ba575453d79bcbe85f023949d4fb`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (5 files)
+- Repository signal fingerprint: `6466a3e1098343c92060b0a0df3eb58c3a9f4d4b4c387e04b195ac76ddfbb4bc`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (6 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

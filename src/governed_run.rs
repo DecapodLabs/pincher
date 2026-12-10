@@ -6,8 +6,19 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use thiserror::Error;
+
+/// Maximum attempts any single work class may configure in [`RetryPolicy`].
+/// Enforces the explicit non-goal of no unbounded retries.
+pub const MAX_BOUNDED_RETRY_ATTEMPTS: u32 = 8;
+
+/// Maximum entries retained in an in-memory [`IdempotencyLedger`].
+pub const MAX_IDEMPOTENCY_LEDGER_ENTRIES: usize = 1024;
 
 /// Stable identifier for the first host contract.
 pub const GOVERNED_RUN_CONTRACT_ID: &str = "pincher.governed-run";
@@ -308,6 +319,23 @@ pub enum DecapodPortError {
     ContextUnavailable { reason: String },
     #[error("Decapod operation {operation} is incomplete: {reason}")]
     Incomplete { operation: String, reason: String },
+    #[error("Decapod operation {operation} encountered a transient error: {reason}")]
+    Transient { operation: String, reason: String },
+    #[error("Decapod operation {operation} ended with an uncertain effect: {reason}")]
+    UncertainEffect { operation: String, reason: String },
+}
+
+impl DecapodPortError {
+    pub fn disposition(&self) -> ErrorDisposition {
+        match self {
+            Self::Transient { .. } => ErrorDisposition::Transient,
+            Self::UncertainEffect { .. } => ErrorDisposition::UncertainEffect,
+            Self::Unsupported { .. }
+            | Self::CustodyRejected { .. }
+            | Self::ContextUnavailable { .. }
+            | Self::Incomplete { .. } => ErrorDisposition::Permanent,
+        }
+    }
 }
 
 /// Explicit adapter placeholder.  It fails closed until the concrete Decapod
@@ -400,6 +428,616 @@ pub enum ProviderError {
     Unavailable { reason: String },
     #[error("provider rejected governed request: {reason}")]
     Rejected { reason: String },
+    #[error("provider rate limited governed request: {reason}")]
+    RateLimited { reason: String },
+    #[error("provider timed out on governed request: {reason}")]
+    Timeout { reason: String },
+    #[error("provider outcome is uncertain: {reason}")]
+    UncertainEffect { reason: String },
+    #[error("provider turn was cancelled: {reason}")]
+    Cancelled { reason: String },
+}
+
+impl ProviderError {
+    pub fn disposition(&self) -> ErrorDisposition {
+        match self {
+            Self::Unavailable { .. } | Self::RateLimited { .. } | Self::Timeout { .. } => {
+                ErrorDisposition::Transient
+            }
+            Self::Rejected { .. } => ErrorDisposition::Permanent,
+            Self::UncertainEffect { .. } => ErrorDisposition::UncertainEffect,
+            Self::Cancelled { .. } => ErrorDisposition::Cancelled,
+        }
+    }
+}
+
+/// Bounded work class governing retry budgets and reconciliation rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkClass {
+    ControlPlaneRead,
+    ProviderInference,
+    Validation,
+    Proof,
+    SideEffectAction,
+}
+
+/// Typed classification of an observed failure or gate condition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorDisposition {
+    Transient,
+    Permanent,
+    UncertainEffect,
+    Cancelled,
+    ApprovalRequired,
+    TerminalBlocker,
+}
+
+/// Bounded retry budget for a single [`WorkClass`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkClassRetryBudget {
+    pub max_attempts: u32,
+    pub initial_backoff_ms: u64,
+    pub max_backoff_ms: u64,
+    pub allow_uncertain_effect_retry: bool,
+}
+
+impl WorkClassRetryBudget {
+    pub fn no_retry() -> Self {
+        Self {
+            max_attempts: 1,
+            initial_backoff_ms: 0,
+            max_backoff_ms: 0,
+            allow_uncertain_effect_retry: false,
+        }
+    }
+
+    pub fn backoff_ms_for_retry(&self, retry_index: u32) -> u64 {
+        let shift = retry_index.min(16);
+        self.initial_backoff_ms
+            .saturating_mul(1u64 << shift)
+            .min(self.max_backoff_ms)
+    }
+
+    fn validate(&self, class: WorkClass) -> Result<(), RunFailure> {
+        if self.max_attempts == 0 || self.max_attempts > MAX_BOUNDED_RETRY_ATTEMPTS {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidRetryPolicy {
+                    reason: format!(
+                        "work class {class:?} max_attempts {} must be in 1..={MAX_BOUNDED_RETRY_ATTEMPTS}",
+                        self.max_attempts
+                    ),
+                },
+                remediation: Some(Remediation::new(format!(
+                    "configure max_attempts between 1 and {MAX_BOUNDED_RETRY_ATTEMPTS}"
+                ))),
+            });
+        }
+        if self.initial_backoff_ms > self.max_backoff_ms {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidRetryPolicy {
+                    reason: format!(
+                        "work class {class:?} initial_backoff_ms {} exceeds max_backoff_ms {}",
+                        self.initial_backoff_ms, self.max_backoff_ms
+                    ),
+                },
+                remediation: Some(Remediation::new(
+                    "ensure initial_backoff_ms <= max_backoff_ms",
+                )),
+            });
+        }
+        if matches!(
+            class,
+            WorkClass::SideEffectAction | WorkClass::ProviderInference
+        ) && self.allow_uncertain_effect_retry
+        {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidRetryPolicy {
+                    reason: format!(
+                        "work class {class:?} must not enable automatic retry on uncertain effects without reconciliation"
+                    ),
+                },
+                remediation: Some(Remediation::new(
+                    "set allow_uncertain_effect_retry = false and reconcile uncertain effects before retrying",
+                )),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Explicit bounded retry policy partitioned by [`WorkClass`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetryPolicy {
+    pub control_plane_read: WorkClassRetryBudget,
+    pub provider_inference: WorkClassRetryBudget,
+    pub validation: WorkClassRetryBudget,
+    pub proof: WorkClassRetryBudget,
+    pub side_effect_action: WorkClassRetryBudget,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self::bounded_default()
+    }
+}
+
+impl RetryPolicy {
+    pub fn bounded_default() -> Self {
+        Self {
+            control_plane_read: WorkClassRetryBudget {
+                max_attempts: 3,
+                initial_backoff_ms: 50,
+                max_backoff_ms: 500,
+                allow_uncertain_effect_retry: false,
+            },
+            provider_inference: WorkClassRetryBudget {
+                max_attempts: 3,
+                initial_backoff_ms: 100,
+                max_backoff_ms: 2_000,
+                allow_uncertain_effect_retry: false,
+            },
+            validation: WorkClassRetryBudget {
+                max_attempts: 2,
+                initial_backoff_ms: 100,
+                max_backoff_ms: 1_000,
+                allow_uncertain_effect_retry: false,
+            },
+            proof: WorkClassRetryBudget {
+                max_attempts: 2,
+                initial_backoff_ms: 100,
+                max_backoff_ms: 1_000,
+                allow_uncertain_effect_retry: false,
+            },
+            side_effect_action: WorkClassRetryBudget::no_retry(),
+        }
+    }
+
+    pub fn no_retry() -> Self {
+        Self {
+            control_plane_read: WorkClassRetryBudget::no_retry(),
+            provider_inference: WorkClassRetryBudget::no_retry(),
+            validation: WorkClassRetryBudget::no_retry(),
+            proof: WorkClassRetryBudget::no_retry(),
+            side_effect_action: WorkClassRetryBudget::no_retry(),
+        }
+    }
+
+    pub fn budget(&self, class: WorkClass) -> &WorkClassRetryBudget {
+        match class {
+            WorkClass::ControlPlaneRead => &self.control_plane_read,
+            WorkClass::ProviderInference => &self.provider_inference,
+            WorkClass::Validation => &self.validation,
+            WorkClass::Proof => &self.proof,
+            WorkClass::SideEffectAction => &self.side_effect_action,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), RunFailure> {
+        self.control_plane_read
+            .validate(WorkClass::ControlPlaneRead)?;
+        self.provider_inference
+            .validate(WorkClass::ProviderInference)?;
+        self.validation.validate(WorkClass::Validation)?;
+        self.proof.validate(WorkClass::Proof)?;
+        self.side_effect_action
+            .validate(WorkClass::SideEffectAction)?;
+        Ok(())
+    }
+}
+
+/// Explicit poison-work quarantine policy preventing infinite failure loops.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoisonPolicy {
+    pub max_consecutive_failures: u32,
+    pub max_total_failures: u32,
+    pub quarantine_on_uncertain_effect: bool,
+}
+
+impl Default for PoisonPolicy {
+    fn default() -> Self {
+        Self::bounded_default()
+    }
+}
+
+impl PoisonPolicy {
+    pub fn bounded_default() -> Self {
+        Self {
+            max_consecutive_failures: 3,
+            max_total_failures: 6,
+            quarantine_on_uncertain_effect: false,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), RunFailure> {
+        if self.max_consecutive_failures == 0 || self.max_total_failures == 0 {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidRetryPolicy {
+                    reason: "poison policy thresholds must be >= 1".to_string(),
+                },
+                remediation: Some(Remediation::new(
+                    "configure max_consecutive_failures and max_total_failures >= 1",
+                )),
+            });
+        }
+        if self.max_consecutive_failures > self.max_total_failures {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidRetryPolicy {
+                    reason: "max_consecutive_failures must not exceed max_total_failures"
+                        .to_string(),
+                },
+                remediation: Some(Remediation::new(
+                    "set max_consecutive_failures <= max_total_failures",
+                )),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Observable record of one bounded retry attempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetryAttemptRecord {
+    pub work_class: WorkClass,
+    pub attempt: u32,
+    pub max_attempts: u32,
+    pub disposition: ErrorDisposition,
+    pub reason: String,
+    pub backoff_ms: u64,
+    pub occurred_at: DateTime<Utc>,
+}
+
+/// Preserved historical failure entry surviving transitions and resumes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailureRecord {
+    pub work_class: WorkClass,
+    pub attempt: u32,
+    pub disposition: ErrorDisposition,
+    pub failure: RunFailure,
+    pub occurred_at: DateTime<Utc>,
+}
+
+/// Explicit quarantine record emitted when work crosses [`PoisonPolicy`] bounds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoisonRecord {
+    pub reason: String,
+    pub failure_count: u32,
+    pub work_class: WorkClass,
+    pub last_failure_code: FailureCode,
+    pub original_failure: Box<RunFailure>,
+    pub quarantined_at: DateTime<Utc>,
+    pub remediation: Remediation,
+}
+
+/// Stage at which cooperative cancellation was observed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CancellationStage {
+    BeforeStart,
+    Custody,
+    Context,
+    Interlocks,
+    Approval,
+    Inference,
+    Validation,
+    Proof,
+    PostTerminal,
+}
+
+/// Typed outcome describing how a cancellation raced with execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CancellationRaceOutcome {
+    CancelledBeforeStart,
+    CancelledBeforeEffect,
+    RacedAfterEffectCommitted,
+    AlreadyTerminal,
+}
+
+/// Typed record of an observed cancellation and any preserved committed evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CancellationRecord {
+    pub stage: CancellationStage,
+    pub reason: String,
+    pub race_outcome: CancellationRaceOutcome,
+    pub preserved_proposal: Option<ProviderProposalRef>,
+    pub preserved_validation: Option<ValidationEvidenceRef>,
+    pub preserved_proof: Option<ProofEvidenceRef>,
+    pub observed_at: DateTime<Utc>,
+}
+
+/// Cooperative cancellation signal shared across one governed run invocation.
+#[derive(Debug, Clone, Default)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+    reason: Arc<Mutex<Option<String>>>,
+}
+
+impl CancellationToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self, reason: impl Into<String>) {
+        if let Ok(mut guard) = self.reason.lock()
+            && guard.is_none()
+        {
+            *guard = Some(reason.into());
+        }
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    pub fn reason(&self) -> Option<String> {
+        self.reason.lock().ok().and_then(|guard| guard.clone())
+    }
+}
+
+/// Outcome of reconciling an uncertain side effect before allowing a retry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReconciliationStatus {
+    NotRequired,
+    VerifiedNotApplied,
+    VerifiedApplied {
+        proposal: Option<ProviderProposal>,
+        validation: Option<ValidationEvidence>,
+        proof: Option<ProofEvidence>,
+    },
+    StillUncertain {
+        reason: String,
+    },
+}
+
+/// Authoritative effect reconciler consulted before retrying uncertain effects.
+pub trait EffectReconciler {
+    fn reconcile_uncertain_effect(
+        &self,
+        custody: &CustodyEvidence,
+        key: &IdempotencyKey,
+        work_class: WorkClass,
+    ) -> Result<ReconciliationStatus, DecapodPortError>;
+}
+
+/// Fail-closed default reconciler: refuses to assume an uncertain effect was not applied.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FailClosedReconciler;
+
+impl EffectReconciler for FailClosedReconciler {
+    fn reconcile_uncertain_effect(
+        &self,
+        _custody: &CustodyEvidence,
+        _key: &IdempotencyKey,
+        work_class: WorkClass,
+    ) -> Result<ReconciliationStatus, DecapodPortError> {
+        Ok(ReconciliationStatus::StillUncertain {
+            reason: format!(
+                "no authoritative effect reconciler configured for uncertain {work_class:?} effect"
+            ),
+        })
+    }
+}
+
+/// Explicit continuation request for resuming a blocked, cancelled, or transiently failed run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumeRequest {
+    pub expected_custody: CustodyBinding,
+    pub expected_intent_id: IntentId,
+    pub expected_correlation_id: CorrelationId,
+    pub expected_idempotency_key: IdempotencyKey,
+    pub expected_approval_ref: Option<ApprovalEvidenceRef>,
+    pub expected_interlock_ref: Option<ApprovalInterlockRef>,
+    #[serde(default)]
+    pub consumed_approval_refs: Vec<ApprovalEvidenceRef>,
+    #[serde(default)]
+    pub reconciliation: Option<ReconciliationStatus>,
+}
+
+impl ResumeRequest {
+    pub fn from_snapshot(snapshot: &RunSnapshot) -> Self {
+        Self {
+            expected_custody: snapshot.request.custody.clone(),
+            expected_intent_id: snapshot.request.intent_id.clone(),
+            expected_correlation_id: snapshot.request.correlation_id.clone(),
+            expected_idempotency_key: snapshot.request.idempotency_key.clone(),
+            expected_approval_ref: None,
+            expected_interlock_ref: snapshot.blocked.as_ref().map(|reason| match reason {
+                BlockedReason::Interlock { reference, .. }
+                | BlockedReason::ApprovalPending { reference, .. }
+                | BlockedReason::ApprovalDenied { reference, .. } => reference.clone(),
+            }),
+            consumed_approval_refs: Vec::new(),
+            reconciliation: None,
+        }
+    }
+}
+
+/// Canonical headless escalation disposition mapped from governed runtime state (#8 / Decapod #2271).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EscalationDisposition {
+    Proceed,
+    Reflect,
+    HumanDecision,
+    Blocked,
+    Cancelled,
+    Poisoned,
+}
+
+/// Typed non-blocking runtime classification distinguishing actionable missing authority
+/// from terminal blockers without blocking on terminal input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EscalationOutcome {
+    pub disposition: EscalationDisposition,
+    pub actionable_missing_authority: bool,
+    pub terminal_blocker: bool,
+    pub unresolved_decision_ref: Option<ApprovalInterlockRef>,
+    pub remediation: Option<Remediation>,
+    pub can_resume_independently: bool,
+}
+
+/// Result classification for [`GovernedRunEngine::run_idempotent`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdempotencyDisposition {
+    Executed,
+    Replayed,
+}
+
+/// Outcome paired with its idempotency execution/replay disposition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IdempotentRunResult {
+    pub disposition: IdempotencyDisposition,
+    pub outcome: RunOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct IdempotencyEntry {
+    request_fingerprint: String,
+    run_id: RunId,
+    outcome: RunOutcome,
+    committed_proposal: Option<ProviderProposal>,
+    poisoned: bool,
+}
+
+/// Bounded in-memory runtime deduplication ledger keyed by [`IdempotencyKey`].
+///
+/// This is strictly a non-authoritative runtime coordination surface (never a
+/// Pincher-owned governance database); Decapod remains authoritative for custody,
+/// approvals, validation, and proof.
+#[derive(Debug, Clone, Default)]
+pub struct IdempotencyLedger {
+    entries: HashMap<IdempotencyKey, IdempotencyEntry>,
+    insertion_order: Vec<IdempotencyKey>,
+}
+
+impl IdempotencyLedger {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn fingerprint(request: &RunRequest) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(request.contract.id.as_bytes());
+        hasher.update(b"|");
+        hasher.update(request.contract.version.as_bytes());
+        hasher.update(b"|");
+        hasher.update(request.run_id.as_str().as_bytes());
+        hasher.update(b"|");
+        hasher.update(request.intent_id.as_str().as_bytes());
+        hasher.update(b"|");
+        hasher.update(request.correlation_id.as_str().as_bytes());
+        hasher.update(b"|");
+        hasher.update(
+            request
+                .custody
+                .session
+                .as_ref()
+                .map_or("", SessionRef::as_str)
+                .as_bytes(),
+        );
+        hasher.update(b"|");
+        hasher.update(
+            request
+                .custody
+                .task
+                .as_ref()
+                .map_or("", TaskRef::as_str)
+                .as_bytes(),
+        );
+        hasher.update(b"|");
+        hasher.update(
+            request
+                .custody
+                .work_unit
+                .as_ref()
+                .map_or("", WorkUnitRef::as_str)
+                .as_bytes(),
+        );
+        hasher.update(b"|");
+        hasher.update(
+            request
+                .custody
+                .repository
+                .as_ref()
+                .map_or("", RepositoryRef::as_str)
+                .as_bytes(),
+        );
+        hasher.update(b"|");
+        hasher.update(
+            request
+                .custody
+                .workspace
+                .as_ref()
+                .map_or("", WorkspaceRef::as_str)
+                .as_bytes(),
+        );
+        format!("sha256:{:x}", hasher.finalize())
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn is_poisoned(&self, key: &IdempotencyKey) -> bool {
+        self.entries.get(key).is_some_and(|entry| entry.poisoned)
+    }
+
+    pub fn committed_proposal(&self, key: &IdempotencyKey) -> Option<&ProviderProposal> {
+        self.entries
+            .get(key)
+            .and_then(|entry| entry.committed_proposal.as_ref())
+    }
+
+    fn check_conflict(
+        &self,
+        request: &RunRequest,
+    ) -> Result<Option<&IdempotencyEntry>, RunFailure> {
+        let Some(existing) = self.entries.get(&request.idempotency_key) else {
+            return Ok(None);
+        };
+        let fp = Self::fingerprint(request);
+        if existing.request_fingerprint != fp {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::IdempotencyConflict {
+                    key: request.idempotency_key.clone(),
+                    existing_run_id: existing.run_id.clone(),
+                },
+                remediation: Some(Remediation::new(
+                    "use a distinct idempotency_key for a different run request or replay the exact original request",
+                )),
+            });
+        }
+        Ok(Some(existing))
+    }
+
+    fn record(&mut self, request: &RunRequest, outcome: &RunOutcome) {
+        let key = request.idempotency_key.clone();
+        let snapshot = outcome.snapshot();
+        let entry = IdempotencyEntry {
+            request_fingerprint: Self::fingerprint(request),
+            run_id: request.run_id.clone(),
+            outcome: outcome.clone(),
+            committed_proposal: snapshot.proposal.clone(),
+            poisoned: snapshot.poison.is_some(),
+        };
+        if !self.entries.contains_key(&key) {
+            if self.insertion_order.len() >= MAX_IDEMPOTENCY_LEDGER_ENTRIES {
+                let oldest = self.insertion_order.remove(0);
+                self.entries.remove(&oldest);
+            }
+            self.insertion_order.push(key.clone());
+        }
+        self.entries.insert(key, entry);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -505,6 +1143,7 @@ pub enum RunState {
     Ready,
     Blocked,
     Failed,
+    Cancelled,
     HandedOff,
 }
 
@@ -512,20 +1151,25 @@ impl RunState {
     fn can_transition_to(self, next: Self) -> bool {
         matches!(
             (self, next),
-            (Self::Prepared, Self::ContextResolved | Self::Failed)
-                | (
-                    Self::ContextResolved,
-                    Self::Executing | Self::AwaitingApproval | Self::Failed
-                )
-                | (
-                    Self::AwaitingApproval,
-                    Self::Executing | Self::Blocked | Self::Failed
-                )
-                | (Self::Executing, Self::Verifying | Self::Failed)
-                | (Self::Verifying, Self::Ready | Self::Failed)
-                | (Self::Ready, Self::HandedOff)
-                | (Self::Blocked, Self::HandedOff)
-                | (Self::Failed, Self::HandedOff)
+            (
+                Self::Prepared,
+                Self::ContextResolved | Self::Failed | Self::Cancelled
+            ) | (
+                Self::ContextResolved,
+                Self::Executing | Self::AwaitingApproval | Self::Failed | Self::Cancelled
+            ) | (
+                Self::AwaitingApproval,
+                Self::Executing | Self::Blocked | Self::Failed | Self::Cancelled
+            ) | (
+                Self::Executing,
+                Self::Verifying | Self::Failed | Self::Cancelled
+            ) | (
+                Self::Verifying,
+                Self::Ready | Self::Failed | Self::Cancelled
+            ) | (Self::Ready, Self::HandedOff)
+                | (Self::Blocked, Self::Prepared | Self::HandedOff)
+                | (Self::Failed, Self::Prepared | Self::HandedOff)
+                | (Self::Cancelled, Self::Prepared | Self::HandedOff)
         )
     }
 }
@@ -551,15 +1195,44 @@ impl Remediation {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CustodyFailure {
-    Missing { fields: Vec<CustodyField> },
-    WorkspaceNotAllowed { workspace: WorkspaceRef },
-    Rejected { reason: String },
+    Missing {
+        fields: Vec<CustodyField>,
+    },
+    WorkspaceNotAllowed {
+        workspace: WorkspaceRef,
+    },
+    Rejected {
+        reason: String,
+    },
+    ScopeDrift {
+        field: CustodyField,
+        expected: String,
+        observed: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InvalidRequestReason {
-    UnsupportedContract { id: String, version: String },
-    MissingCustody { fields: Vec<CustodyField> },
+    UnsupportedContract {
+        id: String,
+        version: String,
+    },
+    MissingCustody {
+        fields: Vec<CustodyField>,
+    },
+    IdempotencyConflict {
+        key: IdempotencyKey,
+        existing_run_id: RunId,
+    },
+    InvalidRetryPolicy {
+        reason: String,
+    },
+    InvalidResume {
+        reason: String,
+    },
+    ApprovalMismatch {
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -587,6 +1260,9 @@ pub enum FailureCode {
     ControlPlane,
     EventSink,
     IllegalTransition,
+    Cancelled,
+    Poisoned,
+    UncertainEffect,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -618,10 +1294,26 @@ pub enum RunFailure {
         evidence: Option<ProofEvidenceRef>,
         remediation: Option<Remediation>,
     },
+    Cancelled {
+        stage: CancellationStage,
+        reason: String,
+        remediation: Option<Remediation>,
+    },
+    Poisoned {
+        reason: String,
+        original_code: FailureCode,
+        remediation: Option<Remediation>,
+    },
+    UncertainEffect {
+        work_class: WorkClass,
+        reason: String,
+        reconciliation: Box<ReconciliationStatus>,
+        remediation: Option<Remediation>,
+    },
 }
 
 impl RunFailure {
-    fn code(&self) -> FailureCode {
+    pub fn code(&self) -> FailureCode {
         match self {
             Self::InvalidRequest { .. } => FailureCode::InvalidRequest,
             Self::Custody { .. } => FailureCode::Custody,
@@ -629,6 +1321,45 @@ impl RunFailure {
             Self::Provider { .. } => FailureCode::Provider,
             Self::Validation { .. } => FailureCode::Validation,
             Self::Proof { .. } => FailureCode::Proof,
+            Self::Cancelled { .. } => FailureCode::Cancelled,
+            Self::Poisoned { .. } => FailureCode::Poisoned,
+            Self::UncertainEffect { .. } => FailureCode::UncertainEffect,
+        }
+    }
+
+    pub fn remediation(&self) -> Option<&Remediation> {
+        match self {
+            Self::InvalidRequest { remediation, .. }
+            | Self::Custody { remediation, .. }
+            | Self::Context { remediation, .. }
+            | Self::Provider { remediation, .. }
+            | Self::Validation { remediation, .. }
+            | Self::Proof { remediation, .. }
+            | Self::Cancelled { remediation, .. }
+            | Self::Poisoned { remediation, .. }
+            | Self::UncertainEffect { remediation, .. } => remediation.as_ref(),
+        }
+    }
+
+    pub fn disposition(&self) -> ErrorDisposition {
+        match self {
+            Self::Provider { reason, .. } => reason.disposition(),
+            Self::Validation {
+                reason: ValidationFailure::ControlPlane { source },
+                ..
+            }
+            | Self::Proof {
+                reason: ProofFailure::ControlPlane { source },
+                ..
+            } => source.disposition(),
+            Self::UncertainEffect { .. } => ErrorDisposition::UncertainEffect,
+            Self::Cancelled { .. } => ErrorDisposition::Cancelled,
+            Self::Poisoned { .. } => ErrorDisposition::TerminalBlocker,
+            Self::InvalidRequest { .. }
+            | Self::Custody { .. }
+            | Self::Context { .. }
+            | Self::Validation { .. }
+            | Self::Proof { .. } => ErrorDisposition::Permanent,
         }
     }
 }
@@ -664,6 +1395,20 @@ pub struct RunSnapshot {
     pub failure: Option<RunFailure>,
     pub transitions: Vec<StateTransition>,
     pub event_count: u64,
+    #[serde(default)]
+    pub proposal: Option<ProviderProposal>,
+    #[serde(default)]
+    pub original_failure: Option<RunFailure>,
+    #[serde(default)]
+    pub failure_history: Vec<FailureRecord>,
+    #[serde(default)]
+    pub retry_history: Vec<RetryAttemptRecord>,
+    #[serde(default)]
+    pub cancellation: Option<CancellationRecord>,
+    #[serde(default)]
+    pub poison: Option<PoisonRecord>,
+    #[serde(default)]
+    pub attempt_count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -671,6 +1416,7 @@ pub enum RunOutcome {
     Ready(RunSnapshot),
     Blocked(RunSnapshot),
     Failed(RunSnapshot),
+    Cancelled(RunSnapshot),
     HandedOff {
         terminal_state: RunState,
         snapshot: RunSnapshot,
@@ -683,7 +1429,154 @@ impl RunOutcome {
             Self::Ready(snapshot)
             | Self::Blocked(snapshot)
             | Self::Failed(snapshot)
+            | Self::Cancelled(snapshot)
             | Self::HandedOff { snapshot, .. } => snapshot,
+        }
+    }
+
+    /// Map this governed run outcome into a canonical non-blocking escalation
+    /// disposition distinguishing actionable missing authority from terminal
+    /// blockers (#8 / Decapod #2271).
+    pub fn escalation_outcome(&self) -> EscalationOutcome {
+        match self {
+            Self::Ready(_)
+            | Self::HandedOff {
+                terminal_state: RunState::Ready,
+                ..
+            } => EscalationOutcome {
+                disposition: EscalationDisposition::Proceed,
+                actionable_missing_authority: false,
+                terminal_blocker: false,
+                unresolved_decision_ref: None,
+                remediation: None,
+                can_resume_independently: false,
+            },
+            Self::Blocked(snapshot)
+            | Self::HandedOff {
+                terminal_state: RunState::Blocked,
+                snapshot,
+            } => match &snapshot.blocked {
+                Some(
+                    BlockedReason::ApprovalPending {
+                        reference,
+                        remediation,
+                    }
+                    | BlockedReason::Interlock {
+                        reference,
+                        remediation,
+                    },
+                ) => EscalationOutcome {
+                    disposition: EscalationDisposition::HumanDecision,
+                    actionable_missing_authority: true,
+                    terminal_blocker: false,
+                    unresolved_decision_ref: Some(reference.clone()),
+                    remediation: Some(remediation.clone()),
+                    can_resume_independently: snapshot.state != RunState::HandedOff
+                        && snapshot.poison.is_none(),
+                },
+                Some(BlockedReason::ApprovalDenied {
+                    reference,
+                    remediation,
+                }) => EscalationOutcome {
+                    disposition: EscalationDisposition::Blocked,
+                    actionable_missing_authority: false,
+                    terminal_blocker: true,
+                    unresolved_decision_ref: Some(reference.clone()),
+                    remediation: Some(remediation.clone()),
+                    can_resume_independently: false,
+                },
+                None => EscalationOutcome {
+                    disposition: EscalationDisposition::Blocked,
+                    actionable_missing_authority: false,
+                    terminal_blocker: true,
+                    unresolved_decision_ref: None,
+                    remediation: None,
+                    can_resume_independently: false,
+                },
+            },
+            Self::Cancelled(snapshot)
+            | Self::HandedOff {
+                terminal_state: RunState::Cancelled,
+                snapshot,
+            } => EscalationOutcome {
+                disposition: EscalationDisposition::Cancelled,
+                actionable_missing_authority: false,
+                terminal_blocker: false,
+                unresolved_decision_ref: None,
+                remediation: Some(Remediation::new(
+                    "resume from fresh authoritative Decapod state when ready to continue",
+                )),
+                can_resume_independently: snapshot.state != RunState::HandedOff
+                    && snapshot.poison.is_none(),
+            },
+            Self::Failed(snapshot)
+            | Self::HandedOff {
+                terminal_state: RunState::Failed,
+                snapshot,
+            } => {
+                if let Some(poison) = &snapshot.poison {
+                    return EscalationOutcome {
+                        disposition: EscalationDisposition::Poisoned,
+                        actionable_missing_authority: false,
+                        terminal_blocker: true,
+                        unresolved_decision_ref: None,
+                        remediation: Some(poison.remediation.clone()),
+                        can_resume_independently: false,
+                    };
+                }
+                if matches!(snapshot.failure, Some(RunFailure::Poisoned { .. })) {
+                    return EscalationOutcome {
+                        disposition: EscalationDisposition::Poisoned,
+                        actionable_missing_authority: false,
+                        terminal_blocker: true,
+                        unresolved_decision_ref: None,
+                        remediation: snapshot
+                            .failure
+                            .as_ref()
+                            .and_then(RunFailure::remediation)
+                            .cloned(),
+                        can_resume_independently: false,
+                    };
+                }
+                let disposition = snapshot
+                    .failure
+                    .as_ref()
+                    .map(RunFailure::disposition)
+                    .unwrap_or(ErrorDisposition::Permanent);
+                let resumable = snapshot.state != RunState::HandedOff
+                    && matches!(
+                        disposition,
+                        ErrorDisposition::Transient | ErrorDisposition::UncertainEffect
+                    );
+                EscalationOutcome {
+                    disposition: if resumable {
+                        EscalationDisposition::Reflect
+                    } else {
+                        EscalationDisposition::Blocked
+                    },
+                    actionable_missing_authority: false,
+                    terminal_blocker: !resumable,
+                    unresolved_decision_ref: None,
+                    remediation: snapshot
+                        .failure
+                        .as_ref()
+                        .and_then(RunFailure::remediation)
+                        .cloned(),
+                    can_resume_independently: resumable,
+                }
+            }
+            Self::HandedOff { snapshot, .. } => EscalationOutcome {
+                disposition: EscalationDisposition::Blocked,
+                actionable_missing_authority: false,
+                terminal_blocker: true,
+                unresolved_decision_ref: None,
+                remediation: snapshot
+                    .failure
+                    .as_ref()
+                    .and_then(RunFailure::remediation)
+                    .cloned(),
+                can_resume_independently: false,
+            },
         }
     }
 
@@ -692,6 +1585,7 @@ impl RunOutcome {
             Self::Ready(snapshot) => (RunState::Ready, snapshot),
             Self::Blocked(snapshot) => (RunState::Blocked, snapshot),
             Self::Failed(snapshot) => (RunState::Failed, snapshot),
+            Self::Cancelled(snapshot) => (RunState::Cancelled, snapshot),
             Self::HandedOff { .. } => {
                 return Err(RunError::IllegalTransition {
                     from: RunState::HandedOff,
@@ -731,6 +1625,9 @@ pub struct GovernedRunEngine<C, P, S> {
     provider: P,
     event_sink: S,
     source: String,
+    retry_policy: RetryPolicy,
+    poison_policy: PoisonPolicy,
+    ledger: IdempotencyLedger,
 }
 
 impl<C, P, S> GovernedRunEngine<C, P, S>
@@ -745,78 +1642,561 @@ where
             provider,
             event_sink,
             source: "pincher.governed-run".to_string(),
+            retry_policy: RetryPolicy::bounded_default(),
+            poison_policy: PoisonPolicy::bounded_default(),
+            ledger: IdempotencyLedger::new(),
         }
     }
 
+    pub fn with_retry_policy(mut self, retry_policy: RetryPolicy) -> Self {
+        self.retry_policy = retry_policy;
+        self
+    }
+
+    pub fn with_poison_policy(mut self, poison_policy: PoisonPolicy) -> Self {
+        self.poison_policy = poison_policy;
+        self
+    }
+
+    pub fn with_idempotency_ledger(mut self, ledger: IdempotencyLedger) -> Self {
+        self.ledger = ledger;
+        self
+    }
+
+    pub fn retry_policy(&self) -> &RetryPolicy {
+        &self.retry_policy
+    }
+
+    pub fn poison_policy(&self) -> &PoisonPolicy {
+        &self.poison_policy
+    }
+
+    pub fn idempotency_ledger(&self) -> &IdempotencyLedger {
+        &self.ledger
+    }
+
     pub fn run(&mut self, request: RunRequest) -> Result<RunOutcome, RunError> {
+        let cancel = CancellationToken::new();
+        self.run_with_cancellation(request, &cancel)
+    }
+
+    pub fn run_with_cancellation(
+        &mut self,
+        request: RunRequest,
+        cancel: &CancellationToken,
+    ) -> Result<RunOutcome, RunError> {
+        if let Err(failure) = self.retry_policy.validate() {
+            return self.failed_without_started_run(request, failure);
+        }
+        if let Err(failure) = self.poison_policy.validate() {
+            return self.failed_without_started_run(request, failure);
+        }
         if let Err(failure) = request.validate() {
             return self.failed_without_started_run(request, failure);
         }
+        if let Err(failure) = self.ledger.check_conflict(&request) {
+            return self.failed_without_started_run(request, failure);
+        }
+        if self.ledger.is_poisoned(&request.idempotency_key) {
+            let failure = RunFailure::Poisoned {
+                reason: format!(
+                    "idempotency key `{}` is quarantined as poison work",
+                    request.idempotency_key
+                ),
+                original_code: FailureCode::Poisoned,
+                remediation: Some(Remediation::new(
+                    "resolve the underlying failure and start a new governed work unit with a fresh idempotency_key",
+                )),
+            };
+            return self.failed_without_started_run(request, failure);
+        }
 
-        let mut session = RunSession::new(request, &self.source, &mut self.event_sink);
+        let ctx = EngineCtx {
+            control_plane: &self.control_plane,
+            provider: &self.provider,
+            retry_policy: &self.retry_policy,
+            poison_policy: &self.poison_policy,
+        };
+        let mut session = RunSession::new(request.clone(), &self.source, &mut self.event_sink);
+        session.snapshot.attempt_count = 1;
         session.emit_state(RunState::Prepared)?;
+
+        if cancel.is_cancelled() {
+            let outcome = session.finish_cancelled(
+                CancellationStage::BeforeStart,
+                cancel
+                    .reason()
+                    .unwrap_or_else(|| "cancelled before execution".to_string()),
+                CancellationRaceOutcome::CancelledBeforeStart,
+            )?;
+            self.ledger.record(&request, &outcome);
+            return Ok(outcome);
+        }
 
         let missing = session.snapshot.request.custody.missing_fields();
         if !missing.is_empty() {
-            return session.finish_failure(RunFailure::InvalidRequest {
+            let failure = RunFailure::InvalidRequest {
                 reason: InvalidRequestReason::MissingCustody { fields: missing },
                 remediation: Some(Remediation::new(
                     "bind the run to an active session, task, work unit, repository, and isolated workspace",
                 )),
-            });
+            };
+            let outcome = session.finish_failure(
+                WorkClass::ControlPlaneRead,
+                ErrorDisposition::Permanent,
+                failure,
+                ctx.poison_policy,
+            )?;
+            self.ledger.record(&request, &outcome);
+            return Ok(outcome);
         }
 
-        let custody = match self
-            .control_plane
-            .validate_custody(&session.snapshot.request.custody)
-        {
-            Ok(custody) => custody,
-            Err(error) => {
-                return session.finish_failure(RunFailure::Custody {
-                    reason: CustodyFailure::Rejected {
-                        reason: error.to_string(),
-                    },
-                    receipt: None,
-                    remediation: Some(Remediation::new(
-                        "resolve the Decapod custody rejection before retrying",
-                    )),
+        let outcome = Self::execute_pipeline(&ctx, session, None, cancel)?;
+        self.ledger.record(&request, &outcome);
+        Ok(outcome)
+    }
+
+    /// Execute a request idempotently against the engine's [`IdempotencyLedger`].
+    ///
+    /// - Exact duplicate `(idempotency_key, fingerprint)` replays the recorded
+    ///   [`RunOutcome`] with zero duplicate control-plane or provider calls.
+    /// - Conflicting reuse of an `idempotency_key` with different request fields
+    ///   fails closed with [`InvalidRequestReason::IdempotencyConflict`].
+    pub fn run_idempotent(
+        &mut self,
+        request: RunRequest,
+        cancel: &CancellationToken,
+    ) -> Result<IdempotentRunResult, RunError> {
+        if let Err(failure) = request.validate() {
+            let outcome = self.failed_without_started_run(request, failure)?;
+            return Ok(IdempotentRunResult {
+                disposition: IdempotencyDisposition::Executed,
+                outcome,
+            });
+        }
+        match self.ledger.check_conflict(&request) {
+            Ok(Some(existing)) => {
+                return Ok(IdempotentRunResult {
+                    disposition: IdempotencyDisposition::Replayed,
+                    outcome: existing.outcome.clone(),
                 });
             }
+            Ok(None) => {}
+            Err(failure) => {
+                let outcome = self.failed_without_started_run(request, failure)?;
+                return Ok(IdempotentRunResult {
+                    disposition: IdempotencyDisposition::Executed,
+                    outcome,
+                });
+            }
+        }
+        let outcome = self.run_with_cancellation(request, cancel)?;
+        Ok(IdempotentRunResult {
+            disposition: IdempotencyDisposition::Executed,
+            outcome,
+        })
+    }
+
+    /// Resume a blocked, cancelled, or transiently failed run from fresh
+    /// authoritative Decapod state using the fail-closed default effect reconciler.
+    pub fn resume(
+        &mut self,
+        previous: RunOutcome,
+        resume_request: ResumeRequest,
+    ) -> Result<RunOutcome, RunError> {
+        let cancel = CancellationToken::new();
+        self.resume_with_reconciler(previous, resume_request, &cancel, &FailClosedReconciler)
+    }
+
+    /// Resume with a cooperative [`CancellationToken`] and fail-closed default reconciler.
+    pub fn resume_with_cancellation(
+        &mut self,
+        previous: RunOutcome,
+        resume_request: ResumeRequest,
+        cancel: &CancellationToken,
+    ) -> Result<RunOutcome, RunError> {
+        self.resume_with_reconciler(previous, resume_request, cancel, &FailClosedReconciler)
+    }
+
+    /// Resume from fresh authoritative Decapod state with an explicit [`EffectReconciler`]
+    /// consulted whenever the prior attempt terminated in an uncertain-effect state.
+    pub fn resume_with_reconciler<R: EffectReconciler>(
+        &mut self,
+        previous: RunOutcome,
+        resume_request: ResumeRequest,
+        cancel: &CancellationToken,
+        reconciler: &R,
+    ) -> Result<RunOutcome, RunError> {
+        if let Err(failure) = self.retry_policy.validate() {
+            return Ok(RunOutcome::Failed(Self::snapshot_with_failure(
+                previous.snapshot().clone(),
+                failure,
+            )));
+        }
+        if let Err(failure) = self.poison_policy.validate() {
+            return Ok(RunOutcome::Failed(Self::snapshot_with_failure(
+                previous.snapshot().clone(),
+                failure,
+            )));
+        }
+
+        let prev_snapshot = match previous {
+            RunOutcome::Ready(snapshot) => {
+                return Err(RunError::IllegalTransition {
+                    from: snapshot.state,
+                    to: RunState::Prepared,
+                });
+            }
+            RunOutcome::HandedOff { snapshot, .. } => {
+                return Err(RunError::IllegalTransition {
+                    from: snapshot.state,
+                    to: RunState::Prepared,
+                });
+            }
+            RunOutcome::Blocked(snapshot)
+            | RunOutcome::Failed(snapshot)
+            | RunOutcome::Cancelled(snapshot) => snapshot,
         };
 
-        if !custody.workspace_allowed {
-            return session.finish_failure(RunFailure::Custody {
-                reason: CustodyFailure::WorkspaceNotAllowed {
-                    workspace: custody.workspace.clone(),
-                },
-                receipt: Some(custody.receipt.clone()),
+        let request = prev_snapshot.request.clone();
+        let ledger_poisoned = self.ledger.is_poisoned(&request.idempotency_key);
+        let committed_from_ledger = self
+            .ledger
+            .committed_proposal(&request.idempotency_key)
+            .cloned();
+        let ctx = EngineCtx {
+            control_plane: &self.control_plane,
+            provider: &self.provider,
+            retry_policy: &self.retry_policy,
+            poison_policy: &self.poison_policy,
+        };
+        let mut session =
+            RunSession::from_existing(prev_snapshot, &self.source, &mut self.event_sink);
+
+        // 1. Quarantined poison work fails closed before touching control plane or provider.
+        if session.snapshot.poison.is_some()
+            || ledger_poisoned
+            || matches!(session.snapshot.failure, Some(RunFailure::Poisoned { .. }))
+        {
+            let original_code = session
+                .snapshot
+                .original_failure
+                .as_ref()
+                .or(session.snapshot.failure.as_ref())
+                .map(RunFailure::code)
+                .unwrap_or(FailureCode::Poisoned);
+            let failure = RunFailure::Poisoned {
+                reason: format!(
+                    "run `{}` is quarantined as poison work and cannot be resumed",
+                    request.run_id
+                ),
+                original_code,
                 remediation: Some(Remediation::new(
-                    "enter the Decapod-approved isolated workspace",
+                    "inspect preserved original_failure and open a fresh governed work unit after root-cause repair",
                 )),
-            });
+            };
+            session.transition(RunState::Prepared)?;
+            session.emit_activity(
+                EventKind::activity("poison_rejected"),
+                serde_json::json!({ "idempotency_key": request.idempotency_key }),
+            )?;
+            let outcome = session.finish_failure(
+                WorkClass::ControlPlaneRead,
+                ErrorDisposition::TerminalBlocker,
+                failure,
+                &self.poison_policy,
+            )?;
+            self.ledger.record(&request, &outcome);
+            return Ok(outcome);
         }
 
-        let context = match self
-            .control_plane
-            .resolve_context(&custody, &session.snapshot.request.intent_id)
+        // 2. Approval denial is a terminal blocker; refuse automatic resume without new work unit.
+        if let Some(BlockedReason::ApprovalDenied {
+            reference,
+            remediation,
+        }) = &session.snapshot.blocked
         {
-            Ok(context) if context.resolved => context,
-            Ok(_) => {
-                return session.finish_failure(RunFailure::Context {
-                    reason: "Decapod returned no resolved context evidence".to_string(),
-                    remediation: Some(Remediation::new(
-                        "resolve governed context through Decapod before inference",
-                    )),
-                });
+            let failure = RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidResume {
+                    reason: format!(
+                        "approval `{reference}` was explicitly denied; cannot resume without new governed authority"
+                    ),
+                },
+                remediation: Some(remediation.clone()),
+            };
+            session.transition(RunState::Prepared)?;
+            let outcome = session.finish_failure(
+                WorkClass::ControlPlaneRead,
+                ErrorDisposition::TerminalBlocker,
+                failure,
+                &self.poison_policy,
+            )?;
+            self.ledger.record(&request, &outcome);
+            return Ok(outcome);
+        }
+
+        // 3. Custody and scope immutability check — resume CANNOT silently alter custody or scope.
+        if let Err(failure) = Self::verify_resume_scope(&session.snapshot, &resume_request) {
+            session.transition(RunState::Prepared)?;
+            let outcome = session.finish_failure(
+                WorkClass::ControlPlaneRead,
+                ErrorDisposition::Permanent,
+                failure,
+                &self.poison_policy,
+            )?;
+            self.ledger.record(&request, &outcome);
+            return Ok(outcome);
+        }
+
+        // 4. Transition back to Prepared for fresh authoritative Decapod readback.
+        session.snapshot.attempt_count = session.snapshot.attempt_count.saturating_add(1);
+        session.transition(RunState::Prepared)?;
+        session.emit_activity(
+            EventKind::activity("resumed"),
+            serde_json::json!({
+                "attempt": session.snapshot.attempt_count,
+                "idempotency_key": request.idempotency_key,
+            }),
+        )?;
+        session.emit_state(RunState::Prepared)?;
+
+        if cancel.is_cancelled() {
+            let outcome = session.finish_cancelled(
+                CancellationStage::BeforeStart,
+                cancel
+                    .reason()
+                    .unwrap_or_else(|| "cancelled before resume readback".to_string()),
+                CancellationRaceOutcome::CancelledBeforeStart,
+            )?;
+            self.ledger.record(&request, &outcome);
+            return Ok(outcome);
+        }
+
+        // 5. Reconcile any prior uncertain effect BEFORE executing provider/validation again.
+        let uncertain_class = Self::pending_uncertain_work_class(&session.snapshot);
+        if let Some(work_class) = uncertain_class {
+            // Re-validate custody first so reconciler receives authoritative custody evidence.
+            let custody = match Self::read_custody_bounded(&ctx, &mut session, cancel)? {
+                StepResult::Ok(custody) => custody,
+                StepResult::Done(outcome) => {
+                    self.ledger.record(&request, &outcome);
+                    return Ok(*outcome);
+                }
+            };
+            if let Err(failure) =
+                Self::verify_custody_evidence_matches_binding(&request.custody, &custody)
+            {
+                let outcome = session.finish_failure(
+                    WorkClass::ControlPlaneRead,
+                    ErrorDisposition::Permanent,
+                    failure,
+                    &self.poison_policy,
+                )?;
+                self.ledger.record(&request, &outcome);
+                return Ok(outcome);
             }
-            Err(error) => {
-                return session.finish_failure(RunFailure::Context {
-                    reason: error.to_string(),
-                    remediation: Some(Remediation::new(
-                        "resolve governed context through Decapod before inference",
-                    )),
-                });
+            let status = match &resume_request.reconciliation {
+                Some(explicit) => explicit.clone(),
+                None => match reconciler.reconcile_uncertain_effect(
+                    &custody,
+                    &request.idempotency_key,
+                    work_class,
+                ) {
+                    Ok(status) => status,
+                    Err(err) => ReconciliationStatus::StillUncertain {
+                        reason: err.to_string(),
+                    },
+                },
+            };
+            session.emit_activity(
+                EventKind::activity("effect_reconciled"),
+                serde_json::json!({
+                    "work_class": work_class,
+                    "status": status,
+                }),
+            )?;
+            match status {
+                ReconciliationStatus::VerifiedNotApplied => {
+                    session.snapshot.failure = None;
+                }
+                ReconciliationStatus::VerifiedApplied {
+                    proposal,
+                    validation,
+                    proof,
+                } => {
+                    if let Some(p) = proposal {
+                        session.snapshot.proposal = Some(p);
+                    }
+                    if let Some(v) = validation {
+                        session.snapshot.validation = Some(v);
+                    }
+                    if let Some(p) = proof {
+                        session.snapshot.proof = Some(p);
+                    }
+                    session.snapshot.failure = None;
+                }
+                ReconciliationStatus::StillUncertain { reason } => {
+                    let failure = RunFailure::UncertainEffect {
+                        work_class,
+                        reason: reason.clone(),
+                        reconciliation: Box::new(ReconciliationStatus::StillUncertain { reason }),
+                        remediation: Some(Remediation::new(
+                            "reconcile the uncertain side effect with authoritative Decapod state before retrying",
+                        )),
+                    };
+                    let outcome = session.finish_failure(
+                        work_class,
+                        ErrorDisposition::UncertainEffect,
+                        failure,
+                        &self.poison_policy,
+                    )?;
+                    self.ledger.record(&request, &outcome);
+                    return Ok(outcome);
+                }
+                ReconciliationStatus::NotRequired => {
+                    let failure = RunFailure::UncertainEffect {
+                        work_class,
+                        reason: "resume of an uncertain effect requires explicit VerifiedNotApplied or VerifiedApplied reconciliation".to_string(),
+                        reconciliation: Box::new(ReconciliationStatus::NotRequired),
+                        remediation: Some(Remediation::new(
+                            "provide authoritative effect reconciliation before retrying",
+                        )),
+                    };
+                    let outcome = session.finish_failure(
+                        work_class,
+                        ErrorDisposition::UncertainEffect,
+                        failure,
+                        &self.poison_policy,
+                    )?;
+                    self.ledger.record(&request, &outcome);
+                    return Ok(outcome);
+                }
             }
+        }
+
+        // Preserve any previously committed proposal from the ledger if snapshot did not retain it.
+        if session.snapshot.proposal.is_none()
+            && let Some(committed) = committed_from_ledger
+        {
+            session.snapshot.proposal = Some(committed);
+        }
+
+        let outcome = Self::execute_pipeline(&ctx, session, Some(&resume_request), cancel)?;
+        self.ledger.record(&request, &outcome);
+        Ok(outcome)
+    }
+
+    /// Handle a cancellation request that raced with an already-terminal outcome.
+    ///
+    /// Terminal authority (`Ready`, `Blocked`, `Failed`, `Cancelled`, `HandedOff`)
+    /// is never overwritten; the race is recorded as an observable event and
+    /// returned explicitly as [`CancellationRaceOutcome::AlreadyTerminal`].
+    pub fn cancel_outcome(
+        &mut self,
+        outcome: RunOutcome,
+        reason: impl Into<String>,
+    ) -> Result<(RunOutcome, CancellationRaceOutcome), RunError> {
+        let reason = reason.into();
+        let snapshot = outcome.snapshot();
+        let event = RunEvent {
+            contract: snapshot.contract.clone(),
+            event_id: EventId::new(format!(
+                "{}-cancel-race-{}",
+                snapshot.request.run_id,
+                snapshot.event_count + 1
+            ))
+            .map_err(|_| RunError::IllegalTransition {
+                from: snapshot.state,
+                to: snapshot.state,
+            })?,
+            run_id: snapshot.request.run_id.clone(),
+            correlation_id: snapshot.request.correlation_id.clone(),
+            sequence: snapshot.event_count + 1,
+            occurred_at: Utc::now(),
+            source: self.source.clone(),
+            kind: EventKind::activity("cancellation_raced_terminal"),
+            state: Some(snapshot.state),
+            custody: snapshot.custody.as_ref().map(EventCustody::from),
+            advisory_ref: snapshot
+                .advisory
+                .as_ref()
+                .and_then(|evidence| evidence.reference.clone()),
+            approval_ref: snapshot.blocked.as_ref().map(|reason| match reason {
+                BlockedReason::Interlock { reference, .. }
+                | BlockedReason::ApprovalPending { reference, .. }
+                | BlockedReason::ApprovalDenied { reference, .. } => reference.clone(),
+            }),
+            approval_evidence_ref: snapshot
+                .approval
+                .as_ref()
+                .map(|evidence| evidence.reference.clone()),
+            validation_ref: snapshot.validation.as_ref().map(|e| e.reference.clone()),
+            proof_ref: snapshot.proof.as_ref().map(|e| e.reference.clone()),
+            failure: snapshot.failure.as_ref().map(RunFailure::code),
+            payload: serde_json::json!({
+                "race_outcome": CancellationRaceOutcome::AlreadyTerminal,
+                "terminal_state": snapshot.state,
+                "reason": reason,
+            }),
+        };
+        self.event_sink.publish(event)?;
+        Ok((outcome, CancellationRaceOutcome::AlreadyTerminal))
+    }
+
+    fn execute_pipeline(
+        ctx: &EngineCtx<'_, C, P>,
+        mut session: RunSession<'_>,
+        resume_request: Option<&ResumeRequest>,
+        cancel: &CancellationToken,
+    ) -> Result<RunOutcome, RunError> {
+        // 1. Fresh authoritative custody readback.
+        let custody = match Self::read_custody_bounded(ctx, &mut session, cancel)? {
+            StepResult::Ok(custody) => custody,
+            StepResult::Done(outcome) => return Ok(*outcome),
+        };
+        if let Err(failure) = Self::verify_custody_evidence_matches_binding(
+            &session.snapshot.request.custody,
+            &custody,
+        ) {
+            return session.finish_failure(
+                WorkClass::ControlPlaneRead,
+                ErrorDisposition::Permanent,
+                failure,
+                ctx.poison_policy,
+            );
+        }
+        if !custody.workspace_allowed {
+            return session.finish_failure(
+                WorkClass::ControlPlaneRead,
+                ErrorDisposition::Permanent,
+                RunFailure::Custody {
+                    reason: CustodyFailure::WorkspaceNotAllowed {
+                        workspace: custody.workspace.clone(),
+                    },
+                    receipt: Some(custody.receipt.clone()),
+                    remediation: Some(Remediation::new(
+                        "enter the Decapod-approved isolated workspace",
+                    )),
+                },
+                ctx.poison_policy,
+            );
+        }
+
+        if cancel.is_cancelled() {
+            session.snapshot.custody = Some(custody);
+            return session.finish_cancelled(
+                CancellationStage::Custody,
+                cancel
+                    .reason()
+                    .unwrap_or_else(|| "cancelled after custody validation".to_string()),
+                CancellationRaceOutcome::CancelledBeforeEffect,
+            );
+        }
+
+        // 2. Fresh authoritative context readback.
+        let context = match Self::read_context_bounded(ctx, &mut session, &custody, cancel)? {
+            StepResult::Ok(context) => context,
+            StepResult::Done(outcome) => return Ok(*outcome),
         };
 
         session.snapshot.custody = Some(custody.clone());
@@ -824,17 +2204,23 @@ where
         session.transition(RunState::ContextResolved)?;
         session.emit_state(RunState::ContextResolved)?;
 
-        let interlocks = match self.control_plane.evaluate_interlocks(&custody, &context) {
-            Ok(decision) => decision,
-            Err(error) => {
-                return session.finish_failure(RunFailure::Context {
-                    reason: error.to_string(),
-                    remediation: Some(Remediation::new(
-                        "obtain authoritative Decapod interlock status",
-                    )),
-                });
-            }
-        };
+        if cancel.is_cancelled() {
+            return session.finish_cancelled(
+                CancellationStage::Context,
+                cancel
+                    .reason()
+                    .unwrap_or_else(|| "cancelled after context resolution".to_string()),
+                CancellationRaceOutcome::CancelledBeforeEffect,
+            );
+        }
+
+        // 3. Fresh authoritative interlock evaluation.
+        let interlocks =
+            match Self::evaluate_interlocks_bounded(ctx, &mut session, &custody, &context, cancel)?
+            {
+                StepResult::Ok(decision) => decision,
+                StepResult::Done(outcome) => return Ok(*outcome),
+            };
 
         if let InterlockDecision::Block {
             reference,
@@ -854,22 +2240,103 @@ where
             }
         }
 
-        let approval = match self.control_plane.approval_status(&custody, &context) {
-            Ok(status) => status,
-            Err(error) => {
-                return session.finish_failure(RunFailure::Context {
-                    reason: error.to_string(),
-                    remediation: Some(Remediation::new(
-                        "obtain authoritative Decapod approval status",
-                    )),
-                });
-            }
-        };
+        if cancel.is_cancelled() {
+            return session.finish_cancelled(
+                CancellationStage::Interlocks,
+                cancel
+                    .reason()
+                    .unwrap_or_else(|| "cancelled after interlock evaluation".to_string()),
+                CancellationRaceOutcome::CancelledBeforeEffect,
+            );
+        }
+
+        // 4. Fresh authoritative approval status readback.
+        let approval =
+            match Self::read_approval_bounded(ctx, &mut session, &custody, &context, cancel)? {
+                StepResult::Ok(status) => status,
+                StepResult::Done(outcome) => return Ok(*outcome),
+            };
+
+        let was_blocked_for_approval = matches!(
+            session.snapshot.blocked,
+            Some(BlockedReason::ApprovalPending { .. } | BlockedReason::Interlock { .. })
+        );
 
         match approval {
-            ApprovalStatus::NotRequired => {}
+            ApprovalStatus::NotRequired => {
+                if let Some(resume_req) = resume_request
+                    && let Some(expected_ref) = &resume_req.expected_approval_ref
+                {
+                    return session.finish_failure(
+                        WorkClass::ControlPlaneRead,
+                        ErrorDisposition::Permanent,
+                        RunFailure::InvalidRequest {
+                            reason: InvalidRequestReason::ApprovalMismatch {
+                                reason: format!(
+                                    "expected approval `{expected_ref}` but Decapod reported NotRequired"
+                                ),
+                            },
+                            remediation: Some(Remediation::new(
+                                "verify authoritative Decapod approval status before resuming",
+                            )),
+                        },
+                        ctx.poison_policy,
+                    );
+                }
+                session.snapshot.blocked = None;
+            }
             ApprovalStatus::Granted { evidence } => {
-                session.snapshot.approval = Some(evidence);
+                if let Some(resume_req) = resume_request {
+                    if let Some(expected_ref) = &resume_req.expected_approval_ref
+                        && &evidence.reference != expected_ref
+                    {
+                        return session.finish_failure(
+                            WorkClass::ControlPlaneRead,
+                            ErrorDisposition::Permanent,
+                            RunFailure::InvalidRequest {
+                                reason: InvalidRequestReason::ApprovalMismatch {
+                                    reason: format!(
+                                        "Decapod returned approval `{}` which does not match expected `{expected_ref}`",
+                                        evidence.reference
+                                    ),
+                                },
+                                remediation: Some(Remediation::new(
+                                    "reject foreign or stale approval and re-read authoritative Decapod decision",
+                                )),
+                            },
+                            ctx.poison_policy,
+                        );
+                    }
+                    if resume_req
+                        .consumed_approval_refs
+                        .contains(&evidence.reference)
+                    {
+                        return session.finish_failure(
+                            WorkClass::ControlPlaneRead,
+                            ErrorDisposition::Permanent,
+                            RunFailure::InvalidRequest {
+                                reason: InvalidRequestReason::ApprovalMismatch {
+                                    reason: format!(
+                                        "approval `{}` was already consumed and cannot be replayed",
+                                        evidence.reference
+                                    ),
+                                },
+                                remediation: Some(Remediation::new(
+                                    "obtain a fresh Decapod approval receipt for this work unit",
+                                )),
+                            },
+                            ctx.poison_policy,
+                        );
+                    }
+                }
+                session.snapshot.approval = Some(evidence.clone());
+                session.snapshot.blocked = None;
+                if was_blocked_for_approval {
+                    session.emit_activity(
+                        EventKind::activity("approval_resumed"),
+                        serde_json::json!({ "approval_evidence_ref": evidence.reference }),
+                    )?;
+                }
             }
             ApprovalStatus::Pending {
                 reference,
@@ -891,85 +2358,761 @@ where
             }
         }
 
+        if cancel.is_cancelled() {
+            return session.finish_cancelled(
+                CancellationStage::Approval,
+                cancel
+                    .reason()
+                    .unwrap_or_else(|| "cancelled before inference".to_string()),
+                CancellationRaceOutcome::CancelledBeforeEffect,
+            );
+        }
+
         session.transition(RunState::Executing)?;
         session.emit_state(RunState::Executing)?;
 
-        let inference_request = GovernedInferenceRequest {
-            contract: session.snapshot.contract.clone(),
-            run_id: session.snapshot.request.run_id.clone(),
-            intent_id: session.snapshot.request.intent_id.clone(),
-            correlation_id: session.snapshot.request.correlation_id.clone(),
-            custody: custody.clone(),
-            context: context.clone(),
-        };
-        let proposal = match self.provider.infer(inference_request) {
-            Ok(proposal) => proposal,
-            Err(error) => {
-                return session.finish_failure(RunFailure::Provider {
-                    reason: error,
-                    remediation: Some(Remediation::new(
-                        "inspect the typed provider failure before retrying",
-                    )),
-                });
+        // 5. Provider turn — reuse already-committed proposal on resume to prevent duplicate side effects.
+        let proposal = if let Some(existing_proposal) = session.snapshot.proposal.clone() {
+            session.emit_activity(
+                EventKind::activity("proposal_reused"),
+                serde_json::json!({
+                    "proposal_ref": existing_proposal.reference,
+                    "idempotency_key": session.snapshot.request.idempotency_key,
+                }),
+            )?;
+            existing_proposal
+        } else {
+            let inferred = match Self::infer_bounded(ctx, &mut session, &custody, &context, cancel)?
+            {
+                StepResult::Ok(proposal) => proposal,
+                StepResult::Done(outcome) => return Ok(*outcome),
+            };
+            session.snapshot.proposal = Some(inferred.clone());
+            session.emit_activity(
+                EventKind::activity("proposal_received"),
+                serde_json::json!({ "proposal_ref": inferred.reference }),
+            )?;
+            if cancel.is_cancelled() {
+                return session.finish_cancelled(
+                    CancellationStage::Inference,
+                    cancel.reason().unwrap_or_else(|| {
+                        "cancelled after provider proposal committed".to_string()
+                    }),
+                    CancellationRaceOutcome::RacedAfterEffectCommitted,
+                );
             }
+            inferred
         };
 
-        session.emit_activity(
-            EventKind::activity("proposal_received"),
-            serde_json::json!({ "proposal_ref": proposal.reference }),
-        )?;
         session.transition(RunState::Verifying)?;
         session.emit_state(RunState::Verifying)?;
 
-        let validation = match self.control_plane.validate(&custody, &context, &proposal) {
-            Ok(validation) => validation,
-            Err(error) => {
-                return session.finish_failure(RunFailure::Validation {
-                    reason: ValidationFailure::ControlPlane { source: error },
-                    evidence: None,
-                    remediation: Some(Remediation::new(
-                        "obtain an authoritative Decapod validation receipt",
-                    )),
-                });
-            }
-        };
+        // 6. Authoritative validation (always re-checked unless verified applied by reconciler).
+        let validation =
+            match Self::validate_bounded(ctx, &mut session, &custody, &context, &proposal, cancel)?
+            {
+                StepResult::Ok(validation) => validation,
+                StepResult::Done(outcome) => return Ok(*outcome),
+            };
         session.snapshot.validation = Some(validation.clone());
         if !validation.passed {
-            return session.finish_failure(RunFailure::Validation {
-                reason: ValidationFailure::DecapodRejected,
-                evidence: Some(validation.reference),
-                remediation: Some(Remediation::new(
-                    "resolve the failed Decapod validation gate",
-                )),
-            });
+            return session.finish_failure(
+                WorkClass::Validation,
+                ErrorDisposition::Permanent,
+                RunFailure::Validation {
+                    reason: ValidationFailure::DecapodRejected,
+                    evidence: Some(validation.reference),
+                    remediation: Some(Remediation::new(
+                        "resolve the failed Decapod validation gate",
+                    )),
+                },
+                ctx.poison_policy,
+            );
         }
 
-        let proof = match self.control_plane.obtain_proof(&custody, &validation) {
-            Ok(proof) => proof,
-            Err(error) => {
-                return session.finish_failure(RunFailure::Proof {
-                    reason: ProofFailure::ControlPlane { source: error },
-                    evidence: None,
-                    remediation: Some(Remediation::new(
-                        "obtain authoritative Decapod proof evidence",
-                    )),
-                });
-            }
-        };
+        if cancel.is_cancelled() {
+            return session.finish_cancelled(
+                CancellationStage::Validation,
+                cancel
+                    .reason()
+                    .unwrap_or_else(|| "cancelled after validation evidence recorded".to_string()),
+                CancellationRaceOutcome::RacedAfterEffectCommitted,
+            );
+        }
+
+        // 7. Authoritative proof acquisition.
+        let proof =
+            match Self::obtain_proof_bounded(ctx, &mut session, &custody, &validation, cancel)? {
+                StepResult::Ok(proof) => proof,
+                StepResult::Done(outcome) => return Ok(*outcome),
+            };
         session.snapshot.proof = Some(proof.clone());
         if !proof.backed {
-            return session.finish_failure(RunFailure::Proof {
-                reason: ProofFailure::DecapodRejected,
-                evidence: Some(proof.reference),
-                remediation: Some(Remediation::new(
-                    "resolve the missing or failed Decapod proof gate",
-                )),
-            });
+            return session.finish_failure(
+                WorkClass::Proof,
+                ErrorDisposition::Permanent,
+                RunFailure::Proof {
+                    reason: ProofFailure::DecapodRejected,
+                    evidence: Some(proof.reference),
+                    remediation: Some(Remediation::new(
+                        "resolve the missing or failed Decapod proof gate",
+                    )),
+                },
+                ctx.poison_policy,
+            );
         }
 
+        if cancel.is_cancelled() {
+            return session.finish_cancelled(
+                CancellationStage::Proof,
+                cancel
+                    .reason()
+                    .unwrap_or_else(|| "cancelled after proof evidence recorded".to_string()),
+                CancellationRaceOutcome::RacedAfterEffectCommitted,
+            );
+        }
+
+        session.snapshot.failure = None;
         session.transition(RunState::Ready)?;
         session.emit_state(RunState::Ready)?;
         Ok(RunOutcome::Ready(session.snapshot))
+    }
+
+    fn read_custody_bounded(
+        ctx: &EngineCtx<'_, C, P>,
+        session: &mut RunSession<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<StepResult<CustodyEvidence>, RunError> {
+        let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
+        let binding = session.snapshot.request.custody.clone();
+        for attempt in 1..=budget.max_attempts {
+            if cancel.is_cancelled() {
+                return Ok(StepResult::Done(Box::new(
+                    session.finish_cancelled_in_place(
+                        CancellationStage::Custody,
+                        cancel
+                            .reason()
+                            .unwrap_or_else(|| "cancelled before custody validation".to_string()),
+                        CancellationRaceOutcome::CancelledBeforeEffect,
+                    )?,
+                )));
+            }
+            match ctx.control_plane.validate_custody(&binding) {
+                Ok(custody) => return Ok(StepResult::Ok(custody)),
+                Err(error) => {
+                    let disposition = error.disposition();
+                    let failure = RunFailure::Custody {
+                        reason: CustodyFailure::Rejected {
+                            reason: error.to_string(),
+                        },
+                        receipt: None,
+                        remediation: Some(Remediation::new(
+                            "resolve the Decapod custody rejection before retrying",
+                        )),
+                    };
+                    if let Some(done) = session.handle_retryable_failure(
+                        WorkClass::ControlPlaneRead,
+                        attempt,
+                        &budget,
+                        disposition,
+                        error.to_string(),
+                        failure,
+                        ctx.poison_policy,
+                    )? {
+                        return Ok(StepResult::Done(Box::new(done)));
+                    }
+                }
+            }
+        }
+        unreachable!("bounded retry loop always returns on max_attempts")
+    }
+
+    fn read_context_bounded(
+        ctx: &EngineCtx<'_, C, P>,
+        session: &mut RunSession<'_>,
+        custody: &CustodyEvidence,
+        cancel: &CancellationToken,
+    ) -> Result<StepResult<ContextEvidence>, RunError> {
+        let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
+        let intent_id = session.snapshot.request.intent_id.clone();
+        for attempt in 1..=budget.max_attempts {
+            if cancel.is_cancelled() {
+                return Ok(StepResult::Done(Box::new(
+                    session.finish_cancelled_in_place(
+                        CancellationStage::Context,
+                        cancel
+                            .reason()
+                            .unwrap_or_else(|| "cancelled before context resolution".to_string()),
+                        CancellationRaceOutcome::CancelledBeforeEffect,
+                    )?,
+                )));
+            }
+            match ctx.control_plane.resolve_context(custody, &intent_id) {
+                Ok(context) if context.resolved => return Ok(StepResult::Ok(context)),
+                Ok(_) => {
+                    let failure = RunFailure::Context {
+                        reason: "Decapod returned no resolved context evidence".to_string(),
+                        remediation: Some(Remediation::new(
+                            "resolve governed context through Decapod before inference",
+                        )),
+                    };
+                    return Ok(StepResult::Done(Box::new(
+                        session.finish_failure_in_place(
+                            WorkClass::ControlPlaneRead,
+                            ErrorDisposition::Permanent,
+                            failure,
+                            ctx.poison_policy,
+                        )?,
+                    )));
+                }
+                Err(error) => {
+                    let disposition = error.disposition();
+                    let failure = RunFailure::Context {
+                        reason: error.to_string(),
+                        remediation: Some(Remediation::new(
+                            "resolve governed context through Decapod before inference",
+                        )),
+                    };
+                    if let Some(done) = session.handle_retryable_failure(
+                        WorkClass::ControlPlaneRead,
+                        attempt,
+                        &budget,
+                        disposition,
+                        error.to_string(),
+                        failure,
+                        ctx.poison_policy,
+                    )? {
+                        return Ok(StepResult::Done(Box::new(done)));
+                    }
+                }
+            }
+        }
+        unreachable!("bounded retry loop always returns on max_attempts")
+    }
+
+    fn evaluate_interlocks_bounded(
+        ctx: &EngineCtx<'_, C, P>,
+        session: &mut RunSession<'_>,
+        custody: &CustodyEvidence,
+        context: &ContextEvidence,
+        cancel: &CancellationToken,
+    ) -> Result<StepResult<InterlockDecision>, RunError> {
+        let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
+        for attempt in 1..=budget.max_attempts {
+            if cancel.is_cancelled() {
+                return Ok(StepResult::Done(Box::new(
+                    session.finish_cancelled_in_place(
+                        CancellationStage::Interlocks,
+                        cancel
+                            .reason()
+                            .unwrap_or_else(|| "cancelled before interlock evaluation".to_string()),
+                        CancellationRaceOutcome::CancelledBeforeEffect,
+                    )?,
+                )));
+            }
+            match ctx.control_plane.evaluate_interlocks(custody, context) {
+                Ok(decision) => return Ok(StepResult::Ok(decision)),
+                Err(error) => {
+                    let disposition = error.disposition();
+                    let failure = RunFailure::Context {
+                        reason: error.to_string(),
+                        remediation: Some(Remediation::new(
+                            "obtain authoritative Decapod interlock status",
+                        )),
+                    };
+                    if let Some(done) = session.handle_retryable_failure(
+                        WorkClass::ControlPlaneRead,
+                        attempt,
+                        &budget,
+                        disposition,
+                        error.to_string(),
+                        failure,
+                        ctx.poison_policy,
+                    )? {
+                        return Ok(StepResult::Done(Box::new(done)));
+                    }
+                }
+            }
+        }
+        unreachable!("bounded retry loop always returns on max_attempts")
+    }
+
+    fn read_approval_bounded(
+        ctx: &EngineCtx<'_, C, P>,
+        session: &mut RunSession<'_>,
+        custody: &CustodyEvidence,
+        context: &ContextEvidence,
+        cancel: &CancellationToken,
+    ) -> Result<StepResult<ApprovalStatus>, RunError> {
+        let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
+        for attempt in 1..=budget.max_attempts {
+            if cancel.is_cancelled() {
+                return Ok(StepResult::Done(Box::new(
+                    session.finish_cancelled_in_place(
+                        CancellationStage::Approval,
+                        cancel
+                            .reason()
+                            .unwrap_or_else(|| "cancelled before approval readback".to_string()),
+                        CancellationRaceOutcome::CancelledBeforeEffect,
+                    )?,
+                )));
+            }
+            match ctx.control_plane.approval_status(custody, context) {
+                Ok(status) => return Ok(StepResult::Ok(status)),
+                Err(error) => {
+                    let disposition = error.disposition();
+                    let failure = RunFailure::Context {
+                        reason: error.to_string(),
+                        remediation: Some(Remediation::new(
+                            "obtain authoritative Decapod approval status",
+                        )),
+                    };
+                    if let Some(done) = session.handle_retryable_failure(
+                        WorkClass::ControlPlaneRead,
+                        attempt,
+                        &budget,
+                        disposition,
+                        error.to_string(),
+                        failure,
+                        ctx.poison_policy,
+                    )? {
+                        return Ok(StepResult::Done(Box::new(done)));
+                    }
+                }
+            }
+        }
+        unreachable!("bounded retry loop always returns on max_attempts")
+    }
+
+    fn infer_bounded(
+        ctx: &EngineCtx<'_, C, P>,
+        session: &mut RunSession<'_>,
+        custody: &CustodyEvidence,
+        context: &ContextEvidence,
+        cancel: &CancellationToken,
+    ) -> Result<StepResult<ProviderProposal>, RunError> {
+        let budget = ctx
+            .retry_policy
+            .budget(WorkClass::ProviderInference)
+            .clone();
+        for attempt in 1..=budget.max_attempts {
+            if cancel.is_cancelled() {
+                return Ok(StepResult::Done(Box::new(
+                    session.finish_cancelled_in_place(
+                        CancellationStage::Inference,
+                        cancel
+                            .reason()
+                            .unwrap_or_else(|| "cancelled before provider inference".to_string()),
+                        CancellationRaceOutcome::CancelledBeforeEffect,
+                    )?,
+                )));
+            }
+            let inference_request = GovernedInferenceRequest {
+                contract: session.snapshot.contract.clone(),
+                run_id: session.snapshot.request.run_id.clone(),
+                intent_id: session.snapshot.request.intent_id.clone(),
+                correlation_id: session.snapshot.request.correlation_id.clone(),
+                custody: custody.clone(),
+                context: context.clone(),
+            };
+            match ctx.provider.infer(inference_request) {
+                Ok(proposal) => return Ok(StepResult::Ok(proposal)),
+                Err(ProviderError::Cancelled { reason }) => {
+                    return Ok(StepResult::Done(Box::new(
+                        session.finish_cancelled_in_place(
+                            CancellationStage::Inference,
+                            reason,
+                            CancellationRaceOutcome::CancelledBeforeEffect,
+                        )?,
+                    )));
+                }
+                Err(ProviderError::UncertainEffect { reason }) => {
+                    let failure = RunFailure::UncertainEffect {
+                        work_class: WorkClass::ProviderInference,
+                        reason: reason.clone(),
+                        reconciliation: Box::new(ReconciliationStatus::StillUncertain {
+                            reason: reason.clone(),
+                        }),
+                        remediation: Some(Remediation::new(
+                            "reconcile uncertain provider effect before retrying to avoid duplicate work",
+                        )),
+                    };
+                    return Ok(StepResult::Done(Box::new(
+                        session.finish_failure_in_place(
+                            WorkClass::ProviderInference,
+                            ErrorDisposition::UncertainEffect,
+                            failure,
+                            ctx.poison_policy,
+                        )?,
+                    )));
+                }
+                Err(error) => {
+                    let disposition = error.disposition();
+                    let reason_text = error.to_string();
+                    let failure = RunFailure::Provider {
+                        reason: error,
+                        remediation: Some(Remediation::new(
+                            "inspect the typed provider failure before retrying",
+                        )),
+                    };
+                    if let Some(done) = session.handle_retryable_failure(
+                        WorkClass::ProviderInference,
+                        attempt,
+                        &budget,
+                        disposition,
+                        reason_text,
+                        failure,
+                        ctx.poison_policy,
+                    )? {
+                        return Ok(StepResult::Done(Box::new(done)));
+                    }
+                }
+            }
+        }
+        unreachable!("bounded retry loop always returns on max_attempts")
+    }
+
+    fn validate_bounded(
+        ctx: &EngineCtx<'_, C, P>,
+        session: &mut RunSession<'_>,
+        custody: &CustodyEvidence,
+        context: &ContextEvidence,
+        proposal: &ProviderProposal,
+        cancel: &CancellationToken,
+    ) -> Result<StepResult<ValidationEvidence>, RunError> {
+        let budget = ctx.retry_policy.budget(WorkClass::Validation).clone();
+        for attempt in 1..=budget.max_attempts {
+            if cancel.is_cancelled() {
+                return Ok(StepResult::Done(Box::new(
+                    session.finish_cancelled_in_place(
+                        CancellationStage::Validation,
+                        cancel
+                            .reason()
+                            .unwrap_or_else(|| "cancelled before validation".to_string()),
+                        CancellationRaceOutcome::RacedAfterEffectCommitted,
+                    )?,
+                )));
+            }
+            match ctx.control_plane.validate(custody, context, proposal) {
+                Ok(validation) => return Ok(StepResult::Ok(validation)),
+                Err(error) => {
+                    let disposition = error.disposition();
+                    let reason_text = error.to_string();
+                    let failure = if disposition == ErrorDisposition::UncertainEffect {
+                        RunFailure::UncertainEffect {
+                            work_class: WorkClass::Validation,
+                            reason: reason_text.clone(),
+                            reconciliation: Box::new(ReconciliationStatus::StillUncertain {
+                                reason: reason_text.clone(),
+                            }),
+                            remediation: Some(Remediation::new(
+                                "reconcile authoritative Decapod validation receipt before retrying",
+                            )),
+                        }
+                    } else {
+                        RunFailure::Validation {
+                            reason: ValidationFailure::ControlPlane { source: error },
+                            evidence: None,
+                            remediation: Some(Remediation::new(
+                                "obtain an authoritative Decapod validation receipt",
+                            )),
+                        }
+                    };
+                    if let Some(done) = session.handle_retryable_failure(
+                        WorkClass::Validation,
+                        attempt,
+                        &budget,
+                        disposition,
+                        reason_text,
+                        failure,
+                        ctx.poison_policy,
+                    )? {
+                        return Ok(StepResult::Done(Box::new(done)));
+                    }
+                }
+            }
+        }
+        unreachable!("bounded retry loop always returns on max_attempts")
+    }
+
+    fn obtain_proof_bounded(
+        ctx: &EngineCtx<'_, C, P>,
+        session: &mut RunSession<'_>,
+        custody: &CustodyEvidence,
+        validation: &ValidationEvidence,
+        cancel: &CancellationToken,
+    ) -> Result<StepResult<ProofEvidence>, RunError> {
+        let budget = ctx.retry_policy.budget(WorkClass::Proof).clone();
+        for attempt in 1..=budget.max_attempts {
+            if cancel.is_cancelled() {
+                return Ok(StepResult::Done(Box::new(
+                    session.finish_cancelled_in_place(
+                        CancellationStage::Proof,
+                        cancel
+                            .reason()
+                            .unwrap_or_else(|| "cancelled before proof acquisition".to_string()),
+                        CancellationRaceOutcome::RacedAfterEffectCommitted,
+                    )?,
+                )));
+            }
+            match ctx.control_plane.obtain_proof(custody, validation) {
+                Ok(proof) => return Ok(StepResult::Ok(proof)),
+                Err(error) => {
+                    let disposition = error.disposition();
+                    let reason_text = error.to_string();
+                    let failure = if disposition == ErrorDisposition::UncertainEffect {
+                        RunFailure::UncertainEffect {
+                            work_class: WorkClass::Proof,
+                            reason: reason_text.clone(),
+                            reconciliation: Box::new(ReconciliationStatus::StillUncertain {
+                                reason: reason_text.clone(),
+                            }),
+                            remediation: Some(Remediation::new(
+                                "reconcile authoritative Decapod proof evidence before retrying",
+                            )),
+                        }
+                    } else {
+                        RunFailure::Proof {
+                            reason: ProofFailure::ControlPlane { source: error },
+                            evidence: None,
+                            remediation: Some(Remediation::new(
+                                "obtain authoritative Decapod proof evidence",
+                            )),
+                        }
+                    };
+                    if let Some(done) = session.handle_retryable_failure(
+                        WorkClass::Proof,
+                        attempt,
+                        &budget,
+                        disposition,
+                        reason_text,
+                        failure,
+                        ctx.poison_policy,
+                    )? {
+                        return Ok(StepResult::Done(Box::new(done)));
+                    }
+                }
+            }
+        }
+        unreachable!("bounded retry loop always returns on max_attempts")
+    }
+
+    fn verify_resume_scope(
+        snapshot: &RunSnapshot,
+        resume_request: &ResumeRequest,
+    ) -> Result<(), RunFailure> {
+        let req = &snapshot.request;
+        if resume_request.expected_intent_id != req.intent_id {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidResume {
+                    reason: format!(
+                        "resume cannot change intent_id from `{}` to `{}`",
+                        req.intent_id, resume_request.expected_intent_id
+                    ),
+                },
+                remediation: Some(Remediation::new(
+                    "preserve original intent_id on resume or start a new governed run",
+                )),
+            });
+        }
+        if resume_request.expected_correlation_id != req.correlation_id {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidResume {
+                    reason: format!(
+                        "resume cannot change correlation_id from `{}` to `{}`",
+                        req.correlation_id, resume_request.expected_correlation_id
+                    ),
+                },
+                remediation: Some(Remediation::new(
+                    "preserve original correlation_id across resume transitions",
+                )),
+            });
+        }
+        if resume_request.expected_idempotency_key != req.idempotency_key {
+            return Err(RunFailure::InvalidRequest {
+                reason: InvalidRequestReason::InvalidResume {
+                    reason: format!(
+                        "resume cannot change idempotency_key from `{}` to `{}`",
+                        req.idempotency_key, resume_request.expected_idempotency_key
+                    ),
+                },
+                remediation: Some(Remediation::new(
+                    "preserve original idempotency_key across resume transitions",
+                )),
+            });
+        }
+
+        let check_field = |field: CustodyField,
+                           orig: Option<&str>,
+                           next: Option<&str>|
+         -> Result<(), RunFailure> {
+            if orig != next {
+                return Err(RunFailure::Custody {
+                    reason: CustodyFailure::ScopeDrift {
+                        field,
+                        expected: orig.unwrap_or("<missing>").to_string(),
+                        observed: next.unwrap_or("<missing>").to_string(),
+                    },
+                    receipt: snapshot.custody.as_ref().map(|c| c.receipt.clone()),
+                    remediation: Some(Remediation::new(
+                        "resume must preserve exact session, task, work_unit, repository, and workspace custody",
+                    )),
+                });
+            }
+            Ok(())
+        };
+
+        check_field(
+            CustodyField::Session,
+            req.custody.session.as_ref().map(SessionRef::as_str),
+            resume_request
+                .expected_custody
+                .session
+                .as_ref()
+                .map(SessionRef::as_str),
+        )?;
+        check_field(
+            CustodyField::Task,
+            req.custody.task.as_ref().map(TaskRef::as_str),
+            resume_request
+                .expected_custody
+                .task
+                .as_ref()
+                .map(TaskRef::as_str),
+        )?;
+        check_field(
+            CustodyField::WorkUnit,
+            req.custody.work_unit.as_ref().map(WorkUnitRef::as_str),
+            resume_request
+                .expected_custody
+                .work_unit
+                .as_ref()
+                .map(WorkUnitRef::as_str),
+        )?;
+        check_field(
+            CustodyField::Repository,
+            req.custody.repository.as_ref().map(RepositoryRef::as_str),
+            resume_request
+                .expected_custody
+                .repository
+                .as_ref()
+                .map(RepositoryRef::as_str),
+        )?;
+        check_field(
+            CustodyField::Workspace,
+            req.custody.workspace.as_ref().map(WorkspaceRef::as_str),
+            resume_request
+                .expected_custody
+                .workspace
+                .as_ref()
+                .map(WorkspaceRef::as_str),
+        )?;
+
+        if let Some(expected_interlock) = &resume_request.expected_interlock_ref
+            && let Some(blocked) = &snapshot.blocked
+        {
+            let actual_interlock = match blocked {
+                BlockedReason::Interlock { reference, .. }
+                | BlockedReason::ApprovalPending { reference, .. }
+                | BlockedReason::ApprovalDenied { reference, .. } => reference,
+            };
+            if expected_interlock != actual_interlock {
+                return Err(RunFailure::InvalidRequest {
+                    reason: InvalidRequestReason::ApprovalMismatch {
+                        reason: format!(
+                            "resume interlock `{expected_interlock}` does not match blocked interlock `{actual_interlock}`"
+                        ),
+                    },
+                    remediation: Some(Remediation::new(
+                        "target the exact blocked approval interlock reference when resuming",
+                    )),
+                });
+            }
+        }
+
+        Ok(())
+    }
+
+    fn verify_custody_evidence_matches_binding(
+        binding: &CustodyBinding,
+        evidence: &CustodyEvidence,
+    ) -> Result<(), RunFailure> {
+        let check = |field: CustodyField, expected: Option<&str>, observed: &str| {
+            if expected != Some(observed) {
+                return Err(RunFailure::Custody {
+                    reason: CustodyFailure::ScopeDrift {
+                        field,
+                        expected: expected.unwrap_or("<missing>").to_string(),
+                        observed: observed.to_string(),
+                    },
+                    receipt: Some(evidence.receipt.clone()),
+                    remediation: Some(Remediation::new(
+                        "Decapod custody readback drifted from bound run scope; start a new run under the new custody",
+                    )),
+                });
+            }
+            Ok(())
+        };
+        check(
+            CustodyField::Session,
+            binding.session.as_ref().map(SessionRef::as_str),
+            evidence.session.as_str(),
+        )?;
+        check(
+            CustodyField::Task,
+            binding.task.as_ref().map(TaskRef::as_str),
+            evidence.task.as_str(),
+        )?;
+        check(
+            CustodyField::WorkUnit,
+            binding.work_unit.as_ref().map(WorkUnitRef::as_str),
+            evidence.work_unit.as_str(),
+        )?;
+        check(
+            CustodyField::Repository,
+            binding.repository.as_ref().map(RepositoryRef::as_str),
+            evidence.repository.as_str(),
+        )?;
+        check(
+            CustodyField::Workspace,
+            binding.workspace.as_ref().map(WorkspaceRef::as_str),
+            evidence.workspace.as_str(),
+        )?;
+        Ok(())
+    }
+
+    fn pending_uncertain_work_class(snapshot: &RunSnapshot) -> Option<WorkClass> {
+        match &snapshot.failure {
+            Some(RunFailure::UncertainEffect { work_class, .. }) => Some(*work_class),
+            Some(RunFailure::Provider {
+                reason: ProviderError::UncertainEffect { .. },
+                ..
+            }) => Some(WorkClass::ProviderInference),
+            Some(RunFailure::Validation {
+                reason:
+                    ValidationFailure::ControlPlane {
+                        source: DecapodPortError::UncertainEffect { .. },
+                    },
+                ..
+            }) => Some(WorkClass::Validation),
+            Some(RunFailure::Proof {
+                reason:
+                    ProofFailure::ControlPlane {
+                        source: DecapodPortError::UncertainEffect { .. },
+                    },
+                ..
+            }) => Some(WorkClass::Proof),
+            _ => None,
+        }
+    }
+
+    fn snapshot_with_failure(mut snapshot: RunSnapshot, failure: RunFailure) -> RunSnapshot {
+        if snapshot.original_failure.is_none() {
+            snapshot.original_failure = Some(failure.clone());
+        }
+        snapshot.failure = Some(failure);
+        snapshot.state = RunState::Failed;
+        snapshot
     }
 
     pub fn handoff(&mut self, outcome: RunOutcome) -> Result<RunOutcome, RunError> {
@@ -1032,15 +3175,40 @@ where
             validation: None,
             proof: None,
             blocked: None,
+            original_failure: Some(failure.clone()),
+            failure_history: vec![FailureRecord {
+                work_class: WorkClass::ControlPlaneRead,
+                attempt: 1,
+                disposition: failure.disposition(),
+                failure: failure.clone(),
+                occurred_at: Utc::now(),
+            }],
             failure: Some(failure),
             transitions: vec![StateTransition {
                 from: RunState::Prepared,
                 to: RunState::Failed,
             }],
             event_count: 0,
+            proposal: None,
+            retry_history: Vec::new(),
+            cancellation: None,
+            poison: None,
+            attempt_count: 1,
         };
         Ok(RunOutcome::Failed(snapshot))
     }
+}
+
+struct EngineCtx<'a, C, P> {
+    control_plane: &'a C,
+    provider: &'a P,
+    retry_policy: &'a RetryPolicy,
+    poison_policy: &'a PoisonPolicy,
+}
+
+enum StepResult<T> {
+    Ok(T),
+    Done(Box<RunOutcome>),
 }
 
 struct RunSession<'a> {
@@ -1067,8 +3235,25 @@ impl<'a> RunSession<'a> {
                 failure: None,
                 transitions: Vec::new(),
                 event_count: 0,
+                proposal: None,
+                original_failure: None,
+                failure_history: Vec::new(),
+                retry_history: Vec::new(),
+                cancellation: None,
+                poison: None,
+                attempt_count: 0,
             },
             sequence: 0,
+            source,
+            sink,
+        }
+    }
+
+    fn from_existing(snapshot: RunSnapshot, source: &'a str, sink: &'a mut dyn EventSink) -> Self {
+        let sequence = snapshot.event_count;
+        Self {
+            snapshot,
+            sequence,
             source,
             sink,
         }
@@ -1160,16 +3345,227 @@ impl<'a> RunSession<'a> {
         Ok(())
     }
 
-    fn finish_failure(mut self, failure: RunFailure) -> Result<RunOutcome, RunError> {
+    #[allow(clippy::too_many_arguments)]
+    fn handle_retryable_failure(
+        &mut self,
+        work_class: WorkClass,
+        attempt: u32,
+        budget: &WorkClassRetryBudget,
+        disposition: ErrorDisposition,
+        reason: String,
+        failure: RunFailure,
+        poison_policy: &PoisonPolicy,
+    ) -> Result<Option<RunOutcome>, RunError> {
+        if disposition == ErrorDisposition::Transient && attempt < budget.max_attempts {
+            let backoff_ms = budget.backoff_ms_for_retry(attempt - 1);
+            let record = RetryAttemptRecord {
+                work_class,
+                attempt,
+                max_attempts: budget.max_attempts,
+                disposition,
+                reason: reason.clone(),
+                backoff_ms,
+                occurred_at: Utc::now(),
+            };
+            self.snapshot.retry_history.push(record.clone());
+            self.record_failure(work_class, attempt, disposition, &failure);
+            self.emit_activity(
+                EventKind::activity("retry_scheduled"),
+                serde_json::json!({
+                    "work_class": work_class,
+                    "attempt": attempt,
+                    "max_attempts": budget.max_attempts,
+                    "backoff_ms": backoff_ms,
+                    "disposition": disposition,
+                    "reason": reason,
+                }),
+            )?;
+            return Ok(None);
+        }
+
+        if disposition == ErrorDisposition::Transient {
+            let record = RetryAttemptRecord {
+                work_class,
+                attempt,
+                max_attempts: budget.max_attempts,
+                disposition,
+                reason: reason.clone(),
+                backoff_ms: 0,
+                occurred_at: Utc::now(),
+            };
+            self.snapshot.retry_history.push(record);
+            self.emit_activity(
+                EventKind::activity("retry_exhausted"),
+                serde_json::json!({
+                    "work_class": work_class,
+                    "attempts": attempt,
+                    "max_attempts": budget.max_attempts,
+                    "reason": reason,
+                }),
+            )?;
+        }
+
+        let outcome =
+            self.finish_failure_in_place(work_class, disposition, failure, poison_policy)?;
+        Ok(Some(outcome))
+    }
+
+    fn record_failure(
+        &mut self,
+        work_class: WorkClass,
+        attempt: u32,
+        disposition: ErrorDisposition,
+        failure: &RunFailure,
+    ) {
+        if self.snapshot.original_failure.is_none() {
+            self.snapshot.original_failure = Some(failure.clone());
+        }
+        self.snapshot.failure_history.push(FailureRecord {
+            work_class,
+            attempt,
+            disposition,
+            failure: failure.clone(),
+            occurred_at: Utc::now(),
+        });
+    }
+
+    fn maybe_quarantine_poison(
+        &mut self,
+        work_class: WorkClass,
+        disposition: ErrorDisposition,
+        failure: &RunFailure,
+        poison_policy: &PoisonPolicy,
+    ) -> Result<(), RunError> {
+        if self.snapshot.poison.is_some() {
+            return Ok(());
+        }
+        let total_failures = self.snapshot.failure_history.len() as u32;
+        let consecutive_same_class = self
+            .snapshot
+            .failure_history
+            .iter()
+            .rev()
+            .take_while(|rec| rec.work_class == work_class && rec.failure.code() == failure.code())
+            .count() as u32;
+
+        let should_quarantine = (disposition == ErrorDisposition::UncertainEffect
+            && poison_policy.quarantine_on_uncertain_effect)
+            || consecutive_same_class >= poison_policy.max_consecutive_failures
+            || total_failures >= poison_policy.max_total_failures;
+
+        if should_quarantine {
+            let original = self
+                .snapshot
+                .original_failure
+                .clone()
+                .unwrap_or_else(|| failure.clone());
+            let poison = PoisonRecord {
+                reason: format!(
+                    "quarantined after {consecutive_same_class} consecutive / {total_failures} total failures in {work_class:?}"
+                ),
+                failure_count: total_failures,
+                work_class,
+                last_failure_code: failure.code(),
+                original_failure: Box::new(original),
+                quarantined_at: Utc::now(),
+                remediation: Remediation::new(
+                    "inspect preserved original_failure and failure_history, fix root cause, and submit a fresh work unit",
+                ),
+            };
+            self.snapshot.poison = Some(poison.clone());
+            self.emit_activity(
+                EventKind::activity("poisoned"),
+                serde_json::json!({
+                    "work_class": work_class,
+                    "failure_count": total_failures,
+                    "last_failure_code": failure.code(),
+                    "reason": poison.reason,
+                }),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn finish_failure(
+        mut self,
+        work_class: WorkClass,
+        disposition: ErrorDisposition,
+        failure: RunFailure,
+        poison_policy: &PoisonPolicy,
+    ) -> Result<RunOutcome, RunError> {
+        self.finish_failure_in_place(work_class, disposition, failure, poison_policy)
+    }
+
+    fn finish_failure_in_place(
+        &mut self,
+        work_class: WorkClass,
+        disposition: ErrorDisposition,
+        failure: RunFailure,
+        poison_policy: &PoisonPolicy,
+    ) -> Result<RunOutcome, RunError> {
+        let attempt = self.snapshot.attempt_count.max(1);
+        self.record_failure(work_class, attempt, disposition, &failure);
+        self.maybe_quarantine_poison(work_class, disposition, &failure, poison_policy)?;
         self.snapshot.failure = Some(failure.clone());
         self.transition(RunState::Failed)?;
         self.emit(
             EventKind::state("failed"),
             Some(RunState::Failed),
-            serde_json::Value::Null,
+            serde_json::json!({
+                "disposition": disposition,
+                "work_class": work_class,
+                "poisoned": self.snapshot.poison.is_some(),
+                "remediation": failure.remediation(),
+            }),
             Some(failure.code()),
         )?;
-        Ok(RunOutcome::Failed(self.snapshot))
+        Ok(RunOutcome::Failed(self.snapshot.clone()))
+    }
+
+    fn finish_cancelled(
+        mut self,
+        stage: CancellationStage,
+        reason: String,
+        race_outcome: CancellationRaceOutcome,
+    ) -> Result<RunOutcome, RunError> {
+        self.finish_cancelled_in_place(stage, reason, race_outcome)
+    }
+
+    fn finish_cancelled_in_place(
+        &mut self,
+        stage: CancellationStage,
+        reason: String,
+        race_outcome: CancellationRaceOutcome,
+    ) -> Result<RunOutcome, RunError> {
+        let record = CancellationRecord {
+            stage,
+            reason: reason.clone(),
+            race_outcome,
+            preserved_proposal: self.snapshot.proposal.as_ref().map(|p| p.reference.clone()),
+            preserved_validation: self
+                .snapshot
+                .validation
+                .as_ref()
+                .map(|v| v.reference.clone()),
+            preserved_proof: self.snapshot.proof.as_ref().map(|p| p.reference.clone()),
+            observed_at: Utc::now(),
+        };
+        self.snapshot.cancellation = Some(record.clone());
+        self.transition(RunState::Cancelled)?;
+        self.emit(
+            EventKind::state("cancelled"),
+            Some(RunState::Cancelled),
+            serde_json::json!({
+                "stage": stage,
+                "reason": reason,
+                "race_outcome": race_outcome,
+                "preserved_proposal": record.preserved_proposal,
+                "preserved_validation": record.preserved_validation,
+                "preserved_proof": record.preserved_proof,
+            }),
+            Some(FailureCode::Cancelled),
+        )?;
+        Ok(RunOutcome::Cancelled(self.snapshot.clone()))
     }
 
     fn finish_blocked(mut self, reason: BlockedReason) -> Result<RunOutcome, RunError> {

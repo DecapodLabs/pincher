@@ -17,16 +17,22 @@ pub mod tools;
 
 pub use governed_run::{
     AdvisoryEvidence, ApprovalEvidence, ApprovalInterlockRef, ApprovalStatus, BlockedReason,
+    CancellationRaceOutcome, CancellationRecord, CancellationStage, CancellationToken,
     ContextEvidence, ContextEvidenceRef, ContractError, ContractIdentity, CorrelationId,
     CustodyBinding, CustodyEvidence, CustodyFailure, CustodyField, CustodyReceiptRef,
-    DecapodControlPlane, DecapodPortError, EventCustody, EventId, EventKind, EventSink,
-    EventSinkError, FailureCode, GOVERNED_RUN_CONTRACT_ID, GOVERNED_RUN_CONTRACT_VERSION,
-    GovernedInferenceRequest, GovernedRunEngine, IdempotencyKey, InMemoryEventSink, IntentId,
-    InterlockDecision, InvalidRequestReason, ProofEvidence, ProofEvidenceRef, ProofFailure,
-    ProviderError, ProviderProposal, ProviderProposalRef, ProviderTurn, Remediation, RepositoryRef,
-    RunError, RunEvent, RunFailure, RunId, RunOutcome, RunRequest, RunSnapshot, RunState,
-    SessionRef, StateTransition, TaskRef, UnsupportedDecapodControlPlane, ValidationEvidence,
-    ValidationEvidenceRef, ValidationFailure, WorkUnitRef, WorkspaceRef,
+    DecapodControlPlane, DecapodPortError, EffectReconciler, ErrorDisposition,
+    EscalationDisposition, EscalationOutcome, EventCustody, EventId, EventKind, EventSink,
+    EventSinkError, FailClosedReconciler, FailureCode, FailureRecord, GOVERNED_RUN_CONTRACT_ID,
+    GOVERNED_RUN_CONTRACT_VERSION, GovernedInferenceRequest, GovernedRunEngine,
+    IdempotencyDisposition, IdempotencyKey, IdempotencyLedger, IdempotentRunResult,
+    InMemoryEventSink, IntentId, InterlockDecision, InvalidRequestReason,
+    MAX_BOUNDED_RETRY_ATTEMPTS, MAX_IDEMPOTENCY_LEDGER_ENTRIES, PoisonPolicy, PoisonRecord,
+    ProofEvidence, ProofEvidenceRef, ProofFailure, ProviderError, ProviderProposal,
+    ProviderProposalRef, ProviderTurn, ReconciliationStatus, Remediation, RepositoryRef,
+    ResumeRequest, RetryAttemptRecord, RetryPolicy, RunError, RunEvent, RunFailure, RunId,
+    RunOutcome, RunRequest, RunSnapshot, RunState, SessionRef, StateTransition, TaskRef,
+    UnsupportedDecapodControlPlane, ValidationEvidence, ValidationEvidenceRef, ValidationFailure,
+    WorkClass, WorkClassRetryBudget, WorkUnitRef, WorkspaceRef,
 };
 
 pub use host_contract::{

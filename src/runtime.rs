@@ -5,6 +5,7 @@
 //! tool execution, human decision pauses/resumes, cooperative cancellation,
 //! validation & self-correction, and authoritative Decapod reconciliation.
 
+use crate::governed_run::{PoisonPolicy, RetryPolicy, WorkClass};
 use crate::host_contract::{
     AuthorityStatus, ConversationMessage, DecisionOption, DecisionReceipt, DeniedActionRecord,
     EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, HostFreshness, HostRunState,
@@ -191,6 +192,16 @@ struct PersistedLoopState {
     last_validation_fingerprint: Option<(String, String)>,
     #[serde(default)]
     repeated_validation_count: u32,
+    #[serde(default)]
+    completed_tool_calls: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    consecutive_provider_failures: u32,
+    #[serde(default)]
+    total_failures: u32,
+    #[serde(default)]
+    original_error: Option<String>,
+    #[serde(default)]
+    poisoned_reason: Option<String>,
 }
 
 struct ActiveRunControl {
@@ -206,6 +217,8 @@ pub struct PincherRuntime {
     default_agent_id: String,
     event_tx: broadcast::Sender<HostEvent>,
     active_controls: Arc<Mutex<HashMap<String, ActiveRunControl>>>,
+    retry_policy: RetryPolicy,
+    poison_policy: PoisonPolicy,
 }
 
 impl PincherRuntime {
@@ -223,7 +236,29 @@ impl PincherRuntime {
             default_agent_id: default_agent_id.into(),
             event_tx,
             active_controls: Arc::new(Mutex::new(HashMap::new())),
+            retry_policy: RetryPolicy::bounded_default(),
+            poison_policy: PoisonPolicy::bounded_default(),
         }
+    }
+
+    /// Configure an explicit bounded [`RetryPolicy`] for provider turns and runtime work classes (#8).
+    pub fn with_retry_policy(mut self, retry_policy: RetryPolicy) -> Self {
+        self.retry_policy = retry_policy;
+        self
+    }
+
+    /// Configure an explicit [`PoisonPolicy`] for quarantining repeatedly failing runs (#8).
+    pub fn with_poison_policy(mut self, poison_policy: PoisonPolicy) -> Self {
+        self.poison_policy = poison_policy;
+        self
+    }
+
+    pub fn retry_policy(&self) -> &RetryPolicy {
+        &self.retry_policy
+    }
+
+    pub fn poison_policy(&self) -> &PoisonPolicy {
+        &self.poison_policy
     }
 
     pub fn kernel(&self) -> &Arc<dyn GovernanceKernel> {
@@ -1418,13 +1453,22 @@ impl PincherRuntime {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
-            .ok_or_else(|| anyhow!("run `{run_id}` not found"))?;
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
 
-        if detail.summary.state != HostRunState::Interrupted
-            && detail.summary.state != HostRunState::Ready
-            && detail.summary.state != HostRunState::HandedOff
-        {
+        // Never downgrade terminal authority (Ready, HandedOff, Failed) or duplicate Interrupted on late cancel races (#8).
+        if !matches!(
+            detail.summary.state,
+            HostRunState::Interrupted
+                | HostRunState::Ready
+                | HostRunState::HandedOff
+                | HostRunState::Failed
+        ) {
             self.transition_state(
                 &repo_root,
                 &mut detail,
@@ -1491,8 +1535,53 @@ impl PincherRuntime {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
-            .ok_or_else(|| anyhow!("run `{run_id}` not found"))?;
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+
+        // Fail closed: quarantined poison work cannot resume without root-cause repair (#8).
+        if let Some(poison_reason) = &loop_state.poisoned_reason {
+            return Err(RuntimeActionError::conflict(
+                "RUN_POISONED",
+                format!(
+                    "run `{run_id}` is quarantined as poison work ({poison_reason}); original_error={}",
+                    loop_state.original_error.as_deref().unwrap_or("unknown")
+                ),
+            )
+            .into());
+        }
+
+        // Fail closed: blocked approval can resume ONLY after Decapod/decision consumption records the required approval (#8).
+        if !detail.pending_decisions.is_empty()
+            || detail.summary.state == HostRunState::AwaitingApproval
+        {
+            let decision_ids: Vec<&str> = detail
+                .pending_decisions
+                .iter()
+                .map(|d| d.decision_id.as_str())
+                .collect();
+            return Err(RuntimeActionError::conflict(
+                "APPROVAL_REQUIRED",
+                format!(
+                    "run `{run_id}` has unresolved approval gate(s) [{}]; submit verified approval via decide before resuming",
+                    decision_ids.join(", ")
+                ),
+            )
+            .into());
+        }
+
+        // Fail closed: handed-off runs are strictly terminal (#8).
+        if detail.summary.state == HostRunState::HandedOff {
+            return Err(RuntimeActionError::conflict(
+                "RUN_HANDED_OFF",
+                format!("run `{run_id}` is already handed off and cannot be resumed"),
+            )
+            .into());
+        }
 
         if let Some(mode) = request_mode {
             if mode == RequestMode::GovernedChange
@@ -1920,6 +2009,11 @@ impl PincherRuntime {
             required_egress_scope: opts.required_egress_scope,
             last_validation_fingerprint: None,
             repeated_validation_count: 0,
+            completed_tool_calls: BTreeMap::new(),
+            consecutive_provider_failures: 0,
+            total_failures: 0,
+            original_error: None,
+            poisoned_reason: None,
         };
 
         let intent_payload = serde_json::json!({
@@ -2338,6 +2432,38 @@ impl PincherRuntime {
         match result {
             Ok(()) => {
                 self.reconcile_in_place(repo_root, &mut detail);
+                // If cancellation raced right as an authoritative Ready outcome finished,
+                // preserve Ready rather than erasing verified proof (#8).
+                if cancelled.load(Ordering::Acquire)
+                    && !matches!(
+                        detail.summary.state,
+                        HostRunState::Ready
+                            | HostRunState::HandedOff
+                            | HostRunState::Interrupted
+                            | HostRunState::Failed
+                    )
+                {
+                    let _ = self.transition_state(
+                        repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        HostRunState::Interrupted,
+                        HostSourceType::Pincher,
+                    );
+                    let _ = self.emit(
+                        repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        event_types::RUN_INTERRUPTED,
+                        HostSourceType::Pincher,
+                        HostFreshness::Fresh,
+                        serde_json::json!({
+                            "reason": "cancelled",
+                            "race_outcome": "raced_after_step",
+                            "custody_preserved": true,
+                        }),
+                    );
+                }
                 self.persist_state(repo_root, &detail, &loop_state)?;
                 Ok(detail)
             }
@@ -2368,15 +2494,37 @@ impl PincherRuntime {
                     );
                 } else {
                     let safe_err = redact_secrets(&err.to_string());
+                    if loop_state.original_error.is_none() {
+                        loop_state.original_error = Some(safe_err.clone());
+                    }
+                    loop_state.total_failures = loop_state.total_failures.saturating_add(1);
+                    if loop_state.poisoned_reason.is_none()
+                        && (loop_state.consecutive_provider_failures
+                            >= self.poison_policy.max_consecutive_failures
+                            || loop_state.total_failures >= self.poison_policy.max_total_failures)
+                    {
+                        loop_state.poisoned_reason = Some(format!(
+                            "quarantined after {} consecutive provider / {} total failures",
+                            loop_state.consecutive_provider_failures, loop_state.total_failures
+                        ));
+                    }
                     detail.summary.error_message = Some(safe_err.clone());
                     let fail_payload = if let Some(pe) = provider_err {
                         detail.summary.disposition = Some(pe.detail.kind.as_str().to_string());
                         serde_json::json!({
                             "error": safe_err,
+                            "original_error": loop_state.original_error,
+                            "poisoned": loop_state.poisoned_reason.is_some(),
+                            "poison_reason": loop_state.poisoned_reason,
                             "provider_error": pe.detail,
                         })
                     } else {
-                        serde_json::json!({ "error": safe_err })
+                        serde_json::json!({
+                            "error": safe_err,
+                            "original_error": loop_state.original_error,
+                            "poisoned": loop_state.poisoned_reason.is_some(),
+                            "poison_reason": loop_state.poisoned_reason,
+                        })
                     };
                     let _ = self.transition_state(
                         repo_root,
@@ -2468,16 +2616,60 @@ impl PincherRuntime {
                 required_egress_scope: loop_state.required_egress_scope,
                 known_model: None,
             };
-            let completion = self
-                .provider
-                .complete_with_options(
-                    &loop_state.chat_history,
-                    &tools,
-                    cancelled,
-                    Some(delta_cb),
-                    &completion_opts,
-                )
-                .await?;
+            let provider_budget = self.retry_policy.budget(WorkClass::ProviderInference);
+            let max_provider_attempts = provider_budget.max_attempts.max(1);
+            let mut completion_opt = None;
+            for attempt in 1..=max_provider_attempts {
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(anyhow!("run cancelled"));
+                }
+                match self
+                    .provider
+                    .complete_with_options(
+                        &loop_state.chat_history,
+                        &tools,
+                        cancelled,
+                        Some(Arc::clone(&delta_cb)),
+                        &completion_opts,
+                    )
+                    .await
+                {
+                    Ok(c) => {
+                        loop_state.consecutive_provider_failures = 0;
+                        completion_opt = Some(c);
+                        break;
+                    }
+                    Err(err) => {
+                        let safe_err = redact_secrets(&err.to_string());
+                        if loop_state.original_error.is_none() {
+                            loop_state.original_error = Some(safe_err.clone());
+                        }
+                        let retryable = err.downcast_ref::<ProviderCallError>().is_some_and(|pe| {
+                            pe.detail.retryable
+                                && pe.detail.kind != ProviderErrorKind::UncertainEffect
+                                && pe.detail.kind != ProviderErrorKind::Cancelled
+                        });
+                        if retryable {
+                            loop_state.consecutive_provider_failures =
+                                loop_state.consecutive_provider_failures.saturating_add(1);
+                        }
+                        if retryable
+                            && attempt < max_provider_attempts
+                            && !cancelled.load(Ordering::Acquire)
+                        {
+                            let backoff_ms = provider_budget.backoff_ms_for_retry(attempt - 1);
+                            if backoff_ms > 0 {
+                                tokio::time::sleep(std::time::Duration::from_millis(backoff_ms))
+                                    .await;
+                            }
+                            continue;
+                        }
+                        return Err(err);
+                    }
+                }
+            }
+            let completion = completion_opt
+                .ok_or_else(|| anyhow!("provider inference exhausted bounded retry attempts"))?;
 
             if cancelled.load(Ordering::Acquire) {
                 return Err(anyhow!("run cancelled"));
@@ -2870,6 +3062,33 @@ impl PincherRuntime {
                     }),
                 )?;
 
+                let mutating = is_mutating_action(&proposed);
+                let dedup_key = tool_call_idempotency_key(tc);
+                if mutating
+                    && let Some(cached_payload) =
+                        loop_state.completed_tool_calls.get(&dedup_key).cloned()
+                {
+                    self.emit(
+                        repo_root,
+                        detail,
+                        loop_state,
+                        event_types::TOOL_FINISHED,
+                        HostSourceType::Pincher,
+                        HostFreshness::Fresh,
+                        serde_json::json!({
+                            "tool": tc.name,
+                            "tool_call_id": tc.id,
+                            "ok": true,
+                            "idempotent_replay": true,
+                        }),
+                    )?;
+                    return Ok(ToolStepOutcome::Continue(ChatMessage::tool_result(
+                        &tc.id,
+                        &tc.name,
+                        cached_payload.to_string(),
+                    )));
+                }
+
                 let result_val = self
                     .execute_admitted_tool(
                         repo_root,
@@ -2892,6 +3111,22 @@ impl PincherRuntime {
                     ),
                 };
 
+                let paused_for_decision = payload
+                    .get("paused_for_decision")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let no_progress = payload
+                    .get("no_progress")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+
+                if mutating && ok && !paused_for_decision && !no_progress {
+                    loop_state
+                        .completed_tool_calls
+                        .insert(dedup_key, payload.clone());
+                    let _ = self.persist_state(repo_root, detail, loop_state);
+                }
+
                 self.emit(
                     repo_root,
                     detail,
@@ -2906,11 +3141,7 @@ impl PincherRuntime {
                     }),
                 )?;
 
-                if payload
-                    .get("paused_for_decision")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false)
-                {
+                if paused_for_decision {
                     loop_state.chat_history.push(ChatMessage::tool_result(
                         &tc.id,
                         &tc.name,
@@ -2919,11 +3150,7 @@ impl PincherRuntime {
                     return Ok(ToolStepOutcome::PauseForDecision);
                 }
 
-                if payload
-                    .get("no_progress")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false)
-                {
+                if no_progress {
                     loop_state.chat_history.push(ChatMessage::tool_result(
                         &tc.id,
                         &tc.name,
@@ -3708,6 +3935,16 @@ fn short_digest(input: &str) -> String {
     hasher.update(input.as_bytes());
     let hex = format!("{:x}", hasher.finalize());
     hex[..16].to_string()
+}
+
+fn tool_call_idempotency_key(tc: &ModelToolCall) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(tc.id.as_bytes());
+    hasher.update(b"|");
+    hasher.update(tc.name.as_bytes());
+    hasher.update(b"|");
+    hasher.update(tc.arguments_json.as_bytes());
+    format!("sha256:{:x}", hasher.finalize())
 }
 
 fn parse_proposed_action(tc: &ModelToolCall) -> Result<(ProposedAction, Option<String>)> {
