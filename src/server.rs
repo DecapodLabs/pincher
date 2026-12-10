@@ -284,6 +284,8 @@ struct DecisionBody {
     external_decision_id: Option<String>,
     #[serde(default)]
     evidence: Option<CloudDecisionEvidence>,
+    #[serde(default, alias = "receipt_envelope", alias = "signed_receipt")]
+    policy_receipt_envelope: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -594,6 +596,7 @@ async fn handle_decision(
         intent_id: body.intent_id,
         external_decision_id: body.external_decision_id,
         evidence: body.evidence,
+        policy_receipt_envelope: body.policy_receipt_envelope,
     };
     let detail = state
         .runtime
