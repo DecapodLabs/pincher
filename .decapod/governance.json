@@ -142,6 +142,11 @@
       "id": "cp-25",
       "summary": "Record spec reviews, supported claims, trajectory, and final governance checkpoint for Pincher #7",
       "input_digest": "sha256:f5184f4ae43d0bb46d1658a298706dd5207ef1f51cc946a2e2cb737e304a0a0a"
+    },
+    {
+      "id": "cp-36",
+      "summary": "Re-record spec reviews and final governance checkpoint after adapter test PATH alignment",
+      "input_digest": "sha256:0e2fbdb92fab7f40aff1e8c71276b633045ee6ec4cf480b98107c41102306074"
     }
   ],
   "intents": {
@@ -189,32 +194,32 @@
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Documented src/adapter_envelopes.rs lossless control-plane envelope translation, real assurance.evaluate/AssuranceEngine interlocks, policy.grant.explain/evaluate_effective_grant + govern plan status approvals, and fixtures/decapod_envelopes_v0_180_4/",
-          "reviewed_code_fingerprint": "4f839396eb6f296d23d8d1659dc9135dc3a45d8c325cf6f1a431a06100e89181",
-          "reviewed_diff_fingerprint": "8e400e2272cf1d9f270aa42bb6b5b9755c6a239913b4a3e0b1e11504c116cb21",
+          "reviewed_code_fingerprint": "cfd1bea3dd1158f8eb87971e3542c61478f5264261e6eafa6ae19d4c13eef670",
+          "reviewed_diff_fingerprint": "717417287487f602beb09a0c8b092b58d3d863df07b79e2524cfdc1ac60487fe",
           "spec_material_hash": "ce4b3364c995b5f6b7df7254688149554948567138db584a9f525534828b1c09"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Documented decapod.adapter-envelopes.v1 codecs, EnvelopeCompatibilityMatrix, EnvelopeAuditRecord, envelope_audit_log(), deterministic translators, and fail-closed DecapodPortError::Incomplete semantics",
-          "reviewed_code_fingerprint": "4f839396eb6f296d23d8d1659dc9135dc3a45d8c325cf6f1a431a06100e89181",
-          "reviewed_diff_fingerprint": "8e400e2272cf1d9f270aa42bb6b5b9755c6a239913b4a3e0b1e11504c116cb21",
+          "reviewed_code_fingerprint": "cfd1bea3dd1158f8eb87971e3542c61478f5264261e6eafa6ae19d4c13eef670",
+          "reviewed_diff_fingerprint": "717417287487f602beb09a0c8b092b58d3d863df07b79e2524cfdc1ac60487fe",
           "spec_material_hash": "b6e0bfc5f725ae1279c00db37bfc23e338b56e85a19bc95b1029bcf98fea2cb0"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Operational build, packaging, SLO, and incident-response runbooks are unchanged by Pincher #7; only the generated codebase attestation was refreshed",
-          "reviewed_code_fingerprint": "4f839396eb6f296d23d8d1659dc9135dc3a45d8c325cf6f1a431a06100e89181",
-          "reviewed_diff_fingerprint": "8e400e2272cf1d9f270aa42bb6b5b9755c6a239913b4a3e0b1e11504c116cb21",
+          "reviewed_code_fingerprint": "cfd1bea3dd1158f8eb87971e3542c61478f5264261e6eafa6ae19d4c13eef670",
+          "reviewed_diff_fingerprint": "717417287487f602beb09a0c8b092b58d3d863df07b79e2524cfdc1ac60487fe",
           "spec_material_hash": "b83c31999a772857803c6ab622b5d3d856d0093bbfedaec1a640051ef185e6fe"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Documented fail-closed control-plane envelope translation, zero provider calls on failed custody/context/interlock/approval gates, and EnvelopeAuditRecord credential redaction",
-          "reviewed_code_fingerprint": "4f839396eb6f296d23d8d1659dc9135dc3a45d8c325cf6f1a431a06100e89181",
-          "reviewed_diff_fingerprint": "8e400e2272cf1d9f270aa42bb6b5b9755c6a239913b4a3e0b1e11504c116cb21",
+          "reviewed_code_fingerprint": "cfd1bea3dd1158f8eb87971e3542c61478f5264261e6eafa6ae19d4c13eef670",
+          "reviewed_diff_fingerprint": "717417287487f602beb09a0c8b092b58d3d863df07b79e2524cfdc1ac60487fe",
           "spec_material_hash": "cd0b13860b868ae82b2f13030e0f96b76da21cd1471d4a008aee5f3bf6de5844"
         }
       ],
@@ -226,7 +231,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796925968Z"
+      "updated_at": "1796926613Z"
     },
     "trajectory": {
       "active_boundaries": [
