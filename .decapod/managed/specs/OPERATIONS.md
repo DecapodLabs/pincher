@@ -1,7 +1,7 @@
 # Operations
 
 ## Build, Packaging & Runtime Model
-- Pincher `v0.3.1` builds reproducibly from a clean `git archive` with `cargo build --release --locked` on `aarch64-apple-darwin`, embedding `decapod_kernel` (crates.io `decapod = "=0.180.4"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while shipping SHA-256 verified release assets (`pincher`, `pincher-v0.3.1-darwin-arm64.sha256`) qualified against external `decapod v0.180.4` in `--transport process` mode.
+- Pincher `v0.3.2` builds reproducibly from a clean detached worktree at the merged `main` commit with `cargo build --release --locked` on `aarch64-apple-darwin`, embedding `decapod_kernel` (crates.io `decapod = "=0.180.4"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while shipping SHA-256 verified release assets (`pincher`, `pincher-v0.3.2-darwin-arm64.sha256`) qualified against external `decapod v0.180.4` in `--transport process` mode and validated under released Decapod `v0.184.0`.
 - Runs strictly as a foreground CLI command or host-managed loopback server (`pincher serve`), cancelling active runs cleanly on `SIGINT`/`SIGTERM` with zero orphaned child processes.
 
 ## Service Level Objectives
@@ -45,7 +45,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `6466a3e1098343c92060b0a0df3eb58c3a9f4d4b4c387e04b195ac76ddfbb4bc`
+- Repository signal fingerprint: `d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (6 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
