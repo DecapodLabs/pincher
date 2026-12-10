@@ -106,12 +106,20 @@
     "claim-policy-consume": {
       "statement": "consume_decision_and_execute invokes decapod govern policy consume under basic-trust agent identity for signed v1/v2 receipts (--receipt) and verified Cloud decisions (--cloud-decision-id/--cloud-lookup) before checkpoint_and_validate, and fails closed on bare unverified approvals",
       "falsifier": "Bare approval executes validation without verified receipt/cloud proof, or operator is impersonated, or policy consume is skipped for contract transitions",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "tests/decision_recovery.rs::consume_decision_invokes_policy_consume_before_validation_for_v1_v2_and_cloud",
+        "tests/decision_recovery.rs::contract_transition_refuses_bare_unverified_approval_fail_closed"
+      ]
     },
     "claim-portal-deeplink": {
       "statement": "extract_irreducible_gate builds Propodus Portal deep links using ?governance_request=<id>&project_id=<encoded_slug> (never /approvals/<id>)",
       "falsifier": "Any cloud_portal repository_contract_transition emits /approvals/ or omits ?governance_request=",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "tests/decision_recovery.rs::cloud_gate_rejects_bare_click_and_accepts_verified_cloud_receipt",
+        "tests/decision_recovery.rs::propodus_portal_deeplink_matches_admin_js_contract"
+      ]
     }
   },
   "checkpoints": [
@@ -119,6 +127,11 @@
       "id": "cp-01",
       "summary": "Initialize approved plan and falsifiable claims for Decapod #2294 authorization contract alignment",
       "input_digest": "sha256:f9a495bc5a77a505f7c966c4e3e272644a7a5a11db62dd0da1f3195b2c2bf043"
+    },
+    {
+      "id": "cp-22",
+      "summary": "Record spec reviews, supported claims, and trajectory evidence for Decapod #2294 auth contract alignment",
+      "input_digest": "sha256:c0b2f7f5298c981a61130bf37306342e54cf8bae04e00eaf9c34562ba10d54c5"
     }
   ],
   "intents": {
@@ -161,6 +174,40 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Documented Propodus Portal deep-link construction and decapod govern policy consume wiring before checkpoint_and_validate",
+          "reviewed_code_fingerprint": "4b11fc5987712f9b55f79f41dacf03801c56ba575453d79bcbe85f023949d4fb",
+          "reviewed_diff_fingerprint": "d22eeaff9cb1960165e28e5b6067f5c3c1871e34ce303830a2819a45a8c71b0d",
+          "spec_material_hash": "c612b1eaf36ec8c4d091572c48b7a3c4aa82481a879739953f0d47c2b14dba82"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Documented DecisionReceipt.policy_receipt_envelope, DecisionBody aliases, LOCAL_AUTHORITY_RECEIPT_REQUIRED, and ?governance_request=&project_id= consent_url",
+          "reviewed_code_fingerprint": "4b11fc5987712f9b55f79f41dacf03801c56ba575453d79bcbe85f023949d4fb",
+          "reviewed_diff_fingerprint": "d22eeaff9cb1960165e28e5b6067f5c3c1871e34ce303830a2819a45a8c71b0d",
+          "spec_material_hash": "a576d4b0e162c1c87e4e84a1f0dcd1db236623e6422d2eff2685bf742f05e335"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Operational runbooks unchanged; only generated codebase attestation refreshed",
+          "reviewed_code_fingerprint": "4b11fc5987712f9b55f79f41dacf03801c56ba575453d79bcbe85f023949d4fb",
+          "reviewed_diff_fingerprint": "d22eeaff9cb1960165e28e5b6067f5c3c1871e34ce303830a2819a45a8c71b0d",
+          "spec_material_hash": "6ba66b5027c6e370c45928b65af8bb2ed7547061ffa35ba45dfc776d8a9a8910"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Documented fail-closed local_webauthn receipt enforcement, Cloud verification preservation, and basic-trust agent identity for govern policy consume",
+          "reviewed_code_fingerprint": "4b11fc5987712f9b55f79f41dacf03801c56ba575453d79bcbe85f023949d4fb",
+          "reviewed_diff_fingerprint": "d22eeaff9cb1960165e28e5b6067f5c3c1871e34ce303830a2819a45a8c71b0d",
+          "spec_material_hash": "d131afadc414ebc213ad9bee7bc3a148e733bcbc4a4e4353d24e44c22c24b193"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Align Pincher with Decapod #2294 native local WebAuthn and Cloud receipt-consumption authorization contract",
@@ -169,15 +216,28 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796899190Z"
+      "updated_at": "1796900204Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:eba4b9898d90adb63181945c9d412a8da2e8fa8846379d20029a073f8372dcb8",
-      "checks": [],
-      "current_phase": "intent",
+      "artifact_hash": "sha256:d2a81d87ca43ff67f2135fee5a09986b843f7c37199376305aa15e2c6fe69e17",
+      "checks": [
+        {
+          "name": "cargo-clippy",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-test",
+          "status": "passed"
+        }
+      ],
+      "current_phase": "verify",
       "custody": {
         "events": [
           {
@@ -191,21 +251,95 @@
             "intent_id": "intent:change_01M9FRBFZY1BW2DPKFM1NSFC26",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01M9FRBG3KJCB9C44H1DJS1K65",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01M9FRBFZY1BW2DPKFM1NSFC26",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01M9FRBG3KJCB9C44H1DJS1K65": {
+            "evidence_only": true,
+            "id": "branch_01M9FRBG3KJCB9C44H1DJS1K65",
+            "intent_id": "intent:change_01M9FRBFZY1BW2DPKFM1NSFC26",
+            "steps": [
+              {
+                "action": "verify",
+                "command": "cargo fmt --check",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "src/host_contract.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "tests/decision_recovery.rs",
+                  "src/host_contract.rs",
+                  "src/kernel_adapter.rs",
+                  "src/lib.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "tests/decision_recovery.rs",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "60/60 tests passed across unit, authority_parity, decision_recovery, governed_run_contract, provider_and_init, and runtime_mvp"
+                ],
+                "proof_refs": [
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "cargo-test"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
-      "declared_commands": [],
+      "declared_commands": [
+        "cargo clippy --all-targets -- -D warnings",
+        "cargo fmt --check",
+        "cargo test",
+        "decapod govern artifacts verify-checkpoints --base-branch origin/main",
+        "decapod rpc --op specs.refresh"
+      ],
       "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [],
+      "evidence": [
+        "60/60 tests passed across unit, authority_parity, decision_recovery, governed_run_contract, provider_and_init, and runtime_mvp"
+      ],
+      "inspected_files": [
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "tests/decision_recovery.rs"
+      ],
       "intent_id": "intent:change_01M9FRBFZY1BW2DPKFM1NSFC26",
-      "modified_files": [],
+      "modified_files": [
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/SECURITY.md",
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/lib.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "tests/decision_recovery.rs"
+      ],
       "next_transitions": [
-        "Refine plan and declare falsifiable checks"
+        "Refine plan and declare falsifiable checks",
+        "Run decapod validate and push branch to origin"
       ],
       "repo_scope": [
         "root"
