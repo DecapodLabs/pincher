@@ -105,17 +105,37 @@
     "claim-bounded-retry-poison": {
       "statement": "Bounded retry policies by WorkClass classify transient vs permanent vs uncertain-effect failures deterministically, never auto-retry permanent or uncertain side effects without reconciliation, preserve original failure causes and remediation across transitions, and quarantine poison work fail-closed.",
       "falsifier": "Any unbounded retry, silent retry of permanent/uncertain side effects, lost original failure cause, or unquarantined poison work resuming.",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "tests/resume_cancel_retry_idempotency.rs::permanent_failures_never_retry",
+        "tests/resume_cancel_retry_idempotency.rs::poison_work_quarantines_after_threshold_and_preserves_original_failure",
+        "tests/resume_cancel_retry_idempotency.rs::retry_policy_rejects_unbounded_or_unsafe_configurations",
+        "tests/resume_cancel_retry_idempotency.rs::runtime_bounded_provider_retry_poison_quarantine_and_cancel_preserves_failed",
+        "tests/resume_cancel_retry_idempotency.rs::transient_failures_retry_boundedly_by_work_class_and_preserve_observability",
+        "tests/resume_cancel_retry_idempotency.rs::uncertain_effect_fails_closed_without_reconciliation_and_adopts_verified_applied"
+      ]
     },
     "claim-cancel-idempotency": {
       "statement": "Cooperative cancellation and idempotency enforcement remain typed and visible across duplicate submissions, key conflicts, and in-flight race conditions without duplicating authorized side effects or overwriting terminal authority.",
       "falsifier": "Any duplicate provider/tool side effect on replay or retry, silent idempotency key conflict, or terminal Ready/HandedOff authority overwritten by a late cancel.",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "tests/resume_cancel_retry_idempotency.rs::cancellation_before_start_and_before_effect_is_typed_and_provider_free",
+        "tests/resume_cancel_retry_idempotency.rs::cancellation_racing_after_provider_preserves_proposal_and_resumes_without_duplicate_inference",
+        "tests/resume_cancel_retry_idempotency.rs::resume_after_validation_transient_failure_reuses_proposal_without_duplicating_provider",
+        "tests/resume_cancel_retry_idempotency.rs::table_driven_idempotency_replay_conflict_and_correlation_preservation"
+      ]
     },
     "claim-resume-authority": {
       "statement": "Blocked or stopped governed runs resume only after fresh authoritative Decapod custody, context, interlock, and approval readback without silently altering custody or scope, and reject stale, denied, duplicate, or foreign approvals.",
       "falsifier": "Any test where resume succeeds with mutated custody/scope, unapproved/denied/stale/foreign approval, or without fresh Decapod readback.",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "tests/resume_cancel_retry_idempotency.rs::blocked_approval_resumes_only_after_fresh_decapod_approval_granted",
+        "tests/resume_cancel_retry_idempotency.rs::resume_cannot_change_custody_or_scope_silently",
+        "tests/resume_cancel_retry_idempotency.rs::resume_rejects_stale_foreign_duplicate_and_denied_approvals",
+        "tests/resume_cancel_retry_idempotency.rs::runtime_refuses_resume_while_approval_pending_and_deduplicates_mutating_tools"
+      ]
     }
   },
   "checkpoints": [
@@ -123,6 +143,11 @@
       "id": "cp-00",
       "summary": "Initialize governance plan, trajectory, and claims for issue #8",
       "input_digest": "sha256:6301e2ba6fc9b5dd9a4a9446cf1fe5633d73eea44d46ade776d754c2f7c933be"
+    },
+    {
+      "id": "cp-20",
+      "summary": "Record spec reviews, supported claims, trajectory, and cumulative checkpoint for issue #8",
+      "input_digest": "sha256:5d410e9ccafa9d01272be4d969ed47864c4a19f52cf2776e1df9e106782f7d45"
     }
   ],
   "intents": {
@@ -162,6 +187,40 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Documented governed_run continuation, WorkClass retry policy, uncertain-effect reconciliation, poison quarantine, cancellation-race preservation, IdempotencyLedger, and PincherRuntime hardening for issue #8",
+          "reviewed_code_fingerprint": "50afd1d886ad9576b740894333910efa2b5600664d0b8d864fc08ceae6de8e70",
+          "reviewed_diff_fingerprint": "0d740d415de7d0b6f4d010162f8f04cc523f0b6df429cbdcaeb7b65a62134cd2",
+          "spec_material_hash": "bb1ea21304fb8c14488e7a322cebf128ce35c22cfbe73d2521df747f3b17fa40"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Documented new governed_run public continuation/retry/cancellation/idempotency/escalation APIs, PincherRuntime policy builders, and ApiError::from_runtime mapping on cancel/resume HTTP routes",
+          "reviewed_code_fingerprint": "50afd1d886ad9576b740894333910efa2b5600664d0b8d864fc08ceae6de8e70",
+          "reviewed_diff_fingerprint": "0d740d415de7d0b6f4d010162f8f04cc523f0b6df429cbdcaeb7b65a62134cd2",
+          "spec_material_hash": "f885b64c44820d35c393325aa61048bce5f5627324e6fcf4f52009819c3b18bd"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Documented bounded WorkClass retry policies, uncertain-effect reconciliation, poison-work quarantine, and idempotent restart/tool deduplication operational behavior",
+          "reviewed_code_fingerprint": "50afd1d886ad9576b740894333910efa2b5600664d0b8d864fc08ceae6de8e70",
+          "reviewed_diff_fingerprint": "0d740d415de7d0b6f4d010162f8f04cc523f0b6df429cbdcaeb7b65a62134cd2",
+          "spec_material_hash": "b83c31999a772857803c6ab622b5d3d856d0093bbfedaec1a640051ef185e6fe"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Documented resume custody/scope immutability, stale/foreign/duplicate/denied approval rejection, APPROVAL_REQUIRED fail-closed resume guard, IdempotencyConflict, and RUN_POISONED quarantine",
+          "reviewed_code_fingerprint": "50afd1d886ad9576b740894333910efa2b5600664d0b8d864fc08ceae6de8e70",
+          "reviewed_diff_fingerprint": "0d740d415de7d0b6f4d010162f8f04cc523f0b6df429cbdcaeb7b65a62134cd2",
+          "spec_material_hash": "4465088c596e435b05e61ed1d6cce3e9ee658c88f87d02881fdc85666786d7d5"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Implement approval resume, cooperative run-stop, bounded retries, poison handling, and idempotency (#8)",
@@ -170,13 +229,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796922949Z"
+      "updated_at": "1796923014Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:43bee2601e255a66fc1b319af65804bb76d01531fa161df86e78f22a968f0eb8",
+      "artifact_hash": "sha256:360b1b9b30ea4fd5bcb3b9da0a780ab4e6aa3d28ad80fcfb4710e28561b0248f",
       "checks": [],
       "current_phase": "intent",
       "custody": {
@@ -199,10 +258,17 @@
             "intent_id": "intent:change_01M9GF878HYVXBM1YZ0ZATMK87",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01M9GF87D6TESR10Y5QWNHBF9C",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01M9GF878HYVXBM1YZ0ZATMK87",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01M9GF87D6TESR10Y5QWNHBF9C": {
@@ -227,6 +293,28 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "src/governed_run.rs",
+                  "src/lib.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "tests/resume_cancel_retry_idempotency.rs",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md"
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
@@ -244,7 +332,18 @@
         "tests/governed_run_contract.rs"
       ],
       "intent_id": "intent:change_01M9GF878HYVXBM1YZ0ZATMK87",
-      "modified_files": [],
+      "modified_files": [
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        ".decapod/managed/specs/SECURITY.md",
+        "src/governed_run.rs",
+        "src/lib.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "tests/resume_cancel_retry_idempotency.rs"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
