@@ -1,7 +1,7 @@
 # Architecture
 
 ## Direction
-Pincher (`v0.3.1`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod = "=0.180.4"`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` against the exact same separately installed `decapod v0.180.4` binary for strict CLI/RPC transport parity (`#18`) and independent Local/Cloud decision consumption + autonomous Decapod recovery (`#19`) with zero fallback to native.
+Pincher (`v0.3.2`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod = "=0.180.4"`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` against the exact same separately installed `decapod v0.180.4` binary for strict CLI/RPC transport parity (`#18`), independent Local/Cloud decision consumption + autonomous Decapod recovery (`#19`), Decapod `#2294` native local WebAuthn + Cloud receipt-consumption alignment (PR `#23`), and authoritative approval resume / cooperative cancellation / bounded retry / poison quarantine / idempotency (`#8`, PR `#24`) with zero fallback to native, governed under the released Decapod `v0.184.0` baseline.
 
 ## Current Facts
 - Compiles `decapod_kernel` `v0.180.4` natively via Cargo without requiring an external `decapod` executable on `PATH`, and dispatches supervised `DECAPOD_VALIDATE_WORKER=1` / `__project-check-worker` invocations in `src/main.rs` directly to `decapod_kernel::run()` for multi-actor validation isolation without process-global env mutation.
@@ -39,7 +39,7 @@ Amnion TUI / Darkmatter Bridge
 - Tokio async runtime managing concurrent per-repo runs with per-run `AtomicBool` cooperative cancellation, broadcast SSE fan-out, deterministic `CancellationToken` race handling in `src/governed_run.rs`, and graceful `SIGINT`/`SIGTERM` shutdown cancelling active runs cleanly without downgrading terminal `Ready`/`Failed`/`HandedOff` authority.
 
 ## Deployment Topology
-- Ships both as a standalone Rust binary/crate and as a version-pinned, SHA-256-verified executable embedded inside Darkmatter (`internal/bundle/`).
+- Ships `v0.3.2` both as a standalone Rust binary/crate (`cargo build --release --locked`, `aarch64-apple-darwin` release asset `pincher` + `pincher-v0.3.2-darwin-arm64.sha256`) and as a version-pinned, SHA-256-verified executable embedded inside Darkmatter (`internal/bundle/`), with repository governance entrypoints and managed Dockerfile pinned to released Decapod `v0.184.0`.
 
 ## Data and Contracts
 - `pincher.host.v1` JSONL/SSE envelopes (`src/host_contract.rs`), `pincher.governed-run` v1.0.0 engine (`src/governed_run.rs`), 11 shared fixtures (`fixtures/host_contract_v1/`), and 0600 user-scoped `~/.config/pincher/provider.json`.
@@ -82,7 +82,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `6466a3e1098343c92060b0a0df3eb58c3a9f4d4b4c387e04b195ac76ddfbb4bc`
+- Repository signal fingerprint: `d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (6 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
