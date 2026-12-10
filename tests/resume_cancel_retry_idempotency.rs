@@ -2,7 +2,7 @@ use pincher::governed_run::*;
 use pincher::host_contract::{
     EgressScope, HostRunState, ProviderErrorKind, RunEventStore, event_types,
 };
-use pincher::kernel_adapter::NativeDecapodAdapter;
+use pincher::kernel_adapter::{GovernanceKernel, NativeDecapodAdapter};
 use pincher::provider::{
     ChatMessage, DeltaCallback, ModelCompletion, ModelProvider, ModelToolCall, ProviderCallError,
     ProviderFuture, ProviderStatus, ScriptedProvider, ScriptedTurn, ToolDefinition,
@@ -1343,9 +1343,10 @@ fn table_driven_idempotency_replay_conflict_and_correlation_preservation() {
 
 fn init_temp_git_repo() -> TempDir {
     let dir = TempDir::new().expect("tempdir");
+    let root = dir.path();
     let run_git = |args: &[&str]| {
         let status = Command::new("git")
-            .current_dir(dir.path())
+            .current_dir(root)
             .args(args)
             .status()
             .expect("git");
@@ -1354,9 +1355,17 @@ fn init_temp_git_repo() -> TempDir {
     run_git(&["init", "-b", "main"]);
     run_git(&["config", "user.email", "pincher-test@example.com"]);
     run_git(&["config", "user.name", "Pincher Test"]);
-    std::fs::write(dir.path().join("README.md"), "# Test Repo\n").unwrap();
-    std::fs::write(dir.path().join("app.txt"), "value=initial\n").unwrap();
-    run_git(&["add", "."]);
+    std::fs::write(root.join("README.md"), "# Test Repo\n").unwrap();
+    std::fs::write(root.join("app.txt"), "value=initial\n").unwrap();
+    let bootstrap = NativeDecapodAdapter::new("bootstrap-init");
+    bootstrap
+        .ensure_local_repo_initialized(root, true)
+        .expect("bootstrap local decapod repo");
+    run_git(&["add", "-A"]);
+    let _ = Command::new("git")
+        .current_dir(root)
+        .args(["reset", "-q", "HEAD", "--", ".decapod/data"])
+        .status();
     run_git(&["commit", "-m", "initial commit"]);
     dir
 }
