@@ -1,0 +1,75 @@
+{
+  "schema_version": "decapod.adapter-envelopes.v1",
+  "decapod_version": "0.180.4",
+  "port_method": "unsupported_operations",
+  "cases": [
+    {
+      "case_name": "unknown_op_envelope",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "rpc_response": {
+          "id": "01M9GED459X1TZ3V2K782Z8BXZ",
+          "success": false,
+          "receipt": {
+            "op": "capabilities",
+            "timestamp": "1796922052Z",
+            "inputs_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "outputs_hash": "ca00fccfb408989eddc401062c4d1219a6aceb6b9b55412357f1790862e8f178"
+          },
+          "allowed_next_ops": [],
+          "blocked_by": [
+            {
+              "kind": "validation_failed",
+              "message": "Unknown operation: capabilities",
+              "resolve_hint": "Requested operation or capability is unsupported in this context; no automated recovery applies."
+            }
+          ],
+          "error": {
+            "code": "unknown_op",
+            "message": "Unknown operation: capabilities",
+            "details": {
+              "failure_class": "unsupported_no_recovery",
+              "recovery_mode": "no_supported_recovery",
+              "retry_safe": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_name": "unsupported_operation_code",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "rpc_response": {
+          "id": "01M9GED459X1TZ3V2K782Z8BY0",
+          "success": false,
+          "receipt": {
+            "op": "workunit.init",
+            "timestamp": "1796922053Z",
+            "inputs_hash": "1111",
+            "outputs_hash": "2222"
+          },
+          "allowed_next_ops": [],
+          "error": {
+            "code": "unsupported_operation",
+            "message": "Operation `workunit.init` is not supported by this Decapod binary"
+          }
+        }
+      }
+    },
+    {
+      "case_name": "leading_session_notice_with_unknown_op",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "raw_stdout": "session: auto-acquired for agent 'antigravity-pincher-7'.\n{\"id\":\"01M9GED459X1TZ3V2K782Z8BY1\",\"success\":false,\"receipt\":{\"op\":\"future.op\",\"timestamp\":\"1796922054Z\",\"inputs_hash\":\"aa\",\"outputs_hash\":\"bb\"},\"allowed_next_ops\":[],\"error\":{\"code\":\"unknown_op\",\"message\":\"Unknown operation: future.op\"}}"
+      }
+    },
+    {
+      "case_name": "plain_prose_non_json",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "raw_stdout": "Decapod succeeded! Everything looks great."
+      }
+    }
+  ]
+}
