@@ -148,6 +148,11 @@
       "id": "cp-20",
       "summary": "Record spec reviews, supported claims, trajectory, and cumulative checkpoint for issue #8",
       "input_digest": "sha256:5d410e9ccafa9d01272be4d969ed47864c4a19f52cf2776e1df9e106782f7d45"
+    },
+    {
+      "id": "cp-31",
+      "summary": "Re-bind spec reviews and cumulative checkpoint after EngineCtx borrow split",
+      "input_digest": "sha256:7236c50e464741ec3a8d92b04d3349ef866c32e63248b0b68acd3a9fd2b7fcef"
     }
   ],
   "intents": {
@@ -192,32 +197,32 @@
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Documented governed_run continuation, WorkClass retry policy, uncertain-effect reconciliation, poison quarantine, cancellation-race preservation, IdempotencyLedger, and PincherRuntime hardening for issue #8",
-          "reviewed_code_fingerprint": "50afd1d886ad9576b740894333910efa2b5600664d0b8d864fc08ceae6de8e70",
-          "reviewed_diff_fingerprint": "0d740d415de7d0b6f4d010162f8f04cc523f0b6df429cbdcaeb7b65a62134cd2",
+          "reviewed_code_fingerprint": "8ea129e5b16273de5f01b6771bc645f9b44b790987de4a43f674fce413432902",
+          "reviewed_diff_fingerprint": "2b0fc44984ba0366b83bcfc0bc70eb5332da1ac2cff0311c1b8a2250fea5936d",
           "spec_material_hash": "bb1ea21304fb8c14488e7a322cebf128ce35c22cfbe73d2521df747f3b17fa40"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Documented new governed_run public continuation/retry/cancellation/idempotency/escalation APIs, PincherRuntime policy builders, and ApiError::from_runtime mapping on cancel/resume HTTP routes",
-          "reviewed_code_fingerprint": "50afd1d886ad9576b740894333910efa2b5600664d0b8d864fc08ceae6de8e70",
-          "reviewed_diff_fingerprint": "0d740d415de7d0b6f4d010162f8f04cc523f0b6df429cbdcaeb7b65a62134cd2",
+          "reviewed_code_fingerprint": "8ea129e5b16273de5f01b6771bc645f9b44b790987de4a43f674fce413432902",
+          "reviewed_diff_fingerprint": "2b0fc44984ba0366b83bcfc0bc70eb5332da1ac2cff0311c1b8a2250fea5936d",
           "spec_material_hash": "f885b64c44820d35c393325aa61048bce5f5627324e6fcf4f52009819c3b18bd"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Documented bounded WorkClass retry policies, uncertain-effect reconciliation, poison-work quarantine, and idempotent restart/tool deduplication operational behavior",
-          "reviewed_code_fingerprint": "50afd1d886ad9576b740894333910efa2b5600664d0b8d864fc08ceae6de8e70",
-          "reviewed_diff_fingerprint": "0d740d415de7d0b6f4d010162f8f04cc523f0b6df429cbdcaeb7b65a62134cd2",
+          "reviewed_code_fingerprint": "8ea129e5b16273de5f01b6771bc645f9b44b790987de4a43f674fce413432902",
+          "reviewed_diff_fingerprint": "2b0fc44984ba0366b83bcfc0bc70eb5332da1ac2cff0311c1b8a2250fea5936d",
           "spec_material_hash": "b83c31999a772857803c6ab622b5d3d856d0093bbfedaec1a640051ef185e6fe"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Documented resume custody/scope immutability, stale/foreign/duplicate/denied approval rejection, APPROVAL_REQUIRED fail-closed resume guard, IdempotencyConflict, and RUN_POISONED quarantine",
-          "reviewed_code_fingerprint": "50afd1d886ad9576b740894333910efa2b5600664d0b8d864fc08ceae6de8e70",
-          "reviewed_diff_fingerprint": "0d740d415de7d0b6f4d010162f8f04cc523f0b6df429cbdcaeb7b65a62134cd2",
+          "reviewed_code_fingerprint": "8ea129e5b16273de5f01b6771bc645f9b44b790987de4a43f674fce413432902",
+          "reviewed_diff_fingerprint": "2b0fc44984ba0366b83bcfc0bc70eb5332da1ac2cff0311c1b8a2250fea5936d",
           "spec_material_hash": "4465088c596e435b05e61ed1d6cce3e9ee658c88f87d02881fdc85666786d7d5"
         }
       ],
@@ -229,7 +234,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796923014Z"
+      "updated_at": "1796923743Z"
     },
     "trajectory": {
       "active_boundaries": [
