@@ -623,6 +623,7 @@ fn run_binary_free_child_test(child_test_name: &str, agent_id: &str) {
         .env("PATH", &clean_path)
         .env("DECAPOD_AGENT_ID", agent_id)
         .env_remove("DECAPOD_SESSION_PASSWORD")
+        .env_remove("DECAPOD_NATIVE_PROOF_ACTIVE")
         .env_remove("DECAPOD_VALIDATE_SKIP_GIT_GATES")
         .env_remove("DECAPOD_VALIDATE_SKIP_TOOLING_GATES")
         .env_remove("DECAPOD_VALIDATE_SKIP_FINGERPRINT_GATES")
