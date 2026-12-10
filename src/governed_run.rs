@@ -1711,6 +1711,12 @@ where
             return self.failed_without_started_run(request, failure);
         }
 
+        let ctx = EngineCtx {
+            control_plane: &self.control_plane,
+            provider: &self.provider,
+            retry_policy: &self.retry_policy,
+            poison_policy: &self.poison_policy,
+        };
         let mut session = RunSession::new(request.clone(), &self.source, &mut self.event_sink);
         session.snapshot.attempt_count = 1;
         session.emit_state(RunState::Prepared)?;
@@ -1739,13 +1745,13 @@ where
                 WorkClass::ControlPlaneRead,
                 ErrorDisposition::Permanent,
                 failure,
-                &self.poison_policy,
+                ctx.poison_policy,
             )?;
             self.ledger.record(&request, &outcome);
             return Ok(outcome);
         }
 
-        let outcome = self.execute_pipeline(session, None, cancel)?;
+        let outcome = Self::execute_pipeline(&ctx, session, None, cancel)?;
         self.ledger.record(&request, &outcome);
         Ok(outcome)
     }
@@ -1853,12 +1859,23 @@ where
         };
 
         let request = prev_snapshot.request.clone();
+        let ledger_poisoned = self.ledger.is_poisoned(&request.idempotency_key);
+        let committed_from_ledger = self
+            .ledger
+            .committed_proposal(&request.idempotency_key)
+            .cloned();
+        let ctx = EngineCtx {
+            control_plane: &self.control_plane,
+            provider: &self.provider,
+            retry_policy: &self.retry_policy,
+            poison_policy: &self.poison_policy,
+        };
         let mut session =
             RunSession::from_existing(prev_snapshot, &self.source, &mut self.event_sink);
 
         // 1. Quarantined poison work fails closed before touching control plane or provider.
         if session.snapshot.poison.is_some()
-            || self.ledger.is_poisoned(&request.idempotency_key)
+            || ledger_poisoned
             || matches!(session.snapshot.failure, Some(RunFailure::Poisoned { .. }))
         {
             let original_code = session
@@ -1959,7 +1976,7 @@ where
         let uncertain_class = Self::pending_uncertain_work_class(&session.snapshot);
         if let Some(work_class) = uncertain_class {
             // Re-validate custody first so reconciler receives authoritative custody evidence.
-            let custody = match self.read_custody_bounded(&mut session, cancel)? {
+            let custody = match Self::read_custody_bounded(&ctx, &mut session, cancel)? {
                 StepResult::Ok(custody) => custody,
                 StepResult::Done(outcome) => {
                     self.ledger.record(&request, &outcome);
@@ -2059,12 +2076,12 @@ where
 
         // Preserve any previously committed proposal from the ledger if snapshot did not retain it.
         if session.snapshot.proposal.is_none()
-            && let Some(committed) = self.ledger.committed_proposal(&request.idempotency_key)
+            && let Some(committed) = committed_from_ledger
         {
-            session.snapshot.proposal = Some(committed.clone());
+            session.snapshot.proposal = Some(committed);
         }
 
-        let outcome = self.execute_pipeline(session, Some(&resume_request), cancel)?;
+        let outcome = Self::execute_pipeline(&ctx, session, Some(&resume_request), cancel)?;
         self.ledger.record(&request, &outcome);
         Ok(outcome)
     }
@@ -2127,13 +2144,13 @@ where
     }
 
     fn execute_pipeline(
-        &mut self,
+        ctx: &EngineCtx<'_, C, P>,
         mut session: RunSession<'_>,
         resume_request: Option<&ResumeRequest>,
         cancel: &CancellationToken,
     ) -> Result<RunOutcome, RunError> {
         // 1. Fresh authoritative custody readback.
-        let custody = match self.read_custody_bounded(&mut session, cancel)? {
+        let custody = match Self::read_custody_bounded(ctx, &mut session, cancel)? {
             StepResult::Ok(custody) => custody,
             StepResult::Done(outcome) => return Ok(outcome),
         };
@@ -2145,7 +2162,7 @@ where
                 WorkClass::ControlPlaneRead,
                 ErrorDisposition::Permanent,
                 failure,
-                &self.poison_policy,
+                ctx.poison_policy,
             );
         }
         if !custody.workspace_allowed {
@@ -2161,7 +2178,7 @@ where
                         "enter the Decapod-approved isolated workspace",
                     )),
                 },
-                &self.poison_policy,
+                ctx.poison_policy,
             );
         }
 
@@ -2177,7 +2194,7 @@ where
         }
 
         // 2. Fresh authoritative context readback.
-        let context = match self.read_context_bounded(&mut session, &custody, cancel)? {
+        let context = match Self::read_context_bounded(ctx, &mut session, &custody, cancel)? {
             StepResult::Ok(context) => context,
             StepResult::Done(outcome) => return Ok(outcome),
         };
@@ -2199,7 +2216,8 @@ where
 
         // 3. Fresh authoritative interlock evaluation.
         let interlocks =
-            match self.evaluate_interlocks_bounded(&mut session, &custody, &context, cancel)? {
+            match Self::evaluate_interlocks_bounded(ctx, &mut session, &custody, &context, cancel)?
+            {
                 StepResult::Ok(decision) => decision,
                 StepResult::Done(outcome) => return Ok(outcome),
             };
@@ -2233,10 +2251,11 @@ where
         }
 
         // 4. Fresh authoritative approval status readback.
-        let approval = match self.read_approval_bounded(&mut session, &custody, &context, cancel)? {
-            StepResult::Ok(status) => status,
-            StepResult::Done(outcome) => return Ok(outcome),
-        };
+        let approval =
+            match Self::read_approval_bounded(ctx, &mut session, &custody, &context, cancel)? {
+                StepResult::Ok(status) => status,
+                StepResult::Done(outcome) => return Ok(outcome),
+            };
 
         let was_blocked_for_approval = matches!(
             session.snapshot.blocked,
@@ -2261,7 +2280,7 @@ where
                                 "verify authoritative Decapod approval status before resuming",
                             )),
                         },
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     );
                 }
                 session.snapshot.blocked = None;
@@ -2285,7 +2304,7 @@ where
                                     "reject foreign or stale approval and re-read authoritative Decapod decision",
                                 )),
                             },
-                            &self.poison_policy,
+                            ctx.poison_policy,
                         );
                     }
                     if resume_req
@@ -2306,7 +2325,7 @@ where
                                     "obtain a fresh Decapod approval receipt for this work unit",
                                 )),
                             },
-                            &self.poison_policy,
+                            ctx.poison_policy,
                         );
                     }
                 }
@@ -2363,7 +2382,8 @@ where
             )?;
             existing_proposal
         } else {
-            let inferred = match self.infer_bounded(&mut session, &custody, &context, cancel)? {
+            let inferred = match Self::infer_bounded(ctx, &mut session, &custody, &context, cancel)?
+            {
                 StepResult::Ok(proposal) => proposal,
                 StepResult::Done(outcome) => return Ok(outcome),
             };
@@ -2389,7 +2409,8 @@ where
 
         // 6. Authoritative validation (always re-checked unless verified applied by reconciler).
         let validation =
-            match self.validate_bounded(&mut session, &custody, &context, &proposal, cancel)? {
+            match Self::validate_bounded(ctx, &mut session, &custody, &context, &proposal, cancel)?
+            {
                 StepResult::Ok(validation) => validation,
                 StepResult::Done(outcome) => return Ok(outcome),
             };
@@ -2405,7 +2426,7 @@ where
                         "resolve the failed Decapod validation gate",
                     )),
                 },
-                &self.poison_policy,
+                ctx.poison_policy,
             );
         }
 
@@ -2420,10 +2441,11 @@ where
         }
 
         // 7. Authoritative proof acquisition.
-        let proof = match self.obtain_proof_bounded(&mut session, &custody, &validation, cancel)? {
-            StepResult::Ok(proof) => proof,
-            StepResult::Done(outcome) => return Ok(outcome),
-        };
+        let proof =
+            match Self::obtain_proof_bounded(ctx, &mut session, &custody, &validation, cancel)? {
+                StepResult::Ok(proof) => proof,
+                StepResult::Done(outcome) => return Ok(outcome),
+            };
         session.snapshot.proof = Some(proof.clone());
         if !proof.backed {
             return session.finish_failure(
@@ -2436,7 +2458,7 @@ where
                         "resolve the missing or failed Decapod proof gate",
                     )),
                 },
-                &self.poison_policy,
+                ctx.poison_policy,
             );
         }
 
@@ -2457,14 +2479,11 @@ where
     }
 
     fn read_custody_bounded(
-        &self,
+        ctx: &EngineCtx<'_, C, P>,
         session: &mut RunSession<'_>,
         cancel: &CancellationToken,
     ) -> Result<StepResult<CustodyEvidence>, RunError> {
-        let budget = self
-            .retry_policy
-            .budget(WorkClass::ControlPlaneRead)
-            .clone();
+        let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
         let binding = session.snapshot.request.custody.clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
@@ -2478,7 +2497,7 @@ where
                     )?,
                 ));
             }
-            match self.control_plane.validate_custody(&binding) {
+            match ctx.control_plane.validate_custody(&binding) {
                 Ok(custody) => return Ok(StepResult::Ok(custody)),
                 Err(error) => {
                     let disposition = error.disposition();
@@ -2498,7 +2517,7 @@ where
                         disposition,
                         error.to_string(),
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )? {
                         return Ok(StepResult::Done(done));
                     }
@@ -2509,15 +2528,12 @@ where
     }
 
     fn read_context_bounded(
-        &self,
+        ctx: &EngineCtx<'_, C, P>,
         session: &mut RunSession<'_>,
         custody: &CustodyEvidence,
         cancel: &CancellationToken,
     ) -> Result<StepResult<ContextEvidence>, RunError> {
-        let budget = self
-            .retry_policy
-            .budget(WorkClass::ControlPlaneRead)
-            .clone();
+        let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
         let intent_id = session.snapshot.request.intent_id.clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
@@ -2531,7 +2547,7 @@ where
                     )?,
                 ));
             }
-            match self.control_plane.resolve_context(custody, &intent_id) {
+            match ctx.control_plane.resolve_context(custody, &intent_id) {
                 Ok(context) if context.resolved => return Ok(StepResult::Ok(context)),
                 Ok(_) => {
                     let failure = RunFailure::Context {
@@ -2544,7 +2560,7 @@ where
                         WorkClass::ControlPlaneRead,
                         ErrorDisposition::Permanent,
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )?));
                 }
                 Err(error) => {
@@ -2562,7 +2578,7 @@ where
                         disposition,
                         error.to_string(),
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )? {
                         return Ok(StepResult::Done(done));
                     }
@@ -2573,16 +2589,13 @@ where
     }
 
     fn evaluate_interlocks_bounded(
-        &self,
+        ctx: &EngineCtx<'_, C, P>,
         session: &mut RunSession<'_>,
         custody: &CustodyEvidence,
         context: &ContextEvidence,
         cancel: &CancellationToken,
     ) -> Result<StepResult<InterlockDecision>, RunError> {
-        let budget = self
-            .retry_policy
-            .budget(WorkClass::ControlPlaneRead)
-            .clone();
+        let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
                 return Ok(StepResult::Done(
@@ -2595,7 +2608,7 @@ where
                     )?,
                 ));
             }
-            match self.control_plane.evaluate_interlocks(custody, context) {
+            match ctx.control_plane.evaluate_interlocks(custody, context) {
                 Ok(decision) => return Ok(StepResult::Ok(decision)),
                 Err(error) => {
                     let disposition = error.disposition();
@@ -2612,7 +2625,7 @@ where
                         disposition,
                         error.to_string(),
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )? {
                         return Ok(StepResult::Done(done));
                     }
@@ -2623,16 +2636,13 @@ where
     }
 
     fn read_approval_bounded(
-        &self,
+        ctx: &EngineCtx<'_, C, P>,
         session: &mut RunSession<'_>,
         custody: &CustodyEvidence,
         context: &ContextEvidence,
         cancel: &CancellationToken,
     ) -> Result<StepResult<ApprovalStatus>, RunError> {
-        let budget = self
-            .retry_policy
-            .budget(WorkClass::ControlPlaneRead)
-            .clone();
+        let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
                 return Ok(StepResult::Done(
@@ -2645,7 +2655,7 @@ where
                     )?,
                 ));
             }
-            match self.control_plane.approval_status(custody, context) {
+            match ctx.control_plane.approval_status(custody, context) {
                 Ok(status) => return Ok(StepResult::Ok(status)),
                 Err(error) => {
                     let disposition = error.disposition();
@@ -2662,7 +2672,7 @@ where
                         disposition,
                         error.to_string(),
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )? {
                         return Ok(StepResult::Done(done));
                     }
@@ -2673,13 +2683,13 @@ where
     }
 
     fn infer_bounded(
-        &self,
+        ctx: &EngineCtx<'_, C, P>,
         session: &mut RunSession<'_>,
         custody: &CustodyEvidence,
         context: &ContextEvidence,
         cancel: &CancellationToken,
     ) -> Result<StepResult<ProviderProposal>, RunError> {
-        let budget = self
+        let budget = ctx
             .retry_policy
             .budget(WorkClass::ProviderInference)
             .clone();
@@ -2703,7 +2713,7 @@ where
                 custody: custody.clone(),
                 context: context.clone(),
             };
-            match self.provider.infer(inference_request) {
+            match ctx.provider.infer(inference_request) {
                 Ok(proposal) => return Ok(StepResult::Ok(proposal)),
                 Err(ProviderError::Cancelled { reason }) => {
                     return Ok(StepResult::Done(session.finish_cancelled_in_place(
@@ -2727,7 +2737,7 @@ where
                         WorkClass::ProviderInference,
                         ErrorDisposition::UncertainEffect,
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )?));
                 }
                 Err(error) => {
@@ -2746,7 +2756,7 @@ where
                         disposition,
                         reason_text,
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )? {
                         return Ok(StepResult::Done(done));
                     }
@@ -2757,14 +2767,14 @@ where
     }
 
     fn validate_bounded(
-        &self,
+        ctx: &EngineCtx<'_, C, P>,
         session: &mut RunSession<'_>,
         custody: &CustodyEvidence,
         context: &ContextEvidence,
         proposal: &ProviderProposal,
         cancel: &CancellationToken,
     ) -> Result<StepResult<ValidationEvidence>, RunError> {
-        let budget = self.retry_policy.budget(WorkClass::Validation).clone();
+        let budget = ctx.retry_policy.budget(WorkClass::Validation).clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
                 return Ok(StepResult::Done(
@@ -2777,7 +2787,7 @@ where
                     )?,
                 ));
             }
-            match self.control_plane.validate(custody, context, proposal) {
+            match ctx.control_plane.validate(custody, context, proposal) {
                 Ok(validation) => return Ok(StepResult::Ok(validation)),
                 Err(error) => {
                     let disposition = error.disposition();
@@ -2809,7 +2819,7 @@ where
                         disposition,
                         reason_text,
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )? {
                         return Ok(StepResult::Done(done));
                     }
@@ -2820,13 +2830,13 @@ where
     }
 
     fn obtain_proof_bounded(
-        &self,
+        ctx: &EngineCtx<'_, C, P>,
         session: &mut RunSession<'_>,
         custody: &CustodyEvidence,
         validation: &ValidationEvidence,
         cancel: &CancellationToken,
     ) -> Result<StepResult<ProofEvidence>, RunError> {
-        let budget = self.retry_policy.budget(WorkClass::Proof).clone();
+        let budget = ctx.retry_policy.budget(WorkClass::Proof).clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
                 return Ok(StepResult::Done(
@@ -2839,7 +2849,7 @@ where
                     )?,
                 ));
             }
-            match self.control_plane.obtain_proof(custody, validation) {
+            match ctx.control_plane.obtain_proof(custody, validation) {
                 Ok(proof) => return Ok(StepResult::Ok(proof)),
                 Err(error) => {
                     let disposition = error.disposition();
@@ -2871,7 +2881,7 @@ where
                         disposition,
                         reason_text,
                         failure,
-                        &self.poison_policy,
+                        ctx.poison_policy,
                     )? {
                         return Ok(StepResult::Done(done));
                     }
@@ -3181,6 +3191,13 @@ where
         };
         Ok(RunOutcome::Failed(snapshot))
     }
+}
+
+struct EngineCtx<'a, C, P> {
+    control_plane: &'a C,
+    provider: &'a P,
+    retry_policy: &'a RetryPolicy,
+    poison_policy: &'a PoisonPolicy,
 }
 
 enum StepResult<T> {
