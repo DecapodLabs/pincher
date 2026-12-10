@@ -105,17 +105,31 @@
     "claim-12-binary-free-native-seam": {
       "statement": "NativeDecapodControlPlane and compiled pincher probe execute full Decapod #2214 library discovery, compatibility negotiation, Local init, session, custody, context, validation, repair, and exact-candidate proof with zero decapod executable on PATH and zero direct DB access.",
       "falsifier": "Any binary-free test fails, spawns an external decapod binary, or accesses .decapod/data/*.db directly.",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "cargo test --test native_decapod_control_plane_12",
+        "test_1_binary_free_e2e_governed_lifecycle_failed_check_repair_and_proof",
+        "test_4_compiled_pincher_binary_probe_without_decapod_on_path"
+      ]
     },
     "claim-12-native-process-parity": {
       "statement": "NativeDecapodControlPlane and ProcessDecapodControlPlane produce equivalent governance decisions against the same canonical .decapod/ repository state across custody, denial, context, interlocks, approvals, prompt safety, cancellation, validation/repair, and unsupported RPC operations, while explicitly reporting transport, build/host/kernel versions, and provider evidence kind.",
       "falsifier": "Native and process adapters diverge on any governing verdict or omit exact transport/version/provider provenance.",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "test_0_governed_run_operation_sequence_documents_all_boundaries",
+        "test_3_native_vs_process_control_plane_parity"
+      ]
     },
     "claim-12-negative-controls-fail-closed": {
       "statement": "Denied custody, incompatible kernel version, competing claims, stale evidence (dirty tree or moved HEAD), unsupported RPC operations, and cooperative cancellation all fail closed before provider inference (provider_calls == 0) and preserve observational host events.",
       "falsifier": "Provider is invoked past any gate, stale evidence obtains proof, or host events leak secrets/raw prompts.",
-      "status": "open"
+      "status": "supported",
+      "proof_refs": [
+        "test_2a_denied_custody_blocks_before_provider_inference",
+        "test_2b_stale_evidence_refused_on_dirty_tree_or_new_commit",
+        "test_2c_competing_claim_incompatible_version_cancellation_and_cold_resume"
+      ]
     }
   },
   "checkpoints": [
@@ -123,6 +137,11 @@
       "id": "cp-00",
       "summary": "Initialize approved plan, falsifiable claims, and trajectory for Pincher #12 atop origin/main",
       "input_digest": "sha256:6ab9f8957b4a7d9e886dd197a10aa9dea508a9243b1bc94726457fd6578ef167"
+    },
+    {
+      "id": "cp-23",
+      "summary": "Record 4 canonical spec reviews, supported claims, trajectory, and final cumulative checkpoint for Pincher #12",
+      "input_digest": "sha256:b83b57d125c7e73f977509367b64f9b9208da9ccc5c7cfa617f4d79c64fe9bc6"
     }
   ],
   "intents": {
@@ -165,6 +184,40 @@
         "cargo test"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Documented NativeDecapodControlPlane, ProcessDecapodControlPlane, pincher probe, and the 13-step per-run / per-consequential-action / per-exact-candidate kernel operation sequence (#12, #2273).",
+          "reviewed_code_fingerprint": "95428242c807efa758dcc502a2f4295e90e163a04a76deab9659f35317c49ff3",
+          "reviewed_diff_fingerprint": "781f2e1b4f2a509011deda356e8bec143eca1dc4a4833d19f8d70378d4343036",
+          "spec_material_hash": "abe76b013a547f839ac887b05e0330eaaedaf964ccf3895e22e19851e4d29d4d"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Documented pincher probe CLI subcommand and DecapodControlPlane native/process adapter types (DecapodTransport, AdapterProvenance, ControlPlaneProbeReport, KernelBoundaryScope, KernelOperationSpec, governed_run_operation_sequence).",
+          "reviewed_code_fingerprint": "95428242c807efa758dcc502a2f4295e90e163a04a76deab9659f35317c49ff3",
+          "reviewed_diff_fingerprint": "781f2e1b4f2a509011deda356e8bec143eca1dc4a4833d19f8d70378d4343036",
+          "spec_material_hash": "845675d008c2a6c6051c37676765f0736ff999c95faa889cb5c0b801fb60235f"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Documented pincher probe read-only repository discovery and kernel compatibility diagnostics.",
+          "reviewed_code_fingerprint": "95428242c807efa758dcc502a2f4295e90e163a04a76deab9659f35317c49ff3",
+          "reviewed_diff_fingerprint": "781f2e1b4f2a509011deda356e8bec143eca1dc4a4833d19f8d70378d4343036",
+          "spec_material_hash": "a3ee9327e052e0d0bbf3718b87f2e5264d28d9ebcee6a76fffd75a0ef2f38563"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Documented #12 library-seam isolation, zero direct DB access, stdin-only process RPC payloads, provider credential env scrubbing, Debug secret redaction, cooperative pre-effect cancellation, and STALE_EVIDENCE proof refusal.",
+          "reviewed_code_fingerprint": "95428242c807efa758dcc502a2f4295e90e163a04a76deab9659f35317c49ff3",
+          "reviewed_diff_fingerprint": "781f2e1b4f2a509011deda356e8bec143eca1dc4a4833d19f8d70378d4343036",
+          "spec_material_hash": "c2e48a13266949e07ccd78841f08b92fc3f98ff7445bc97a9244dc2c777ba421"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Prove compiled-in Decapod kernel through the governed-run port (#12, #2273)",
@@ -173,14 +226,32 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796928658Z"
+      "updated_at": "1796928688Z"
     },
     "trajectory": {
       "active_boundaries": [
         "No direct .decapod/data/*.db access, no credential forwarding, no auto-granted authority, no duplicate policy evaluation, strict 1-file-per-commit checkpoints, isolated worktree only."
       ],
-      "artifact_hash": "sha256:daa820c870f0726a8ea4430081f5d15c2a362dabb48b5ba464e6cb7e0b865841",
-      "checks": [],
+      "artifact_hash": "sha256:358b5a35e2148ffde2c158d298b298088033849ca082402b1a1a3403c0ae2cac",
+      "checks": [
+        {
+          "name": "cargo-clippy",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "native_decapod_control_plane_12",
+          "status": "passed"
+        },
+        {
+          "name": "prompt_safety_gate",
+          "status": "passed"
+        }
+      ],
+      "current_phase": "verification",
       "custody": {
         "events": [
           {
@@ -194,18 +265,95 @@
             "intent_id": "intent:run_pincher12_native",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:run_pincher12_native",
+            "event_id": "event:4",
+            "intent_id": "intent:run_pincher12_native",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "run_pincher12_native": {
+            "evidence_only": true,
+            "id": "run_pincher12_native",
+            "intent_id": "intent:run_pincher12_native",
+            "steps": [
+              {
+                "action": "verification",
+                "command": "cargo fmt --check",
+                "custody_event_id": "event:4",
+                "observations": [
+                  ".decapod/config.toml",
+                  "Cargo.toml",
+                  "src/governed_run.rs",
+                  "src/kernel_adapter.rs",
+                  "src/decapod/control_plane.rs",
+                  "src/decapod/native.rs",
+                  "src/decapod/process.rs",
+                  "src/decapod/mod.rs",
+                  "src/lib.rs",
+                  "src/main.rs",
+                  "tests/native_decapod_control_plane_12.rs",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  ".decapod/managed/specs/VALIDATION.md",
+                  "7/7 tests passed in tests/native_decapod_control_plane_12.rs (binary-free E2E, negative controls, #2273 sequence, Native-vs-Process parity, and compiled pincher probe)"
+                ],
+                "proof_refs": [
+                  "prompt_safety_gate",
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "native_decapod_control_plane_12"
+                ],
+                "scope": [
+                  "src/decapod/{control_plane,native,process,mod}.rs, src/lib.rs, src/main.rs, tests/native_decapod_control_plane_12.rs, .decapod/managed/specs/*"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
-      "declared_commands": [],
-      "evidence": [],
-      "inspected_files": [],
+      "declared_commands": [
+        "cargo clippy --all-targets -- -D warnings",
+        "cargo fmt --check",
+        "cargo test --test native_decapod_control_plane_12",
+        "decapod validate"
+      ],
+      "evidence": [
+        "7/7 tests passed in tests/native_decapod_control_plane_12.rs (binary-free E2E, negative controls, #2273 sequence, Native-vs-Process parity, and compiled pincher probe)"
+      ],
+      "inspected_files": [
+        ".decapod/config.toml",
+        "Cargo.toml",
+        "src/governed_run.rs",
+        "src/kernel_adapter.rs"
+      ],
       "intent_id": "intent:run_pincher12_native",
-      "modified_files": [],
+      "modified_files": [
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        ".decapod/managed/specs/SECURITY.md",
+        ".decapod/managed/specs/VALIDATION.md",
+        "src/decapod/control_plane.rs",
+        "src/decapod/mod.rs",
+        "src/decapod/native.rs",
+        "src/decapod/process.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "tests/native_decapod_control_plane_12.rs"
+      ],
       "repo_scope": [
         "src/decapod/{control_plane,native,process,mod}.rs, src/lib.rs, src/main.rs, tests/native_decapod_control_plane_12.rs, .decapod/managed/specs/*"
       ],
