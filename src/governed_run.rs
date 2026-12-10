@@ -1307,7 +1307,7 @@ pub enum RunFailure {
     UncertainEffect {
         work_class: WorkClass,
         reason: String,
-        reconciliation: ReconciliationStatus,
+        reconciliation: Box<ReconciliationStatus>,
         remediation: Option<Remediation>,
     },
 }
@@ -1980,7 +1980,7 @@ where
                 StepResult::Ok(custody) => custody,
                 StepResult::Done(outcome) => {
                     self.ledger.record(&request, &outcome);
-                    return Ok(outcome);
+                    return Ok(*outcome);
                 }
             };
             if let Err(failure) =
@@ -2039,7 +2039,7 @@ where
                     let failure = RunFailure::UncertainEffect {
                         work_class,
                         reason: reason.clone(),
-                        reconciliation: ReconciliationStatus::StillUncertain { reason },
+                        reconciliation: Box::new(ReconciliationStatus::StillUncertain { reason }),
                         remediation: Some(Remediation::new(
                             "reconcile the uncertain side effect with authoritative Decapod state before retrying",
                         )),
@@ -2057,7 +2057,7 @@ where
                     let failure = RunFailure::UncertainEffect {
                         work_class,
                         reason: "resume of an uncertain effect requires explicit VerifiedNotApplied or VerifiedApplied reconciliation".to_string(),
-                        reconciliation: ReconciliationStatus::NotRequired,
+                        reconciliation: Box::new(ReconciliationStatus::NotRequired),
                         remediation: Some(Remediation::new(
                             "provide authoritative effect reconciliation before retrying",
                         )),
@@ -2152,7 +2152,7 @@ where
         // 1. Fresh authoritative custody readback.
         let custody = match Self::read_custody_bounded(ctx, &mut session, cancel)? {
             StepResult::Ok(custody) => custody,
-            StepResult::Done(outcome) => return Ok(outcome),
+            StepResult::Done(outcome) => return Ok(*outcome),
         };
         if let Err(failure) = Self::verify_custody_evidence_matches_binding(
             &session.snapshot.request.custody,
@@ -2196,7 +2196,7 @@ where
         // 2. Fresh authoritative context readback.
         let context = match Self::read_context_bounded(ctx, &mut session, &custody, cancel)? {
             StepResult::Ok(context) => context,
-            StepResult::Done(outcome) => return Ok(outcome),
+            StepResult::Done(outcome) => return Ok(*outcome),
         };
 
         session.snapshot.custody = Some(custody.clone());
@@ -2219,7 +2219,7 @@ where
             match Self::evaluate_interlocks_bounded(ctx, &mut session, &custody, &context, cancel)?
             {
                 StepResult::Ok(decision) => decision,
-                StepResult::Done(outcome) => return Ok(outcome),
+                StepResult::Done(outcome) => return Ok(*outcome),
             };
 
         if let InterlockDecision::Block {
@@ -2254,7 +2254,7 @@ where
         let approval =
             match Self::read_approval_bounded(ctx, &mut session, &custody, &context, cancel)? {
                 StepResult::Ok(status) => status,
-                StepResult::Done(outcome) => return Ok(outcome),
+                StepResult::Done(outcome) => return Ok(*outcome),
             };
 
         let was_blocked_for_approval = matches!(
@@ -2385,7 +2385,7 @@ where
             let inferred = match Self::infer_bounded(ctx, &mut session, &custody, &context, cancel)?
             {
                 StepResult::Ok(proposal) => proposal,
-                StepResult::Done(outcome) => return Ok(outcome),
+                StepResult::Done(outcome) => return Ok(*outcome),
             };
             session.snapshot.proposal = Some(inferred.clone());
             session.emit_activity(
@@ -2412,7 +2412,7 @@ where
             match Self::validate_bounded(ctx, &mut session, &custody, &context, &proposal, cancel)?
             {
                 StepResult::Ok(validation) => validation,
-                StepResult::Done(outcome) => return Ok(outcome),
+                StepResult::Done(outcome) => return Ok(*outcome),
             };
         session.snapshot.validation = Some(validation.clone());
         if !validation.passed {
@@ -2444,7 +2444,7 @@ where
         let proof =
             match Self::obtain_proof_bounded(ctx, &mut session, &custody, &validation, cancel)? {
                 StepResult::Ok(proof) => proof,
-                StepResult::Done(outcome) => return Ok(outcome),
+                StepResult::Done(outcome) => return Ok(*outcome),
             };
         session.snapshot.proof = Some(proof.clone());
         if !proof.backed {
@@ -2487,7 +2487,7 @@ where
         let binding = session.snapshot.request.custody.clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
-                return Ok(StepResult::Done(
+                return Ok(StepResult::Done(Box::new(
                     session.finish_cancelled_in_place(
                         CancellationStage::Custody,
                         cancel
@@ -2495,7 +2495,7 @@ where
                             .unwrap_or_else(|| "cancelled before custody validation".to_string()),
                         CancellationRaceOutcome::CancelledBeforeEffect,
                     )?,
-                ));
+                )));
             }
             match ctx.control_plane.validate_custody(&binding) {
                 Ok(custody) => return Ok(StepResult::Ok(custody)),
@@ -2519,7 +2519,7 @@ where
                         failure,
                         ctx.poison_policy,
                     )? {
-                        return Ok(StepResult::Done(done));
+                        return Ok(StepResult::Done(Box::new(done)));
                     }
                 }
             }
@@ -2537,7 +2537,7 @@ where
         let intent_id = session.snapshot.request.intent_id.clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
-                return Ok(StepResult::Done(
+                return Ok(StepResult::Done(Box::new(
                     session.finish_cancelled_in_place(
                         CancellationStage::Context,
                         cancel
@@ -2545,7 +2545,7 @@ where
                             .unwrap_or_else(|| "cancelled before context resolution".to_string()),
                         CancellationRaceOutcome::CancelledBeforeEffect,
                     )?,
-                ));
+                )));
             }
             match ctx.control_plane.resolve_context(custody, &intent_id) {
                 Ok(context) if context.resolved => return Ok(StepResult::Ok(context)),
@@ -2556,12 +2556,14 @@ where
                             "resolve governed context through Decapod before inference",
                         )),
                     };
-                    return Ok(StepResult::Done(session.finish_failure_in_place(
-                        WorkClass::ControlPlaneRead,
-                        ErrorDisposition::Permanent,
-                        failure,
-                        ctx.poison_policy,
-                    )?));
+                    return Ok(StepResult::Done(Box::new(
+                        session.finish_failure_in_place(
+                            WorkClass::ControlPlaneRead,
+                            ErrorDisposition::Permanent,
+                            failure,
+                            ctx.poison_policy,
+                        )?,
+                    )));
                 }
                 Err(error) => {
                     let disposition = error.disposition();
@@ -2580,7 +2582,7 @@ where
                         failure,
                         ctx.poison_policy,
                     )? {
-                        return Ok(StepResult::Done(done));
+                        return Ok(StepResult::Done(Box::new(done)));
                     }
                 }
             }
@@ -2598,7 +2600,7 @@ where
         let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
-                return Ok(StepResult::Done(
+                return Ok(StepResult::Done(Box::new(
                     session.finish_cancelled_in_place(
                         CancellationStage::Interlocks,
                         cancel
@@ -2606,7 +2608,7 @@ where
                             .unwrap_or_else(|| "cancelled before interlock evaluation".to_string()),
                         CancellationRaceOutcome::CancelledBeforeEffect,
                     )?,
-                ));
+                )));
             }
             match ctx.control_plane.evaluate_interlocks(custody, context) {
                 Ok(decision) => return Ok(StepResult::Ok(decision)),
@@ -2627,7 +2629,7 @@ where
                         failure,
                         ctx.poison_policy,
                     )? {
-                        return Ok(StepResult::Done(done));
+                        return Ok(StepResult::Done(Box::new(done)));
                     }
                 }
             }
@@ -2645,7 +2647,7 @@ where
         let budget = ctx.retry_policy.budget(WorkClass::ControlPlaneRead).clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
-                return Ok(StepResult::Done(
+                return Ok(StepResult::Done(Box::new(
                     session.finish_cancelled_in_place(
                         CancellationStage::Approval,
                         cancel
@@ -2653,7 +2655,7 @@ where
                             .unwrap_or_else(|| "cancelled before approval readback".to_string()),
                         CancellationRaceOutcome::CancelledBeforeEffect,
                     )?,
-                ));
+                )));
             }
             match ctx.control_plane.approval_status(custody, context) {
                 Ok(status) => return Ok(StepResult::Ok(status)),
@@ -2674,7 +2676,7 @@ where
                         failure,
                         ctx.poison_policy,
                     )? {
-                        return Ok(StepResult::Done(done));
+                        return Ok(StepResult::Done(Box::new(done)));
                     }
                 }
             }
@@ -2695,7 +2697,7 @@ where
             .clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
-                return Ok(StepResult::Done(
+                return Ok(StepResult::Done(Box::new(
                     session.finish_cancelled_in_place(
                         CancellationStage::Inference,
                         cancel
@@ -2703,7 +2705,7 @@ where
                             .unwrap_or_else(|| "cancelled before provider inference".to_string()),
                         CancellationRaceOutcome::CancelledBeforeEffect,
                     )?,
-                ));
+                )));
             }
             let inference_request = GovernedInferenceRequest {
                 contract: session.snapshot.contract.clone(),
@@ -2716,29 +2718,33 @@ where
             match ctx.provider.infer(inference_request) {
                 Ok(proposal) => return Ok(StepResult::Ok(proposal)),
                 Err(ProviderError::Cancelled { reason }) => {
-                    return Ok(StepResult::Done(session.finish_cancelled_in_place(
-                        CancellationStage::Inference,
-                        reason,
-                        CancellationRaceOutcome::CancelledBeforeEffect,
-                    )?));
+                    return Ok(StepResult::Done(Box::new(
+                        session.finish_cancelled_in_place(
+                            CancellationStage::Inference,
+                            reason,
+                            CancellationRaceOutcome::CancelledBeforeEffect,
+                        )?,
+                    )));
                 }
                 Err(ProviderError::UncertainEffect { reason }) => {
                     let failure = RunFailure::UncertainEffect {
                         work_class: WorkClass::ProviderInference,
                         reason: reason.clone(),
-                        reconciliation: ReconciliationStatus::StillUncertain {
+                        reconciliation: Box::new(ReconciliationStatus::StillUncertain {
                             reason: reason.clone(),
-                        },
+                        }),
                         remediation: Some(Remediation::new(
                             "reconcile uncertain provider effect before retrying to avoid duplicate work",
                         )),
                     };
-                    return Ok(StepResult::Done(session.finish_failure_in_place(
-                        WorkClass::ProviderInference,
-                        ErrorDisposition::UncertainEffect,
-                        failure,
-                        ctx.poison_policy,
-                    )?));
+                    return Ok(StepResult::Done(Box::new(
+                        session.finish_failure_in_place(
+                            WorkClass::ProviderInference,
+                            ErrorDisposition::UncertainEffect,
+                            failure,
+                            ctx.poison_policy,
+                        )?,
+                    )));
                 }
                 Err(error) => {
                     let disposition = error.disposition();
@@ -2758,7 +2764,7 @@ where
                         failure,
                         ctx.poison_policy,
                     )? {
-                        return Ok(StepResult::Done(done));
+                        return Ok(StepResult::Done(Box::new(done)));
                     }
                 }
             }
@@ -2777,7 +2783,7 @@ where
         let budget = ctx.retry_policy.budget(WorkClass::Validation).clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
-                return Ok(StepResult::Done(
+                return Ok(StepResult::Done(Box::new(
                     session.finish_cancelled_in_place(
                         CancellationStage::Validation,
                         cancel
@@ -2785,7 +2791,7 @@ where
                             .unwrap_or_else(|| "cancelled before validation".to_string()),
                         CancellationRaceOutcome::RacedAfterEffectCommitted,
                     )?,
-                ));
+                )));
             }
             match ctx.control_plane.validate(custody, context, proposal) {
                 Ok(validation) => return Ok(StepResult::Ok(validation)),
@@ -2796,9 +2802,9 @@ where
                         RunFailure::UncertainEffect {
                             work_class: WorkClass::Validation,
                             reason: reason_text.clone(),
-                            reconciliation: ReconciliationStatus::StillUncertain {
+                            reconciliation: Box::new(ReconciliationStatus::StillUncertain {
                                 reason: reason_text.clone(),
-                            },
+                            }),
                             remediation: Some(Remediation::new(
                                 "reconcile authoritative Decapod validation receipt before retrying",
                             )),
@@ -2821,7 +2827,7 @@ where
                         failure,
                         ctx.poison_policy,
                     )? {
-                        return Ok(StepResult::Done(done));
+                        return Ok(StepResult::Done(Box::new(done)));
                     }
                 }
             }
@@ -2839,7 +2845,7 @@ where
         let budget = ctx.retry_policy.budget(WorkClass::Proof).clone();
         for attempt in 1..=budget.max_attempts {
             if cancel.is_cancelled() {
-                return Ok(StepResult::Done(
+                return Ok(StepResult::Done(Box::new(
                     session.finish_cancelled_in_place(
                         CancellationStage::Proof,
                         cancel
@@ -2847,7 +2853,7 @@ where
                             .unwrap_or_else(|| "cancelled before proof acquisition".to_string()),
                         CancellationRaceOutcome::RacedAfterEffectCommitted,
                     )?,
-                ));
+                )));
             }
             match ctx.control_plane.obtain_proof(custody, validation) {
                 Ok(proof) => return Ok(StepResult::Ok(proof)),
@@ -2858,9 +2864,9 @@ where
                         RunFailure::UncertainEffect {
                             work_class: WorkClass::Proof,
                             reason: reason_text.clone(),
-                            reconciliation: ReconciliationStatus::StillUncertain {
+                            reconciliation: Box::new(ReconciliationStatus::StillUncertain {
                                 reason: reason_text.clone(),
-                            },
+                            }),
                             remediation: Some(Remediation::new(
                                 "reconcile authoritative Decapod proof evidence before retrying",
                             )),
@@ -2883,7 +2889,7 @@ where
                         failure,
                         ctx.poison_policy,
                     )? {
-                        return Ok(StepResult::Done(done));
+                        return Ok(StepResult::Done(Box::new(done)));
                     }
                 }
             }
@@ -3202,7 +3208,7 @@ struct EngineCtx<'a, C, P> {
 
 enum StepResult<T> {
     Ok(T),
-    Done(RunOutcome),
+    Done(Box<RunOutcome>),
 }
 
 struct RunSession<'a> {
