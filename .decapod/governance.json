@@ -142,6 +142,11 @@
       "id": "cp-23",
       "summary": "Record 4 canonical spec reviews, supported claims, trajectory, and final cumulative checkpoint for Pincher #12",
       "input_digest": "sha256:b83b57d125c7e73f977509367b64f9b9208da9ccc5c7cfa617f4d79c64fe9bc6"
+    },
+    {
+      "id": "cp-34",
+      "summary": "Re-bind 4 canonical spec reviews and cumulative checkpoint after restricted-PATH native binary alignment (#12)",
+      "input_digest": "sha256:94f260a695069c81297af08a30e075936cc482b8e4d986657789ddec127e6e72"
     }
   ],
   "intents": {
@@ -189,32 +194,32 @@
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Documented NativeDecapodControlPlane, ProcessDecapodControlPlane, pincher probe, and the 13-step per-run / per-consequential-action / per-exact-candidate kernel operation sequence (#12, #2273).",
-          "reviewed_code_fingerprint": "95428242c807efa758dcc502a2f4295e90e163a04a76deab9659f35317c49ff3",
-          "reviewed_diff_fingerprint": "781f2e1b4f2a509011deda356e8bec143eca1dc4a4833d19f8d70378d4343036",
+          "reviewed_code_fingerprint": "33f26476af56c6808b639cacdf68c0261d20796f3fb2d8e0f4ab339740063c0e",
+          "reviewed_diff_fingerprint": "0057c9f75a5da511479dd54a95c4f7e27e36c68143551374d92f9d7c9dbbca26",
           "spec_material_hash": "abe76b013a547f839ac887b05e0330eaaedaf964ccf3895e22e19851e4d29d4d"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Documented pincher probe CLI subcommand and DecapodControlPlane native/process adapter types (DecapodTransport, AdapterProvenance, ControlPlaneProbeReport, KernelBoundaryScope, KernelOperationSpec, governed_run_operation_sequence).",
-          "reviewed_code_fingerprint": "95428242c807efa758dcc502a2f4295e90e163a04a76deab9659f35317c49ff3",
-          "reviewed_diff_fingerprint": "781f2e1b4f2a509011deda356e8bec143eca1dc4a4833d19f8d70378d4343036",
+          "reviewed_code_fingerprint": "33f26476af56c6808b639cacdf68c0261d20796f3fb2d8e0f4ab339740063c0e",
+          "reviewed_diff_fingerprint": "0057c9f75a5da511479dd54a95c4f7e27e36c68143551374d92f9d7c9dbbca26",
           "spec_material_hash": "845675d008c2a6c6051c37676765f0736ff999c95faa889cb5c0b801fb60235f"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Documented pincher probe read-only repository discovery and kernel compatibility diagnostics.",
-          "reviewed_code_fingerprint": "95428242c807efa758dcc502a2f4295e90e163a04a76deab9659f35317c49ff3",
-          "reviewed_diff_fingerprint": "781f2e1b4f2a509011deda356e8bec143eca1dc4a4833d19f8d70378d4343036",
+          "reviewed_code_fingerprint": "33f26476af56c6808b639cacdf68c0261d20796f3fb2d8e0f4ab339740063c0e",
+          "reviewed_diff_fingerprint": "0057c9f75a5da511479dd54a95c4f7e27e36c68143551374d92f9d7c9dbbca26",
           "spec_material_hash": "a3ee9327e052e0d0bbf3718b87f2e5264d28d9ebcee6a76fffd75a0ef2f38563"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Documented #12 library-seam isolation, zero direct DB access, stdin-only process RPC payloads, provider credential env scrubbing, Debug secret redaction, cooperative pre-effect cancellation, and STALE_EVIDENCE proof refusal.",
-          "reviewed_code_fingerprint": "95428242c807efa758dcc502a2f4295e90e163a04a76deab9659f35317c49ff3",
-          "reviewed_diff_fingerprint": "781f2e1b4f2a509011deda356e8bec143eca1dc4a4833d19f8d70378d4343036",
+          "reviewed_code_fingerprint": "33f26476af56c6808b639cacdf68c0261d20796f3fb2d8e0f4ab339740063c0e",
+          "reviewed_diff_fingerprint": "0057c9f75a5da511479dd54a95c4f7e27e36c68143551374d92f9d7c9dbbca26",
           "spec_material_hash": "c2e48a13266949e07ccd78841f08b92fc3f98ff7445bc97a9244dc2c777ba421"
         }
       ],
@@ -226,7 +231,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796928688Z"
+      "updated_at": "1796929328Z"
     },
     "trajectory": {
       "active_boundaries": [
