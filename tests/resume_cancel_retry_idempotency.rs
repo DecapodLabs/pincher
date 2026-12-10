@@ -1361,6 +1361,34 @@ fn init_temp_git_repo() -> TempDir {
     bootstrap
         .ensure_local_repo_initialized(root, true)
         .expect("bootstrap local decapod repo");
+    std::fs::write(
+        root.join(".decapod/config.toml"),
+        r#"schema_version = "1.0.0"
+
+[init]
+specs = false
+ci = false
+diagram_style = "ascii"
+entrypoints = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "CODEX.md"]
+
+[repo]
+product_name = "demo"
+product_summary = "Demo repo for Pincher issue #8 verification"
+architecture_direction = "Minimal test repository"
+product_type = "service_or_library"
+done_criteria = "Tests pass"
+base_branch = "main"
+container_workspaces = false
+mode = "local"
+
+[custody]
+isolation = "worktree"
+
+[security]
+enforcement_profile = "host_mediated"
+"#,
+    )
+    .unwrap();
     run_git(&["add", "-A"]);
     let _ = Command::new("git")
         .current_dir(root)
