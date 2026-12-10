@@ -1362,8 +1362,7 @@ fn init_temp_git_repo() -> TempDir {
 }
 
 fn native_adapter_with_worker(agent_id: &str) -> Arc<NativeDecapodAdapter> {
-    let bin = std::path::PathBuf::from(env!("CARGO_BIN_EXE_pincher"));
-    Arc::new(NativeDecapodAdapter::new(agent_id).with_validate_worker_exe(bin))
+    Arc::new(NativeDecapodAdapter::new(agent_id).with_worker_binary(env!("CARGO_BIN_EXE_pincher")))
 }
 
 struct FlakyRuntimeProvider {
@@ -1413,6 +1412,7 @@ impl ModelProvider for FlakyRuntimeProvider {
             Ok(ModelCompletion {
                 content: "Recovered cleanly after transient error.".to_string(),
                 tool_calls: Vec::new(),
+                finish_reason: Some("stop".to_string()),
                 model: "flaky-model".to_string(),
             })
         })
