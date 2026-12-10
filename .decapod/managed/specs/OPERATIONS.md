@@ -8,6 +8,7 @@
 - Prompt admission and local Decapod custody checks complete locally in-process; model requests enforce explicit HTTP timeouts and cooperative cancellation; tool commands enforce bounded timeouts and output caps.
 
 ## Monitoring
+- `pincher probe --repo <path> [--transport native|process] [--expected-kernel-range <semver>]` (`src/main.rs`, `ControlPlaneProbeReport` in `src/decapod/control_plane.rs`) performs strictly read-only repository discovery (`discover_project_library`) and compatibility negotiation (`negotiate_library_compatibility` / `interop.manifest`), emitting JSON `AdapterProvenance` (`transport`, `pincher_version`, `decapod_kernel_version`, `interop_profile_version`, `provider_kind`) and exiting non-zero on incompatible kernel ranges without mutating the repository.
 - `GET /v1/health` reports runtime version, embedded Decapod kernel version, protocol (`pincher.host.v1`), active transport (`native-library` | `process-cli-rpc`), and non-secret provider readiness.
 - Structured `pincher.host.v1` SSE/JSONL events track every state transition, denied action, validation check, and proof receipt.
 
