@@ -109,6 +109,9 @@ pub struct ApplyDecisionOptions {
     pub intent_id: Option<String>,
     pub external_decision_id: Option<String>,
     pub evidence: Option<CloudDecisionEvidence>,
+    /// Independently authenticated policy transition receipt carrier (Ed25519 v1 or WebAuthn v2
+    /// JSON envelope, or regular file path) consumed via `decapod govern policy consume --receipt` (#2294).
+    pub policy_receipt_envelope: Option<String>,
 }
 
 /// Optional Amnion-aligned metadata accepted by `POST /v1/runs/{run_id}/handoff` (#19).
@@ -550,10 +553,19 @@ impl PincherRuntime {
             return Err(RuntimeActionError::conflict("DECISION_STALE_REVISION", reason).into());
         }
 
-        // 3. Independent Cloud authority verification for `cloud_portal` gates!
-        //    NEVER treat a bare UI `"approve"` click as authority for a Cloud gate!
+        // 3. Independent authority verification for `cloud_portal` and
+        //    `repository_contract_transition` gates!
+        //    NEVER treat a bare UI `"approve"` click as cryptographic authority!
         let is_approval = matches!(normalized_action.as_str(), "approve" | "approved" | "grant");
         let is_cloud_gate = decision_snapshot.consent_channel.as_deref() == Some("cloud_portal");
+        let is_contract_gate = decision_snapshot.category == "repository_contract_transition"
+            || decision_snapshot.scope.as_deref() == Some("repo.pr-readiness.v1");
+        let supplied_policy_receipt = opts
+            .policy_receipt_envelope
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let mut verified_authority_basis = Some("local_human_decision".to_string());
         let mut verified_ext_decision_id = supplied_ext_id.clone();
         let mut verified_authority_generation = decision_snapshot.authority_generation;
@@ -586,6 +598,37 @@ impl PincherRuntime {
                 .authority_generation
                 .or(decision_snapshot.authority_generation);
             verified_expires_at = cloud_outcome.expires_at.or(decision_snapshot.expires_at);
+        } else if is_contract_gate && is_approval {
+            if let Some(ref envelope) = supplied_policy_receipt {
+                let is_webauthn = envelope.contains("webauthn")
+                    || envelope.contains("\"schema_version\":2")
+                    || envelope.contains("\"schema_version\": 2")
+                    || envelope.contains("\"version\":2")
+                    || envelope.contains("\"version\": 2");
+                verified_authority_basis = Some(if is_webauthn {
+                    "local_webauthn".to_string()
+                } else {
+                    "signed_policy_receipt".to_string()
+                });
+            } else {
+                let reason = format!(
+                    "LOCAL_AUTHORITY_RECEIPT_REQUIRED: local repository contract transition `{decision_id}` cannot be authorized by a bare approval; initiate native `local_webauthn` browser/passkey approval via `decapod govern policy request` (no manual Ed25519 keygen or human CLI handoff) and attach the signed receipt envelope"
+                );
+                self.record_action_denial(
+                    &repo_root,
+                    &mut detail,
+                    &mut loop_state,
+                    "decision",
+                    "LOCAL_AUTHORITY_RECEIPT_REQUIRED",
+                    &reason,
+                    Some(decision_id.to_string()),
+                )?;
+                return Err(RuntimeActionError::forbidden(
+                    "LOCAL_AUTHORITY_RECEIPT_REQUIRED",
+                    reason,
+                )
+                .into());
+            }
         }
 
         // 4. Commit resolution and build canonical DecisionReceipt with Amnion-aligned SHA-256 ack digest.
@@ -627,6 +670,7 @@ impl PincherRuntime {
             request_id: Some(effective_request_id),
             authority_basis: verified_authority_basis,
             external_decision_id: verified_ext_decision_id,
+            policy_receipt_envelope: supplied_policy_receipt,
             authority_generation: verified_authority_generation,
             expires_at: verified_expires_at,
             canonical_ack_sha256: None,
@@ -960,6 +1004,7 @@ impl PincherRuntime {
             request_id: Some(effective_request_id),
             authority_basis: Some("human_handoff".to_string()),
             external_decision_id: None,
+            policy_receipt_envelope: None,
             authority_generation: None,
             expires_at: None,
             canonical_ack_sha256: None,
@@ -3912,9 +3957,61 @@ fn read_cloud_portal_metadata(repo_root: &Path) -> (bool, Option<String>, Option
     (enabled, portal_url, repo_id)
 }
 
+fn percent_encode_query_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// Build the Propodus Portal deep link matching `propodus/portal/app/admin/admin.js`
+/// (`<portal_url>/?governance_request=<id>&project_id=<encoded_repo_slug>`) (#2294).
+pub fn build_cloud_portal_consent_url(
+    portal_url: &str,
+    request_or_transition_id: Option<&str>,
+    project_id: Option<&str>,
+) -> String {
+    let trimmed = portal_url.trim();
+    let (base_part, existing_query) = match trimmed.split_once('?') {
+        Some((b, q)) => (b.trim_end_matches('/'), Some(q.trim_matches('&'))),
+        None => (trimmed.trim_end_matches('/'), None),
+    };
+    let mut params: Vec<String> = Vec::new();
+    if let Some(q) = existing_query
+        && !q.is_empty()
+    {
+        params.push(q.to_string());
+    }
+    if let Some(req_id) = request_or_transition_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params.push(format!(
+            "governance_request={}",
+            percent_encode_query_component(req_id)
+        ));
+    }
+    if let Some(proj) = project_id.map(str::trim).filter(|s| !s.is_empty()) {
+        params.push(format!(
+            "project_id={}",
+            percent_encode_query_component(proj)
+        ));
+    }
+    if params.is_empty() {
+        format!("{base_part}/")
+    } else {
+        format!("{base_part}/?{}", params.join("&"))
+    }
+}
+
 /// Inspect Decapod validation failures for an irreducible human-authority gate
 /// and build a typed [`PendingDecision`] with ZERO terminal CLI handoffs or
-/// privileged env var instructions (#19).
+/// privileged env var instructions (#19, #2294).
 pub fn extract_irreducible_gate(
     repo_root: &Path,
     detail: &RunDetail,
@@ -3930,10 +4027,13 @@ pub fn extract_irreducible_gate(
         || upper.contains("CLOUD_APPROVAL_REQUIRED")
         || upper.contains("HUMAN_AUTHORIZATION_REQUIRED")
     {
-        let (is_cloud_repo, cloud_portal_url, _cloud_repo_id) =
+        let (is_cloud_repo, cloud_portal_url, cloud_repo_id) =
             read_cloud_portal_metadata(repo_root);
         let is_cloud = is_cloud_repo || upper.contains("CLOUD_APPROVAL_REQUIRED");
         let transition_id = extract_kv_token(&combined, "transition_id");
+        let governance_request_id = extract_kv_token(&combined, "governance_request")
+            .or_else(|| extract_kv_token(&combined, "cloud_request_id"))
+            .or_else(|| transition_id.clone());
         let parsed_scope = extract_kv_token(&combined, "scope")
             .unwrap_or_else(|| "repo.pr-readiness.v1".to_string());
         let parsed_head =
@@ -3944,11 +4044,11 @@ pub fn extract_irreducible_gate(
         let consent_channel = if is_cloud { "cloud_portal" } else { "local" };
         let consent_url = if is_cloud {
             cloud_portal_url.map(|base| {
-                if let Some(ref tid) = transition_id {
-                    format!("{}/approvals/{tid}", base.trim_end_matches('/'))
-                } else {
-                    format!("{}/approvals", base.trim_end_matches('/'))
-                }
+                build_cloud_portal_consent_url(
+                    &base,
+                    governance_request_id.as_deref(),
+                    cloud_repo_id.as_deref(),
+                )
             })
         } else {
             None
@@ -3966,19 +4066,21 @@ pub fn extract_irreducible_gate(
                 .map(|b| &b[..12.min(b.len())])
                 .unwrap_or("accepted-base"),
         );
+        let rationale = if is_cloud {
+            format!(
+                "Decapod detected a change to repository proof policy or proof-relevant source inventory (scope `{parsed_scope}`). An independent Cloud portal decision is required before validation can admit this candidate."
+            )
+        } else {
+            format!(
+                "Decapod detected a change to repository proof policy or proof-relevant source inventory (scope `{parsed_scope}`). An independent local passkey/WebAuthn (`local_webauthn`) approval receipt is required before validation can admit this candidate; initiate native approval via `decapod govern policy request` (no manual Ed25519 keygen or human CLI handoff)."
+            )
+        };
 
         return Some(PendingDecision {
             decision_id: format!("dec_{}", ulid::Ulid::new().to_string().to_lowercase()),
             run_id: detail.summary.run_id.clone(),
             title: "Repository proof contract transition requires authorization".to_string(),
-            rationale: format!(
-                "Decapod detected a change to repository proof policy or proof-relevant source inventory (scope `{parsed_scope}`). An independent {} decision is required before validation can admit this candidate.",
-                if is_cloud {
-                    "Cloud portal"
-                } else {
-                    "maintainer"
-                }
-            ),
+            rationale,
             category: "repository_contract_transition".to_string(),
             options: vec![
                 DecisionOption {
@@ -3986,7 +4088,7 @@ pub fn extract_irreducible_gate(
                     label: if is_cloud {
                         "Verify Cloud approval & resume".to_string()
                     } else {
-                        "Approve transition & revalidate".to_string()
+                        "Approve with local WebAuthn receipt & revalidate".to_string()
                     },
                     description: Some(consequences.clone()),
                 },
@@ -4011,7 +4113,7 @@ pub fn extract_irreducible_gate(
             expires_at,
             consent_channel: Some(consent_channel.to_string()),
             consent_url,
-            cloud_request_id: transition_id,
+            cloud_request_id: governance_request_id,
             expected_revision: Some(1),
             authority_generation: Some(1),
             resolved: false,
