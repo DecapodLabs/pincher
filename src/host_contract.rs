@@ -677,7 +677,8 @@ pub struct PendingDecision {
     /// Independent consent channel (`"local"` or `"cloud_portal"`) (#19).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consent_channel: Option<String>,
-    /// Browser-accessible Cloud approval portal URL when `consent_channel == "cloud_portal"` (#19).
+    /// Browser-accessible Propodus Cloud Portal deep link when `consent_channel == "cloud_portal"`
+    /// (`<portal_url>/?governance_request=<id>&project_id=<encoded_repo_slug>`) (#19, #2294).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consent_url: Option<String>,
     /// Independent Cloud approval request / transition identifier when applicable (#19).
@@ -713,12 +714,16 @@ pub struct DecisionReceipt {
     pub custody_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
-    /// Authority basis that authorized this receipt (e.g. `local_human_decision`, `cloud_verified_decision`, `human_handoff`) (#19).
+    /// Authority basis that authorized this receipt (e.g. `local_human_decision`, `local_webauthn`, `signed_policy_receipt`, `cloud_verified_decision`, `human_handoff`) (#19, #2294).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority_basis: Option<String>,
-    /// External authority decision identifier (e.g. verified Cloud decision ID or maintainer approval ID) (#19).
+    /// External authority decision identifier (e.g. verified Cloud decision UUID passed to `--cloud-decision-id`) (#19, #2294).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_decision_id: Option<String>,
+    /// Independently authenticated policy transition receipt carrier (inline Ed25519 v1 or WebAuthn v2
+    /// JSON envelope, or path to a regular JSON receipt file) passed to `decapod govern policy consume --receipt` (#2294).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_receipt_envelope: Option<String>,
     /// Verified authority generation associated with this receipt (#19).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority_generation: Option<i64>,
