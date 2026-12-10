@@ -591,6 +591,9 @@ fn prepare_fixture_for_real_validate_pass(
 }
 
 /// Spawn this test binary to run a single `#[ignore]` child test with:
+/// - A disposable `HOME` directory so `acquire_session_library` works even under
+///   hermetic `env -i` CI runners where `HOME` is unset (and never touches the
+///   host user's `~/.config/decapod`)
 /// - `PATH` stripped of any `decapod` executable (explicitly verified via `command -v decapod`)
 /// - Explicit `DECAPOD_AGENT_ID` set cleanly without `unsafe` `env::set_var`
 /// - `GITHUB_ACTIONS` / `BUILDKITE` removed so real Local `validate.run` executes
@@ -598,7 +601,9 @@ fn prepare_fixture_for_real_validate_pass(
 fn run_binary_free_child_test(child_test_name: &str, agent_id: &str) {
     let tmp = TempDir::new().unwrap();
     let sanitized_bin = tmp.path().join("no-decapod-bin");
+    let isolated_home = tmp.path().join("isolated-home");
     fs::create_dir_all(&sanitized_bin).unwrap();
+    fs::create_dir_all(&isolated_home).unwrap();
     let clean_path = build_decapod_free_path(&sanitized_bin);
 
     let probe = Command::new("sh")
@@ -614,6 +619,7 @@ fn run_binary_free_child_test(child_test_name: &str, agent_id: &str) {
     let current_exe = std::env::current_exe().expect("resolve current test binary");
     let out = Command::new(&current_exe)
         .args(["--exact", child_test_name, "--ignored", "--nocapture"])
+        .env("HOME", &isolated_home)
         .env("PATH", &clean_path)
         .env("DECAPOD_AGENT_ID", agent_id)
         .env_remove("DECAPOD_SESSION_PASSWORD")
@@ -865,8 +871,18 @@ fn test_1_inner_binary_free_e2e_governed_lifecycle() {
 // Test 2: Negative controls — ZERO inference or execution past required gates
 // ---------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn test_2a_denied_custody_blocks_before_provider_inference() {
+    run_binary_free_child_test(
+        "test_2a_inner_denied_custody_blocks_before_provider_inference",
+        "agent-owner",
+    );
+}
+
+#[test]
+#[ignore = "invoked in an isolated HOME + decapod-free PATH subprocess by test_2a_denied_custody_blocks_before_provider_inference"]
+fn test_2a_inner_denied_custody_blocks_before_provider_inference() {
     let tmp = TempDir::new().unwrap();
     let (repo, _bare) = init_plain_git_repo_with_origin(tmp.path(), "neg-custody");
     let (plane, session, task_id, worktree) =
@@ -1134,8 +1150,18 @@ fn test_2b_inner_stale_evidence_refused() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn test_2c_competing_claim_incompatible_version_cancellation_and_cold_resume() {
+    run_binary_free_child_test(
+        "test_2c_inner_competing_claim_incompatible_version_cancellation_and_cold_resume",
+        "agent-alpha",
+    );
+}
+
+#[test]
+#[ignore = "invoked in an isolated HOME + decapod-free PATH subprocess by test_2c_competing_claim_incompatible_version_cancellation_and_cold_resume"]
+fn test_2c_inner_competing_claim_incompatible_version_cancellation_and_cold_resume() {
     let tmp = TempDir::new().unwrap();
     let (repo, _bare) = init_plain_git_repo_with_origin(tmp.path(), "neg-multi");
     let (plane_alpha, alpha_sess, task_id, worktree) =
