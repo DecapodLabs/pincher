@@ -6,6 +6,7 @@
 //! promotion state — compiled directly into Pincher via `decapod_kernel` with
 //! an optional process CLI/RPC adapter.
 
+pub mod adapter_envelopes;
 pub mod decapod;
 pub mod governed_run;
 pub mod host_contract;
@@ -14,6 +15,18 @@ pub mod provider;
 pub mod runtime;
 pub mod server;
 pub mod tools;
+
+pub use adapter_envelopes::{
+    ADAPTER_ENVELOPE_SCHEMA_VERSION, EffectiveGrantEnvelope, EnvelopeAuditRecord,
+    EnvelopeCompatibilityMatrix, GovernPlanEnvelope, GovernPlanStatusEnvelope,
+    MIN_SUPPORTED_ENVELOPE_VERSION, PINNED_DECAPOD_ENVELOPE_VERSION, PortMethodMapping,
+    TodoGetCliEnvelope, TodoItemEnvelope, ValidateCliEnvelope, ValidateReportEnvelope,
+    VersionedEnvelopeFixture, VersionedEnvelopeSuite, is_unsupported_rpc_error,
+    parse_json_document, parse_rpc_envelope, translate_approval_envelopes,
+    translate_context_envelope, translate_custody_envelopes, translate_interlock_envelope,
+    translate_native_assurance_result, translate_native_effective_grant, translate_proof_readback,
+    translate_unsupported_or_error, translate_validate_envelope,
+};
 
 pub use governed_run::{
     AdvisoryEvidence, ApprovalEvidence, ApprovalInterlockRef, ApprovalStatus, BlockedReason,
