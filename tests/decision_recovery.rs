@@ -10,12 +10,14 @@ use pincher::host_contract::{
 };
 use pincher::kernel_adapter::{
     CloudDecisionEvidence, CloudDecisionVerifier, CloudVerificationOutcome, GovernanceKernel,
-    NativeDecapodAdapter, ProcessDecapodAdapter, reject_operator_impersonation,
+    NativeDecapodAdapter, PolicyConsumeCarrier, ProcessDecapodAdapter, build_policy_consume_args,
+    reject_operator_impersonation,
 };
 use pincher::provider::{ModelToolCall, ScriptedProvider, ScriptedTurn, SecretString};
 use pincher::runtime::{
     ApplyDecisionOptions, PincherRuntime, RuntimeActionError, RuntimeActionErrorKind,
-    StartIntentOptions, detect_recoverable_blocker, extract_irreducible_gate,
+    StartIntentOptions, build_cloud_portal_consent_url, detect_recoverable_blocker,
+    extract_irreducible_gate,
 };
 use pincher::server::{ServerState, serve_on_listener};
 use sha2::{Digest, Sha256};
@@ -350,6 +352,7 @@ fn canonical_ack_sha256_matches_amnion_v1_formula() {
         request_id: Some("req_01xyz".to_string()),
         authority_basis: Some("local_human_decision".to_string()),
         external_decision_id: None,
+        policy_receipt_envelope: None,
         authority_generation: Some(1),
         expires_at: None,
         canonical_ack_sha256: None,
@@ -735,7 +738,9 @@ portal_url = "https://cloud.decapod.test"
     );
     assert_eq!(
         cloud_decision.consent_url.as_deref(),
-        Some("https://cloud.decapod.test/approvals/tr_cloud_01")
+        Some(
+            "https://cloud.decapod.test/?governance_request=tr_cloud_01&project_id=org%2Fdecision-demo"
+        )
     );
     assert_eq!(
         cloud_decision.cloud_request_id.as_deref(),
@@ -805,9 +810,13 @@ portal_url = "https://cloud.decapod.test"
         }
     });
 
+    let consume_log = cache.path().join("cloud_policy_consume.log");
+    let stub_bin = write_policy_consume_stub(cache.path(), &consume_log);
+
     let kernel_cloud: Arc<dyn GovernanceKernel> = Arc::new(
         NativeDecapodAdapter::new(actor)
             .with_worker_binary(PathBuf::from(env!("CARGO_BIN_EXE_pincher")))
+            .with_policy_cli_binary(&stub_bin)
             .with_cloud_verifier(verifier.clone()),
     );
     let runtime_cloud = PincherRuntime::new(
@@ -887,6 +896,14 @@ portal_url = "https://cloud.decapod.test"
     assert_eq!(
         rcpt.authority_basis.as_deref(),
         Some("cloud_verified_decision")
+    );
+    let logged = fs::read_to_string(&consume_log)
+        .expect("verified Cloud contract decision must invoke decapod govern policy consume");
+    assert!(logged.contains(&format!("AGENT={actor}")), "log={logged}");
+    assert!(!logged.contains("AGENT=operator"), "log={logged}");
+    assert!(
+        logged.contains("ARGS=govern policy consume --scope repo.pr-readiness.v1 --cloud-decision-id cld_dec_01 --format json"),
+        "log={logged}"
     );
     assert_eq!(rcpt.external_decision_id.as_deref(), Some("cld_dec_01"));
     assert_eq!(rcpt.authority_generation, Some(1));
@@ -1447,4 +1464,591 @@ fn ordinary_blocker_recovery_without_human_intervention_native_and_process() {
         Some("APPROVED"),
         "ordinary blocker recovery must NEVER self-approve workbranch plan"
     );
+}
+
+#[cfg(unix)]
+fn write_policy_consume_stub(dir: &Path, log_path: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let stub = dir.join("fake-decapod-policy-consume.sh");
+    let script = format!(
+        "#!/bin/sh\nset -eu\nHEAD_SHA=$(git rev-parse HEAD 2>/dev/null || echo none)\nprintf 'AGENT=%s\\nHEAD=%s\\nARGS=%s\\n---\\n' \"${{DECAPOD_AGENT_ID:-}}\" \"$HEAD_SHA\" \"$*\" >> \"{}\"\nprintf '{{\"status\":\"ok\",\"consumed\":true}}\\n'\n",
+        log_path.display()
+    );
+    fs::write(&stub, script).expect("write policy consume stub");
+    let mut perms = fs::metadata(&stub).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&stub, perms).expect("chmod +x stub");
+    stub
+}
+
+#[test]
+fn propodus_portal_deeplink_matches_admin_js_contract() {
+    let req_uuid = "11111111-2222-4333-8444-555555555555";
+    assert_eq!(
+        build_cloud_portal_consent_url(
+            "https://decapodlabs.ai/darkmatter",
+            Some(req_uuid),
+            Some("org-559/repo-a"),
+        ),
+        format!(
+            "https://decapodlabs.ai/darkmatter/?governance_request={req_uuid}&project_id=org-559%2Frepo-a"
+        )
+    );
+    assert_eq!(
+        build_cloud_portal_consent_url("https://decapodlabs.ai/darkmatter/", Some(req_uuid), None,),
+        format!("https://decapodlabs.ai/darkmatter/?governance_request={req_uuid}")
+    );
+    assert_eq!(
+        build_cloud_portal_consent_url("https://cloud.decapod.test/", None, None),
+        "https://cloud.decapod.test/"
+    );
+
+    // Also verify extract_irreducible_gate with Cloud config WITHOUT repo_id and WITH local config.
+    let cloud_repo = TempDir::new().unwrap();
+    fs::create_dir_all(cloud_repo.path().join(".decapod")).unwrap();
+    fs::write(
+        cloud_repo.path().join(".decapod/config.toml"),
+        "[cloud]\nenabled = true\nportal_url = \"https://decapodlabs.ai/darkmatter/\"\n",
+    )
+    .unwrap();
+
+    let local_repo = TempDir::new().unwrap();
+    fs::create_dir_all(local_repo.path().join(".decapod")).unwrap();
+    fs::write(
+        local_repo.path().join(".decapod/config.toml"),
+        "[repo]\nmode = \"local\"\n",
+    )
+    .unwrap();
+
+    let fake_detail = pincher::host_contract::RunDetail {
+        summary: pincher::host_contract::RunSummary {
+            schema_version: pincher::host_contract::HOST_CONTRACT_SCHEMA_VERSION.to_string(),
+            run_id: "run_deeplink_01".to_string(),
+            intent_id: "int_deeplink_01".to_string(),
+            intent: "Update proof contract".to_string(),
+            state: HostRunState::AwaitingApproval,
+            source_type: pincher::host_contract::HostSourceType::Decapod,
+            freshness: HostFreshness::Fresh,
+            authoritative: false,
+            authority_status: AuthorityStatus::Blocked,
+            proof_applicability: ProofApplicability::Missing,
+            publication_ready: false,
+            validation_scope: Some("blocked".to_string()),
+            kernel_receipt_id: None,
+            kernel_receipt_sha256: None,
+            repo_path: cloud_repo.path().to_string_lossy().to_string(),
+            worktree_path: None,
+            branch: Some("agent/pincher/todo_01".to_string()),
+            head_sha: Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string()),
+            candidate_tree_sha: None,
+            accepted_base_sha: Some("1111111111111111111111111111111111111111".to_string()),
+            agent_id: "pincher-deeplink".to_string(),
+            todo_id: Some("todo_01".to_string()),
+            work_unit_id: None,
+            transport: "native_library".to_string(),
+            request_mode: pincher::host_contract::RequestMode::GovernedChange,
+            selection_context: None,
+            inference_binding: None,
+            disposition: None,
+            pending_decisions: 0,
+            denied_actions: 0,
+            validation_passed: Some(false),
+            proof_verified: Some(false),
+            event_count: 0,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            error_message: None,
+        },
+        messages: vec![],
+        pending_decisions: vec![],
+        decision_receipts: vec![],
+        denied_actions: vec![],
+        validations: vec![],
+        proofs: vec![],
+        modified_files: vec![],
+        last_assistant_message: None,
+    };
+
+    let fake_outcome = pincher::kernel_adapter::CheckpointValidationOutcome {
+        candidate_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+        candidate_tree_sha: None,
+        accepted_base_sha: Some("1111111111111111111111111111111111111111".to_string()),
+        checkpoint_id: None,
+        validation: pincher::host_contract::ValidationRecord {
+            validation_id: "val_deeplink".to_string(),
+            kernel_receipt_id: None,
+            kernel_receipt_sha256: None,
+            validation_scope: Some("blocked".to_string()),
+            publication_ready: false,
+            passed: false,
+            candidate_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+            candidate_tree_sha: None,
+            accepted_base_sha: Some("1111111111111111111111111111111111111111".to_string()),
+            authority_status: AuthorityStatus::Blocked,
+            proof_applicability: ProofApplicability::Missing,
+            pass_count: 0,
+            fail_count: 1,
+            failures: vec![format!(
+                "ACCEPTED_REPOSITORY_CONTRACT_CHANGED: transition_id={req_uuid}, scope=repo.pr-readiness.v1, base=1111111111111111111111111111111111111111, head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            )],
+            checks: vec![],
+            source_type: pincher::host_contract::HostSourceType::Decapod,
+            freshness: HostFreshness::Fresh,
+            validated_at: Utc::now(),
+        },
+        proof: pincher::host_contract::ProofRecord {
+            proof_id: "prf_deeplink".to_string(),
+            kernel_receipt_id: None,
+            kernel_receipt_sha256: None,
+            validation_scope: Some("blocked".to_string()),
+            publication_ready: false,
+            verified: false,
+            candidate_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+            candidate_tree_sha: None,
+            accepted_base_sha: Some("1111111111111111111111111111111111111111".to_string()),
+            authority_status: AuthorityStatus::Blocked,
+            proof_applicability: ProofApplicability::Missing,
+            checkpoint_id: None,
+            evidence_refs: vec![],
+            source_type: pincher::host_contract::HostSourceType::Decapod,
+            freshness: HostFreshness::Fresh,
+            verified_at: Utc::now(),
+        },
+    };
+
+    let cloud_gate = extract_irreducible_gate(cloud_repo.path(), &fake_detail, &fake_outcome)
+        .expect("cloud gate");
+    assert_eq!(
+        cloud_gate.consent_url.as_deref(),
+        Some(format!("https://decapodlabs.ai/darkmatter/?governance_request={req_uuid}").as_str())
+    );
+    assert!(
+        !cloud_gate
+            .consent_url
+            .as_deref()
+            .unwrap()
+            .contains("/approvals/")
+    );
+
+    let local_gate = extract_irreducible_gate(local_repo.path(), &fake_detail, &fake_outcome)
+        .expect("local gate");
+    assert_eq!(local_gate.consent_channel.as_deref(), Some("local"));
+    assert_eq!(local_gate.consent_url, None);
+    assert!(local_gate.rationale.contains("local_webauthn"));
+    assert!(
+        local_gate
+            .rationale
+            .contains("decapod govern policy request")
+    );
+    assert!(!local_gate.rationale.contains("DECAPOD_AGENT_ID=operator"));
+    assert!(!local_gate.rationale.contains("ssh-keygen"));
+}
+
+#[cfg(unix)]
+#[test]
+fn consume_decision_invokes_policy_consume_before_validation_for_v1_v2_and_cloud() {
+    let repo = init_disposable_native_repo();
+    let scratch = TempDir::new().unwrap();
+    let actor = "pincher-policy-consume-native";
+    let log_path = scratch.path().join("policy_consume_calls.log");
+    let stub_bin = write_policy_consume_stub(scratch.path(), &log_path);
+
+    let adapter = NativeDecapodAdapter::for_repo(repo.path(), actor)
+        .with_worker_binary(PathBuf::from(env!("CARGO_BIN_EXE_pincher")))
+        .with_policy_cli_binary(&stub_bin);
+    let task = adapter
+        .create_and_claim_task(repo.path(), actor, "consume policy receipts", "test #2294")
+        .expect("create task");
+    let wt = adapter
+        .ensure_isolated_worktree(repo.path(), actor, &task.task_id, "policy-consume")
+        .expect("worktree");
+    adapter
+        .approve_workbranch_plan(&wt.worktree_path)
+        .expect("approve plan");
+
+    let transition_hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    // 1. Ed25519 v1 receipt envelope + explicit 64-hex transition_id
+    let pre_v1_head = run_git(&wt.worktree_path, &["rev-parse", "HEAD"]);
+    fs::write(wt.worktree_path.join("v1.txt"), "v1 receipt change\n").unwrap();
+    let v1_envelope =
+        r#"{"schema_version":1,"signature_scheme":"ed25519","transition_id":"0123"}"#.to_string();
+    let local_decision = PendingDecision {
+        decision_id: "dec_v1_01".to_string(),
+        run_id: "run_consume_01".to_string(),
+        title: "Contract transition".to_string(),
+        rationale: "Requires signed receipt".to_string(),
+        category: "repository_contract_transition".to_string(),
+        options: vec![],
+        requested_at: Utc::now(),
+        proposed_action: Some("repository.contract.transition".to_string()),
+        target_path: None,
+        target_repo: Some(repo.path().to_string_lossy().to_string()),
+        scope: Some("repo.pr-readiness.v1".to_string()),
+        candidate_sha: Some(pre_v1_head.clone()),
+        base_sha: None,
+        consequences: None,
+        authority_required: Some("maintainer_repository_contract_transition".to_string()),
+        expires_at: Some(Utc::now() + Duration::hours(1)),
+        consent_channel: Some("local".to_string()),
+        consent_url: None,
+        cloud_request_id: Some(transition_hex64.to_string()),
+        expected_revision: Some(1),
+        authority_generation: Some(1),
+        resolved: false,
+    };
+    let v1_receipt = DecisionReceipt {
+        receipt_id: "rcpt_v1_01".to_string(),
+        receipt_sha256: None,
+        decision_id: "dec_v1_01".to_string(),
+        run_id: "run_consume_01".to_string(),
+        action: "approve".to_string(),
+        comment: None,
+        actor: "alexhraber".to_string(),
+        subject_rev: Some(pre_v1_head.clone()),
+        operation: Some("repository.contract.transition".to_string()),
+        scope: Some("repo.pr-readiness.v1".to_string()),
+        custody_id: Some(task.task_id.clone()),
+        request_id: Some("req_v1".to_string()),
+        authority_basis: Some("signed_policy_receipt".to_string()),
+        external_decision_id: None,
+        policy_receipt_envelope: Some(v1_envelope.clone()),
+        authority_generation: Some(1),
+        expires_at: None,
+        canonical_ack_sha256: None,
+        intent_id: None,
+        session_id: None,
+        work_unit_id: None,
+        freshness: HostFreshness::Fresh,
+        decided_at: Utc::now(),
+    };
+    let v1_out = adapter
+        .consume_decision_and_execute(
+            repo.path(),
+            &wt.worktree_path,
+            actor,
+            &task.task_id,
+            &local_decision,
+            &v1_receipt,
+            false,
+        )
+        .expect("v1 receipt consume_decision_and_execute");
+    assert!(v1_out.executed);
+    assert_eq!(v1_out.action_taken, "policy.consume_and_validate");
+    let post_v1_head = run_git(&wt.worktree_path, &["rev-parse", "HEAD"]);
+    assert_ne!(
+        pre_v1_head, post_v1_head,
+        "checkpoint_and_validate should commit after policy consume"
+    );
+
+    // 2. WebAuthn v2 passkey receipt envelope (with non-64-hex request id so --transition-id is inferred)
+    let pre_v2_head = run_git(&wt.worktree_path, &["rev-parse", "HEAD"]);
+    fs::write(wt.worktree_path.join("v2.txt"), "v2 webauthn change\n").unwrap();
+    let v2_envelope =
+        r#"{"schema_version":2,"signature_scheme":"webauthn_es256","origin":"http://127.0.0.1:41234"}"#
+            .to_string();
+    let mut v2_decision = local_decision.clone();
+    v2_decision.decision_id = "dec_v2_01".to_string();
+    v2_decision.cloud_request_id = None;
+    let mut v2_receipt = v1_receipt.clone();
+    v2_receipt.receipt_id = "rcpt_v2_01".to_string();
+    v2_receipt.decision_id = "dec_v2_01".to_string();
+    v2_receipt.authority_basis = Some("local_webauthn".to_string());
+    v2_receipt.policy_receipt_envelope = Some(v2_envelope.clone());
+    let v2_out = adapter
+        .consume_decision_and_execute(
+            repo.path(),
+            &wt.worktree_path,
+            actor,
+            &task.task_id,
+            &v2_decision,
+            &v2_receipt,
+            false,
+        )
+        .expect("v2 webauthn receipt consume_decision_and_execute");
+    assert!(v2_out.executed);
+    assert_eq!(v2_out.action_taken, "policy.consume_and_validate");
+
+    // 3. Verified Cloud decision (--cloud-decision-id)
+    let pre_cloud_head = run_git(&wt.worktree_path, &["rev-parse", "HEAD"]);
+    fs::write(
+        wt.worktree_path.join("cloud.txt"),
+        "cloud decision change\n",
+    )
+    .unwrap();
+    let cloud_uuid = "22222222-3333-4444-8555-666666666666";
+    let mut cloud_decision = local_decision.clone();
+    cloud_decision.decision_id = "dec_cloud_01".to_string();
+    cloud_decision.consent_channel = Some("cloud_portal".to_string());
+    cloud_decision.cloud_request_id = Some(cloud_uuid.to_string());
+    let mut cloud_receipt = v1_receipt.clone();
+    cloud_receipt.receipt_id = "rcpt_cloud_01".to_string();
+    cloud_receipt.decision_id = "dec_cloud_01".to_string();
+    cloud_receipt.authority_basis = Some("cloud_verified_decision".to_string());
+    cloud_receipt.external_decision_id = Some(cloud_uuid.to_string());
+    cloud_receipt.policy_receipt_envelope = None;
+    let cloud_out = adapter
+        .consume_decision_and_execute(
+            repo.path(),
+            &wt.worktree_path,
+            actor,
+            &task.task_id,
+            &cloud_decision,
+            &cloud_receipt,
+            false,
+        )
+        .expect("cloud decision consume_decision_and_execute");
+    assert!(cloud_out.executed);
+    assert_eq!(cloud_out.action_taken, "policy.consume_and_validate");
+
+    // Verify all 3 invocations logged in order, under basic-trust agent identity,
+    // and executed BEFORE checkpoint_and_validate committed each change!
+    let log = fs::read_to_string(&log_path).expect("read consume log");
+    let entries: Vec<&str> = log
+        .split("---\n")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    assert_eq!(
+        entries.len(),
+        3,
+        "expected 3 consume invocations, got:\n{log}"
+    );
+
+    assert!(entries[0].contains(&format!("AGENT={actor}")));
+    assert!(entries[0].contains(&format!("HEAD={pre_v1_head}")));
+    assert!(entries[0].contains(&format!(
+        "ARGS=govern policy consume --scope repo.pr-readiness.v1 --transition-id {transition_hex64} --receipt {v1_envelope} --format json"
+    )));
+
+    assert!(entries[1].contains(&format!("AGENT={actor}")));
+    assert!(entries[1].contains(&format!("HEAD={pre_v2_head}")));
+    assert!(entries[1].contains(&format!(
+        "ARGS=govern policy consume --scope repo.pr-readiness.v1 --receipt {v2_envelope} --format json"
+    )));
+
+    assert!(entries[2].contains(&format!("AGENT={actor}")));
+    assert!(entries[2].contains(&format!("HEAD={pre_cloud_head}")));
+    assert!(entries[2].contains(&format!(
+        "ARGS=govern policy consume --scope repo.pr-readiness.v1 --cloud-decision-id {cloud_uuid} --format json"
+    )));
+    assert!(!log.contains("AGENT=operator"));
+
+    // 4. Verify --cloud-lookup argument generation when authority_basis = cloud_lookup
+    let mut lookup_receipt = cloud_receipt.clone();
+    lookup_receipt.authority_basis = Some("cloud_lookup".to_string());
+    lookup_receipt.external_decision_id = None;
+    let (carrier, scope, args) =
+        build_policy_consume_args(&cloud_decision, &lookup_receipt).expect("cloud lookup args");
+    assert_eq!(carrier, PolicyConsumeCarrier::CloudLookup);
+    assert_eq!(scope, "repo.pr-readiness.v1");
+    assert_eq!(
+        args,
+        vec![
+            "govern",
+            "policy",
+            "consume",
+            "--scope",
+            "repo.pr-readiness.v1",
+            "--cloud-lookup",
+            "--format",
+            "json"
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn contract_transition_refuses_bare_unverified_approval_fail_closed() {
+    let repo = init_disposable_native_repo();
+    let cache = TempDir::new().unwrap();
+    let actor = "pincher-failclosed-contract";
+    let log_path = cache.path().join("must_not_run.log");
+    let stub_bin = write_policy_consume_stub(cache.path(), &log_path);
+
+    let adapter = NativeDecapodAdapter::for_repo(repo.path(), actor)
+        .with_worker_binary(PathBuf::from(env!("CARGO_BIN_EXE_pincher")))
+        .with_policy_cli_binary(&stub_bin);
+    let task = adapter
+        .create_and_claim_task(repo.path(), actor, "failclosed contract", "test #2294")
+        .expect("task");
+    let wt = adapter
+        .ensure_isolated_worktree(repo.path(), actor, &task.task_id, "failclosed")
+        .expect("wt");
+
+    let local_decision = PendingDecision {
+        decision_id: "dec_bare_local".to_string(),
+        run_id: "run_bare_01".to_string(),
+        title: "Local contract transition".to_string(),
+        rationale: "Needs local_webauthn receipt".to_string(),
+        category: "repository_contract_transition".to_string(),
+        options: vec![],
+        requested_at: Utc::now(),
+        proposed_action: Some("repository.contract.transition".to_string()),
+        target_path: None,
+        target_repo: Some(repo.path().to_string_lossy().to_string()),
+        scope: Some("repo.pr-readiness.v1".to_string()),
+        candidate_sha: Some(run_git(&wt.worktree_path, &["rev-parse", "HEAD"])),
+        base_sha: None,
+        consequences: None,
+        authority_required: Some("maintainer_repository_contract_transition".to_string()),
+        expires_at: Some(Utc::now() + Duration::hours(1)),
+        consent_channel: Some("local".to_string()),
+        consent_url: None,
+        cloud_request_id: None,
+        expected_revision: Some(1),
+        authority_generation: Some(1),
+        resolved: false,
+    };
+
+    let bare_receipt = DecisionReceipt {
+        receipt_id: "rcpt_bare_01".to_string(),
+        receipt_sha256: None,
+        decision_id: "dec_bare_local".to_string(),
+        run_id: "run_bare_01".to_string(),
+        action: "approve".to_string(),
+        comment: Some("Bare UI click".to_string()),
+        actor: "alexhraber".to_string(),
+        subject_rev: local_decision.candidate_sha.clone(),
+        operation: Some("repository.contract.transition".to_string()),
+        scope: Some("repo.pr-readiness.v1".to_string()),
+        custody_id: Some(task.task_id.clone()),
+        request_id: Some("req_bare_01".to_string()),
+        authority_basis: Some("local_human_decision".to_string()),
+        external_decision_id: None,
+        policy_receipt_envelope: None,
+        authority_generation: Some(1),
+        expires_at: None,
+        canonical_ack_sha256: None,
+        intent_id: None,
+        session_id: None,
+        work_unit_id: None,
+        freshness: HostFreshness::Fresh,
+        decided_at: Utc::now(),
+    };
+
+    // 1. Direct kernel call on local contract transition WITHOUT receipt MUST FAIL CLOSED
+    //    and surface local_webauthn + `decapod govern policy request` guidance.
+    let local_err = adapter
+        .consume_decision_and_execute(
+            repo.path(),
+            &wt.worktree_path,
+            actor,
+            &task.task_id,
+            &local_decision,
+            &bare_receipt,
+            false,
+        )
+        .expect_err("bare local approval without receipt must fail closed");
+    let local_msg = local_err.to_string();
+    assert!(
+        local_msg.contains("LOCAL_AUTHORITY_RECEIPT_REQUIRED"),
+        "err={local_msg}"
+    );
+    assert!(local_msg.contains("local_webauthn"), "err={local_msg}");
+    assert!(
+        local_msg.contains("decapod govern policy request"),
+        "err={local_msg}"
+    );
+
+    // 2. Direct kernel call on cloud_portal contract transition WITHOUT verified Cloud proof MUST FAIL CLOSED.
+    let mut cloud_decision = local_decision.clone();
+    cloud_decision.decision_id = "dec_bare_cloud".to_string();
+    cloud_decision.consent_channel = Some("cloud_portal".to_string());
+    let cloud_err = adapter
+        .consume_decision_and_execute(
+            repo.path(),
+            &wt.worktree_path,
+            actor,
+            &task.task_id,
+            &cloud_decision,
+            &bare_receipt,
+            false,
+        )
+        .expect_err("bare cloud_portal approval without verified Cloud proof must fail closed");
+    assert!(
+        cloud_err.to_string().contains("CLOUD_AUTHORITY_UNVERIFIED"),
+        "err={cloud_err}"
+    );
+
+    // 3. Operator impersonation MUST ALWAYS FAIL CLOSED.
+    let op_adapter =
+        NativeDecapodAdapter::for_repo(repo.path(), "operator").with_policy_cli_binary(&stub_bin);
+    let op_err = op_adapter
+        .consume_decision_and_execute(
+            repo.path(),
+            &wt.worktree_path,
+            "operator",
+            &task.task_id,
+            &local_decision,
+            &bare_receipt,
+            false,
+        )
+        .expect_err("operator impersonation must fail closed");
+    assert!(
+        op_err.to_string().contains("OPERATOR_IMPERSONATION_DENIED"),
+        "err={op_err}"
+    );
+
+    // Confirm policy consume stub was NEVER invoked for any unverified/rejected path!
+    assert!(
+        !log_path.exists(),
+        "policy consume CLI must never run on rejected bare/operator approvals"
+    );
+
+    // 4. End-to-end PincherRuntime::apply_decision_with_options rejects bare local contract click with 403!
+    let provider = Arc::new(ScriptedProvider::new(vec![ScriptedTurn::Response {
+        deltas: vec!["Requesting contract review".to_string()],
+        tool_calls: vec![ModelToolCall {
+            id: "call_local_req".to_string(),
+            name: "request_human_decision".to_string(),
+            arguments_json: serde_json::json!({
+                "title": "Confirm contract",
+                "rationale": "Awaiting local_webauthn approval",
+            })
+            .to_string(),
+        }],
+    }]));
+    let runtime = PincherRuntime::new(
+        Arc::new(adapter),
+        provider,
+        RunEventStore::new(cache.path().to_path_buf()),
+        actor,
+    );
+    let mut start_opts = StartIntentOptions::new(repo.path(), "Update contract locally");
+    start_opts.plan_approved = true;
+    start_opts.agent_id = Some(actor.to_string());
+    let mut paused = runtime.run_intent(start_opts).await.expect("run_intent");
+
+    let mut local_contract_dec = local_decision.clone();
+    local_contract_dec.run_id = paused.summary.run_id.clone();
+    local_contract_dec.candidate_sha = paused.summary.head_sha.clone();
+    paused.pending_decisions.clear();
+    paused.pending_decisions.push(local_contract_dec.clone());
+    paused.summary.pending_decisions = 1;
+    let store = RunEventStore::new(cache.path().to_path_buf());
+    store
+        .save_observation_snapshot(repo.path(), &paused)
+        .unwrap();
+
+    let rt_err = runtime
+        .apply_decision_with_options(
+            repo.path(),
+            &paused.summary.run_id,
+            &local_contract_dec.decision_id,
+            "approve",
+            Some("Bare local UI click".to_string()),
+            "alexhraber",
+            ApplyDecisionOptions::default(),
+        )
+        .await
+        .expect_err("bare local contract approval must fail closed at runtime boundary");
+    let ae = rt_err
+        .downcast_ref::<RuntimeActionError>()
+        .expect("RuntimeActionError");
+    assert_eq!(ae.kind, RuntimeActionErrorKind::Forbidden);
+    assert_eq!(ae.code, "LOCAL_AUTHORITY_RECEIPT_REQUIRED");
+    assert!(ae.message.contains("local_webauthn"));
+    assert!(ae.message.contains("decapod govern policy request"));
 }
