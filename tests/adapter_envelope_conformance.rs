@@ -42,13 +42,16 @@ use std::sync::{
 };
 use tempfile::TempDir;
 
-const FIXTURE_DIR: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/fixtures/decapod_envelopes_v0_180_4"
-);
+fn fixture_dir() -> PathBuf {
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
+        .unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_string());
+    PathBuf::from(manifest_dir)
+        .join("fixtures")
+        .join("decapod_envelopes_v0_180_4")
+}
 
 fn load_suite(name: &str) -> VersionedEnvelopeSuite {
-    let path = Path::new(FIXTURE_DIR).join(name);
+    let path = fixture_dir().join(name);
     let raw = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("failed to read fixture {}: {e}", path.display()));
     let suite: VersionedEnvelopeSuite = serde_json::from_str(&raw)
@@ -796,17 +799,11 @@ fn run_git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-/// Locate a released external `decapod` binary (`>= 0.180.0`) via `DECAPOD_BIN`,
-/// `PATH`, or `$CARGO_HOME/bin/decapod` when `HOME` is available for Decapod's
-/// session store (`~/.config/decapod`). Inside sealed `decapod validate`
-/// sandboxes where `HOME` is intentionally stripped, returns `None` unless
-/// `PINCHER_REQUIRE_EXTERNAL_DECAPOD=1` is explicitly requested.
+/// Locate a released external `decapod` binary (`>= 0.180.0`) via `DECAPOD_BIN`
+/// or `decapod` on `PATH` (matching `tests/authority_parity.rs` and
+/// `tests/decision_recovery.rs` so sealed `decapod validate` sandboxes never
+/// escape their declared `PATH` closure).
 fn find_released_decapod_binary() -> Option<PathBuf> {
-    if std::env::var_os("HOME").is_none()
-        && std::env::var("PINCHER_REQUIRE_EXTERNAL_DECAPOD").as_deref() != Ok("1")
-    {
-        return None;
-    }
     let mut candidates = Vec::new();
     if let Ok(explicit) = std::env::var("DECAPOD_BIN")
         && !explicit.trim().is_empty()
@@ -814,11 +811,6 @@ fn find_released_decapod_binary() -> Option<PathBuf> {
         candidates.push(PathBuf::from(explicit.trim()));
     }
     candidates.push(PathBuf::from("decapod"));
-    if let Ok(cargo_home) = std::env::var("CARGO_HOME")
-        && !cargo_home.trim().is_empty()
-    {
-        candidates.push(PathBuf::from(cargo_home.trim()).join("bin").join("decapod"));
-    }
     for cand in candidates {
         let adapter = ProcessDecapodAdapter::new("probe-actor").with_binary(&cand);
         if adapter.negotiate_capabilities().is_ok() {
