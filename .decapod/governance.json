@@ -162,6 +162,11 @@
       "id": "cp_pr26_merge_main",
       "summary": "Merge origin/main (decapod 0.185.0, PR #29 + PR #25) into PR #26 (#12)",
       "input_digest": "sha256:26f69c82d83f9428668873eeefff2b709569a52e85e0f12b21be323ee611b5a0"
+    },
+    {
+      "id": "cp_pr26_spec_reviews",
+      "summary": "Record canonical living-spec reviews for PR #26 (#12) reconciled onto origin/main (decapod 0.185.0 + PR #25)",
+      "input_digest": "sha256:f842cd6eeb85fa043838b1e05ca91c9cc65e462c42c8c53d9572e730217461b1"
     }
   ],
   "intents": {
@@ -208,34 +213,34 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented NativeDecapodControlPlane, ProcessDecapodControlPlane, pincher probe, and the 13-step per-run / per-consequential-action / per-exact-candidate kernel operation sequence (#12, #2273).",
-          "reviewed_code_fingerprint": "80d72d9488e5221dd13d6405725f7937d84f938759411469e75b443748579fd0",
-          "reviewed_diff_fingerprint": "326bb17f5d998a5b6478093230c6bfa0d34a096e596aa678a737c46fc3a7c322",
-          "spec_material_hash": "abe76b013a547f839ac887b05e0330eaaedaf964ccf3895e22e19851e4d29d4d"
+          "reason": "Updated ARCHITECTURE.md to document NativeDecapodControlPlane, ProcessDecapodControlPlane, pincher probe, and the 13-step #2273 governed-run kernel-operation sequence alongside origin/main (#28 + #7).",
+          "reviewed_code_fingerprint": "c2ef21b730d4b1634f84c2a7107e457df7235761e3817814befe848653860fc6",
+          "reviewed_diff_fingerprint": "7a4d1a0d83d6e85d6f6a00f1d02692e830b9ca97f6b2ad80d7e8edd4e887d5a7",
+          "spec_material_hash": "6ac8df04681998a0212c73dddca2933aaae615a5dc76045737eb8801e6020035"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented pincher probe CLI subcommand and DecapodControlPlane native/process adapter types (DecapodTransport, AdapterProvenance, ControlPlaneProbeReport, KernelBoundaryScope, KernelOperationSpec, governed_run_operation_sequence).",
-          "reviewed_code_fingerprint": "80d72d9488e5221dd13d6405725f7937d84f938759411469e75b443748579fd0",
-          "reviewed_diff_fingerprint": "326bb17f5d998a5b6478093230c6bfa0d34a096e596aa678a737c46fc3a7c322",
-          "spec_material_hash": "845675d008c2a6c6051c37676765f0736ff999c95faa889cb5c0b801fb60235f"
+          "reason": "Updated INTERFACES.md to document pincher probe CLI flags, AdapterProvenance, ControlPlaneProbeReport, governed_run_operation_sequence(), NativeDecapodControlPlane, and ProcessDecapodControlPlane alongside origin/main (#28 + #7).",
+          "reviewed_code_fingerprint": "c2ef21b730d4b1634f84c2a7107e457df7235761e3817814befe848653860fc6",
+          "reviewed_diff_fingerprint": "7a4d1a0d83d6e85d6f6a00f1d02692e830b9ca97f6b2ad80d7e8edd4e887d5a7",
+          "spec_material_hash": "ee5dbff1b4094bfedd6fcac4a58441fedb5c681f1caeea63f96799fe3f0d5716"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented pincher probe read-only repository discovery and kernel compatibility diagnostics.",
-          "reviewed_code_fingerprint": "80d72d9488e5221dd13d6405725f7937d84f938759411469e75b443748579fd0",
-          "reviewed_diff_fingerprint": "326bb17f5d998a5b6478093230c6bfa0d34a096e596aa678a737c46fc3a7c322",
-          "spec_material_hash": "a3ee9327e052e0d0bbf3718b87f2e5264d28d9ebcee6a76fffd75a0ef2f38563"
+          "reason": "Updated OPERATIONS.md Monitoring section with strictly read-only pincher probe discovery and compatibility negotiation reporting AdapterProvenance.",
+          "reviewed_code_fingerprint": "c2ef21b730d4b1634f84c2a7107e457df7235761e3817814befe848653860fc6",
+          "reviewed_diff_fingerprint": "7a4d1a0d83d6e85d6f6a00f1d02692e830b9ca97f6b2ad80d7e8edd4e887d5a7",
+          "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented #12 library-seam isolation, zero direct DB access, stdin-only process RPC payloads, provider credential env scrubbing, Debug secret redaction, cooperative pre-effect cancellation, and STALE_EVIDENCE proof refusal.",
-          "reviewed_code_fingerprint": "80d72d9488e5221dd13d6405725f7937d84f938759411469e75b443748579fd0",
-          "reviewed_diff_fingerprint": "326bb17f5d998a5b6478093230c6bfa0d34a096e596aa678a737c46fc3a7c322",
-          "spec_material_hash": "c2e48a13266949e07ccd78841f08b92fc3f98ff7445bc97a9244dc2c777ba421"
+          "reason": "Updated SECURITY.md to document #2214 native library seam isolation, zero direct .decapod/data/*.db access, stdin-only ProcessDecapodControlPlane RPC, provider env scrubbing, Debug secret redaction, and STALE_EVIDENCE enforcement.",
+          "reviewed_code_fingerprint": "c2ef21b730d4b1634f84c2a7107e457df7235761e3817814befe848653860fc6",
+          "reviewed_diff_fingerprint": "7a4d1a0d83d6e85d6f6a00f1d02692e830b9ca97f6b2ad80d7e8edd4e887d5a7",
+          "spec_material_hash": "9712c255da22040b1dd12f071ab31587f1bdc93b7dcfd7e67145b8374ebc8ed9"
         }
       ],
       "state": "APPROVED",
@@ -246,7 +251,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796930697Z"
+      "updated_at": "1796987911Z"
     },
     "trajectory": {
       "active_boundaries": [
