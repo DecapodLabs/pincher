@@ -13,7 +13,7 @@ keywords = ["agent", "ai", "decapod", "governance", "llm"]
 categories = ["artificial-intelligence", "development-tools"]
 
 [dependencies]
-decapod_kernel = { package = "decapod", version = "=0.180.4", default-features = false }
+decapod_kernel = { package = "decapod", version = "=0.185.0", default-features = false }
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
