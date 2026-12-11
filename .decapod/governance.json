@@ -131,6 +131,11 @@
       "id": "cp_28_00_governance_init",
       "summary": "Record governed plan approval, trajectory, and claims for #28",
       "input_digest": "sha256:7ea4cbbaa5137d81e6b13343a3e1103afda7ae736c1b9cf203cd2549de701788"
+    },
+    {
+      "id": "cp_28_29_spec_reviews",
+      "summary": "Record canonical living-spec reviews for #28",
+      "input_digest": "sha256:cd4e6c190f19e38ca6623eecf3f5bbcb7cb4b5dd241ffaf499859d69c8369c01"
     }
   ],
   "intents": {
@@ -170,6 +175,40 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Updated ARCHITECTURE.md for decapod_kernel 0.185.0, AutonomousOutcomeState 6-way separation, GovernanceKernel::record_spec_review, reconcile_monotonic_contract_digests, verify_validation_outcome_freshness, competing-session fencing, and follow-up specs.refresh.",
+          "reviewed_code_fingerprint": "898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6",
+          "reviewed_diff_fingerprint": "d5f573db5451e0a3ac8972bc6a40a6d3df8e446ae0a10aecc6444bca7fc88edc",
+          "spec_material_hash": "c380494a34572c82386212f47efb85ac30b822546c1cabd071665d60c43da498"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Updated INTERFACES.md for AutonomousOutcomeState on host_contract types, review_spec model tool schema, SubmitIntentBody plan_approved default true, COMPETING_SESSION_CONFLICT 409 / WEBAUTHN_CEREMONY_UNSUPPORTED 403 mappings, and decapod 0.185.0 exports.",
+          "reviewed_code_fingerprint": "898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6",
+          "reviewed_diff_fingerprint": "d5f573db5451e0a3ac8972bc6a40a6d3df8e446ae0a10aecc6444bca7fc88edc",
+          "spec_material_hash": "91274b36e3713cb500a4814aeed7db8dd90df3504ba158b57230cb54d12e2943"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Updated OPERATIONS.md for decapod 0.185.0 build/test qualification, lease-generation fencing on resume, ExternalBlocked zero-retry fail-closed halt, and AutonomousRemediation repair flow.",
+          "reviewed_code_fingerprint": "898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6",
+          "reviewed_diff_fingerprint": "d5f573db5451e0a3ac8972bc6a40a6d3df8e446ae0a10aecc6444bca7fc88edc",
+          "spec_material_hash": "95fcfe996f6d8e16324198979577aa1503335a05f95c1fae88f285863c284601"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Updated SECURITY.md for #28 authority invariants: is_external_permission_blocker fail-closed ExternalBlocked, verify_strict_monotonic_non_weakening CONTRACT_WEAKENING_DENIED, verify_validation_outcome_freshness anti-replay/lease-fencing, WEBAUTHN_CEREMONY_UNSUPPORTED, and INVALID_SPEC_REVIEW_PATH.",
+          "reviewed_code_fingerprint": "898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6",
+          "reviewed_diff_fingerprint": "d5f573db5451e0a3ac8972bc6a40a6d3df8e446ae0a10aecc6444bca7fc88edc",
+          "spec_material_hash": "19a184ab48bc20c0c55a50c8138ffd30f4dc7c794fbc6e1de52d3f5365f8da03"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
@@ -178,7 +217,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796979981Z"
+      "updated_at": "1796980022Z"
     },
     "trajectory": {
       "active_boundaries": [
