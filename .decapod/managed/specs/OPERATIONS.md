@@ -8,6 +8,7 @@
 - Prompt admission and local Decapod custody checks complete locally in-process; model requests enforce explicit HTTP timeouts and cooperative cancellation; tool commands enforce bounded timeouts and output caps.
 
 ## Monitoring
+- `pincher probe --repo <path> [--transport native|process] [--expected-kernel-range <semver>]` (`src/main.rs`, `ControlPlaneProbeReport` in `src/decapod/control_plane.rs`) performs strictly read-only repository discovery (`discover_project_library`) and compatibility negotiation (`negotiate_library_compatibility` / `interop.manifest`), emitting JSON `AdapterProvenance` (`transport`, `pincher_version`, `decapod_kernel_version`, `interop_profile_version`, `provider_kind`) and exiting non-zero on incompatible kernel ranges without mutating the repository.
 - `GET /v1/health` reports runtime version, embedded Decapod kernel version, protocol (`pincher.host.v1`), active transport (`native-library` | `process-cli-rpc`), and non-secret provider readiness.
 - Structured `pincher.host.v1` SSE/JSONL events track every state transition, denied action, validation check, and proof receipt.
 
@@ -46,7 +47,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `cce86ae623df89a30b96b96cba9b2a35376a55c5b5b59769624a552e526a4861`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (25 files), `tests/` (8 files)
+- Repository signal fingerprint: `c2ef21b730d4b1634f84c2a7107e457df7235761e3817814befe848653860fc6`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (9 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

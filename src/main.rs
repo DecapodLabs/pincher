@@ -1,9 +1,9 @@
 use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
 use pincher::{
-    GovernanceTransport, HOST_CONTRACT_SCHEMA_VERSION, OpenAiCompatibleProvider, PincherRuntime,
-    ProviderUpdateRequest, RequestMode, RunEventStore, SecretString, StartIntentOptions,
-    build_governance_kernel,
+    GovernanceTransport, HOST_CONTRACT_SCHEMA_VERSION, NativeDecapodControlPlane,
+    OpenAiCompatibleProvider, PincherRuntime, ProcessDecapodControlPlane, ProviderUpdateRequest,
+    RequestMode, RunEventStore, SecretString, StartIntentOptions, build_governance_kernel,
     server::{ServerState, serve_with_shutdown},
 };
 use std::io::Read;
@@ -44,6 +44,18 @@ enum Commands {
     Version {
         #[arg(long)]
         json: bool,
+    },
+    /// Probe repository discovery, kernel compatibility, and explicit transport provenance.
+    Probe {
+        #[arg(long)]
+        repo: PathBuf,
+        #[arg(long, value_enum, default_value_t = TransportArg::Native)]
+        transport: TransportArg,
+        #[arg(long)]
+        agent_id: Option<String>,
+        /// Optional expected Decapod kernel semver range for native compatibility negotiation.
+        #[arg(long)]
+        expected_kernel_range: Option<String>,
     },
     /// Execute a governed multi-turn run for an intent against a repository.
     Run {
@@ -215,6 +227,35 @@ async fn async_main() -> Result<()> {
                     decapod_kernel::library_version(),
                     HOST_CONTRACT_SCHEMA_VERSION
                 );
+            }
+            Ok(())
+        }
+        Commands::Probe {
+            repo,
+            transport,
+            agent_id,
+            expected_kernel_range,
+        } => {
+            let agent = agent_id.unwrap_or_else(default_agent_id);
+            let report = match transport {
+                TransportArg::Native => {
+                    let mut plane = NativeDecapodControlPlane::new(&repo, agent);
+                    if let Some(range) = expected_kernel_range {
+                        plane = plane.with_expected_kernel_version_range(range);
+                    }
+                    plane.probe().map_err(|e| anyhow!("{e}"))?
+                }
+                TransportArg::Process => {
+                    let plane = ProcessDecapodControlPlane::new(&repo, agent);
+                    plane.probe().map_err(|e| anyhow!("{e}"))?
+                }
+            };
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if !report.compatible {
+                return Err(anyhow!(
+                    "compatibility probe refused: {}",
+                    report.refusal_reasons.join("; ")
+                ));
             }
             Ok(())
         }

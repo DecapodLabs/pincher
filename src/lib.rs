@@ -94,6 +94,11 @@ pub use decapod::{
     commitment::{
         CommitmentEntry, ProofSurface, ProofVerification, StateCommitment, StateCommitmentManager,
     },
+    control_plane::{
+        AdapterProvenance, ControlPlaneProbeReport, DecapodTransport, KernelBoundaryScope,
+        KernelOperationSpec, ProviderEvidenceKind, TaskCreationOutcome, WorkspaceEnsureOutcome,
+        default_host_contract, default_required_ops, governed_run_operation_sequence,
+    },
     coordination::{
         Agent, AgentMessage, AgentStatus, AgentType, CoordinationManager, CoordinationPlan,
         Dependency, DependencyType, MessageType, SubAgentPlan,
@@ -103,6 +108,8 @@ pub use decapod::{
         AdvisoryPriority, ApprovalRequirement, GovernanceDecision, GovernanceEngine,
         GovernanceResponse,
     },
+    native::NativeDecapodControlPlane,
+    process::ProcessDecapodControlPlane,
     rpc::{RpcClient, RpcResponse},
     session::{Session, SessionConfig, get_session_password},
     todo::{Task, TaskStatus, TodoManager},
