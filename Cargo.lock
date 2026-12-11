@@ -414,9 +414,9 @@ dependencies = [
 
 [[package]]
 name = "decapod"
-version = "0.180.4"
+version = "0.185.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82de9af68058351fd5bf581fa9be4fa844fccd06c1b8076bf8e5450f0ed6e50b"
+checksum = "c021ea691fa066406178a1480cf8e9ae5c0b35b40e83808ed27e1a5d2cde1b8a"
 dependencies = [
  "anyhow",
  "async-trait",
