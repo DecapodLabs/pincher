@@ -1,7 +1,8 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "add986f4fb70696de61ef442c25468b0f3c1de6e",
+    "accepted_commit": "595cac954e77a5bc2184672fd4bd71d88f9f9f84",
+    "release": "v0.3.2",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,55 +98,43 @@
     }
   },
   "change": {
-    "id": "change_01M9H1A2YJCHP5Y820298NV476",
-    "base_commit": "add986f4fb70696de61ef442c25468b0f3c1de6e",
+    "id": "change_01M9J5MY0887MWMJC7JAJHEZ79",
+    "base_commit": "595cac954e77a5bc2184672fd4bd71d88f9f9f84",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-v032-governance-projections": {
-      "statement": "Managed entrypoints, Dockerfile pin, living specs (materially authored prose for v0.3.2 shipping #2294 and #8 under Decapod v0.184.0), spec manifest, and 1-file-per-commit Decapod-Checkpoint trailers pass verify-checkpoints and full decapod validate",
-      "falsifier": "verify-checkpoints reports non-ok status, FINGERPRINT_ONLY_SPECS triggers, or decapod validate returns publication_ready != true",
+    "claim_28_authority": {
+      "statement": "All six AutonomousOutcomeState variants remain distinct, contract weakening and circular verifier sabotage fail closed, genuine external permission denials stay external_blocked without retries, and competing sessions or stale replays fail closed as uncertain",
+      "falsifier": "Any weakening bypass, fabricated external approval, retry of external permission denial, or completion claim over stale/displaced state passes",
       "status": "supported",
       "proof_refs": [
-        ".decapod/managed/.manifest.json",
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/OPERATIONS.md"
+        "tests/session_native_autonomy.rs::competing_session_takeover_fences_stale_owner_as_uncertain",
+        "tests/session_native_autonomy.rs::contract_weakening_and_weaker_verifier_bypass_fail_closed_native",
+        "tests/session_native_autonomy.rs::distinct_six_outcome_states_never_collapse",
+        "tests/session_native_autonomy.rs::dual_root_circular_self_validation_rejected_and_repaired_autonomously",
+        "tests/session_native_autonomy.rs::genuine_external_permission_denial_stays_external_blocked_never_retried_or_fabricated",
+        "tests/session_native_autonomy.rs::stale_and_replayed_results_rejected_as_uncertain_never_completed"
       ]
     },
-    "claim-v032-version-bump": {
-      "statement": "Cargo.toml and Cargo.lock bump pincher from 0.3.1 to 0.3.2 with zero dependency churn (decapod = \"=0.180.4\" preserved) and cargo build --release --locked / cargo test / cargo clippy pass cleanly",
-      "falsifier": "Any Cargo.toml/Cargo.lock dependency changes, locked build failure, clippy warning, or test failure",
+    "claim_28_autonomy": {
+      "statement": "Unattended one-prompt engineering including proof-relevant contract evolution completes to VerifiedCurrent/Completed with zero mandatory human approvals across both native and process adapters",
+      "falsifier": "Any ordinary in-scope run emits a PendingDecision, routes to local_webauthn/passkey, or fails to produce canonical ValidationReceipt readback",
       "status": "supported",
       "proof_refs": [
-        "Cargo.lock:pincher=0.3.2",
-        "Cargo.toml:version=0.3.2",
-        "cargo clippy --all-targets -- -D warnings:passed",
-        "cargo fmt --check:passed",
-        "cargo test --locked:75/75 passed"
+        "tests/session_native_autonomy.rs::one_prompt_unattended_delivery_with_proof_contract_evolution_native",
+        "tests/session_native_autonomy.rs::one_prompt_unattended_delivery_with_proof_contract_evolution_process"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp-v032-01-plan",
-      "summary": "Initialize approved plan and falsifiable claims for Pincher v0.3.2 release",
-      "input_digest": "sha256:1228f115fdf6b5a55fc565802c8bd177c1699c59f2db5ad177f3229d8d68ba10"
-    },
-    {
-      "id": "cp-v032-18-governance",
-      "summary": "Record spec reviews, supported claims, trajectory, and final governance checkpoint for Pincher v0.3.2",
-      "input_digest": "sha256:01388e5d858f884a5cdc0b0858dec1e9f5cfaded941a807f6e1dd99a4fc2290c"
-    },
-    {
-      "id": "cp-v032-final-governance",
-      "summary": "Re-bind spec reviews and final checkpoint after reviewed_sources_digest update for v0.3.2",
-      "input_digest": "sha256:1e532cb089a64e76eeb99307e1cec80029a3dd1187d6996b642e13c5a97216ab"
+      "id": "cp_28_00_governance_init",
+      "summary": "Record governed plan approval, trajectory, and claims for #28",
+      "input_digest": "sha256:7ea4cbbaa5137d81e6b13343a3e1103afda7ae736c1b9cf203cd2549de701788"
     }
   ],
   "intents": {
-    "intent:change_01M9H1A2YJCHP5Y820298NV476": {
+    "intent:change_01M9J5MY0887MWMJC7JAJHEZ79": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -155,14 +144,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
+      "id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Prepare, validate, merge, and publish governed Pincher v0.3.2 release",
-      "refined_intent": "Prepare, validate, merge, and publish governed Pincher v0.3.2 release",
+      "raw_intent": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
+      "refined_intent": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -175,65 +164,27 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Prepare, validate, merge, and publish the governed Pincher v0.3.2 release bumping pincher 0.3.1 -> 0.3.2 with zero dependency churn (preserving crates.io decapod = \"=0.180.4\"), refreshing Decapod v0.184.0 entrypoints and Dockerfile pin, and materially updating living specs.",
+      "intent": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
       "phases": [],
       "proof_hooks": [
-        "cargo fmt --check",
-        "cargo clippy --all-targets -- -D warnings",
-        "cargo test",
-        "decapod govern artifacts verify-checkpoints --base-branch origin/main",
         "decapod validate"
       ],
       "schema_version": "1.1.0",
-      "spec_reviews": [
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated Pincher v0.3.2 architecture direction and deployment topology for #2294, #8, and Decapod v0.184.0 governed release baseline",
-          "reviewed_code_fingerprint": "d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d",
-          "reviewed_diff_fingerprint": "f29b52e2fe1ec624fa2ebba968565a204c3754d6366dba8886f841768e4e83d3",
-          "spec_material_hash": "a99cb37a53c2461f48a65ff6d048ac5875b8e3959e7eff3e89a554d745d27bff"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated Pincher v0.3.2 CLI version contract and release/governance projection baseline notes",
-          "reviewed_code_fingerprint": "d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d",
-          "reviewed_diff_fingerprint": "f29b52e2fe1ec624fa2ebba968565a204c3754d6366dba8886f841768e4e83d3",
-          "spec_material_hash": "017cfc73ddd69452e310bb7f54c11d1ede015d471cc8a7dc9d7dd8c59d29d7d5"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated Pincher v0.3.2 reproducible detached-worktree release build and SHA-256 asset packaging specification",
-          "reviewed_code_fingerprint": "d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d",
-          "reviewed_diff_fingerprint": "f29b52e2fe1ec624fa2ebba968565a204c3754d6366dba8886f841768e4e83d3",
-          "spec_material_hash": "997e2add4314f28ce3b72368d146dadabccf86b04f56c31134726c4c1e04f32f"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Security threat model and authorization invariants unchanged by release version bump; managed codebase attestation refreshed",
-          "reviewed_code_fingerprint": "d71930cb1f28fe2dbc2d2658ab21f386bdd190f80217b45b979beea1571b7a6d",
-          "reviewed_diff_fingerprint": "f29b52e2fe1ec624fa2ebba968565a204c3754d6366dba8886f841768e4e83d3",
-          "spec_material_hash": "4465088c596e435b05e61ed1d6cce3e9ee658c88f87d02881fdc85666786d7d5"
-        }
-      ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Release Pincher v0.3.2 carrying Decapod #2294 authorization alignment, #8 resume/cancel/retry/idempotency, and Decapod v0.184.0 baseline",
+      "title": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
       "todo_ids": [
-        "code_01m9h17tx93hvkze"
+        "code_01m9j0tf5ec9zhhd"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796942714Z"
+      "updated_at": "1796979981Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:5461d7be40d95ef2ffd31a51f16ff58fc894281755d2eb49177da6b26f3e980e",
+      "artifact_hash": "sha256:4e5085f67bfc72b82c75e8780d9280467254a195ad8c871a4c9140963648c10e",
       "checks": [
         {
           "name": "cargo-clippy",
@@ -248,75 +199,57 @@
           "status": "passed"
         }
       ],
-      "current_phase": "verify",
+      "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
+            "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
+            "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01M9H1A32KJBN03PE0NJ4VFJH0",
+            "detail": "trajectory:branch_01M9J5MY3S9ZF74NEADXQ3QS65",
             "event_id": "event:4",
-            "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
+            "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
             "kind": "trajectory_step_recorded",
             "sequence": 4
-          },
-          {
-            "detail": "trajectory:branch_01M9H1A32KJBN03PE0NJ4VFJH0",
-            "event_id": "event:5",
-            "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
-            "kind": "trajectory_step_recorded",
-            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01M9H1A32KJBN03PE0NJ4VFJH0": {
+          "branch_01M9J5MY3S9ZF74NEADXQ3QS65": {
             "evidence_only": true,
-            "id": "branch_01M9H1A32KJBN03PE0NJ4VFJH0",
-            "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
+            "id": "branch_01M9J5MY3S9ZF74NEADXQ3QS65",
+            "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
             "steps": [
               {
-                "action": "verify",
-                "command": "cargo fmt --check",
+                "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
                   "Cargo.toml",
-                  "Cargo.lock",
-                  ".decapod/config.toml",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/SECURITY.md",
+                  "src/host_contract.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/tools.rs",
                   "Cargo.toml",
                   "Cargo.lock",
-                  "AGENTS.md",
-                  "CLAUDE.md",
-                  "CODEX.md",
-                  "GEMINI.md",
-                  ".decapod/managed/Dockerfile.decapod",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/README.md",
-                  ".decapod/managed/specs/SECURITY.md",
-                  ".decapod/managed/specs/SEMANTICS.md",
-                  ".decapod/managed/specs/VALIDATION.md",
-                  ".decapod/managed/.manifest.json",
-                  "All 75 unit and integration tests pass under cargo test --locked with 0 failures and 0 clippy warnings for Pincher v0.3.2"
+                  "src/host_contract.rs",
+                  "src/kernel_adapter.rs",
+                  "src/lib.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/tools.rs",
+                  "tests/session_native_autonomy.rs"
                 ],
                 "proof_refs": [
                   "cargo-fmt",
@@ -328,65 +261,33 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
-              },
-              {
-                "action": "verify",
-                "custody_event_id": "event:5",
-                "observations": [
-                  ".decapod/config.toml",
-                  "Updated proof.required_profile.reviewed_sources_digest to sha256:424697f5ceca3457f19b17c84bca823e6e0e1020aca5c355845d9cf8ae86ed81 for v0.3.2 self-version bump and re-bound canonical spec reviews"
-                ],
-                "proof_refs": [],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 5,
-                "validation_findings": []
               }
             ]
           }
         }
       },
-      "declared_commands": [
-        "cargo clippy --all-targets -- -D warnings",
-        "cargo fmt --check",
-        "cargo test --locked",
-        "decapod rpc --op specs.refresh"
-      ],
+      "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "All 75 unit and integration tests pass under cargo test --locked with 0 failures and 0 clippy warnings for Pincher v0.3.2",
-        "Updated proof.required_profile.reviewed_sources_digest to sha256:424697f5ceca3457f19b17c84bca823e6e0e1020aca5c355845d9cf8ae86ed81 for v0.3.2 self-version bump and re-bound canonical spec reviews"
-      ],
+      "evidence": [],
       "inspected_files": [
-        ".decapod/config.toml",
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/OPERATIONS.md",
-        ".decapod/managed/specs/SECURITY.md",
-        "Cargo.lock",
-        "Cargo.toml"
+        "Cargo.toml",
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "src/tools.rs"
       ],
-      "intent_id": "intent:change_01M9H1A2YJCHP5Y820298NV476",
+      "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
       "modified_files": [
-        ".decapod/config.toml",
-        ".decapod/managed/.manifest.json",
-        ".decapod/managed/Dockerfile.decapod",
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/OPERATIONS.md",
-        ".decapod/managed/specs/README.md",
-        ".decapod/managed/specs/SECURITY.md",
-        ".decapod/managed/specs/SEMANTICS.md",
-        ".decapod/managed/specs/VALIDATION.md",
-        "AGENTS.md",
-        "CLAUDE.md",
-        "CODEX.md",
         "Cargo.lock",
         "Cargo.toml",
-        "GEMINI.md"
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/lib.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "src/tools.rs",
+        "tests/session_native_autonomy.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -394,10 +295,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9H1A32KJBN03PE0NJ4VFJH0",
+      "run_id": "branch_01M9J5MY3S9ZF74NEADXQ3QS65",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01m9h17tx93hvkze",
+      "task_id": "code_01m9j0tf5ec9zhhd",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
