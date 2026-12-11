@@ -118,6 +118,22 @@ pub fn runtime_tool_definitions() -> Vec<ToolDefinition> {
             }),
         },
         ToolDefinition {
+            name: "review_spec".to_string(),
+            description: "Record a content-bound Decapod living-spec review (`.decapod/managed/specs/{ARCHITECTURE,INTERFACES,OPERATIONS,SECURITY}.md`) with disposition `updated`, `unchanged-with-reason`, or `requires-decision` and a substantive reason.".to_string(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "disposition": {
+                        "type": "string",
+                        "enum": ["updated", "unchanged-with-reason", "requires-decision"]
+                    },
+                    "reason": { "type": "string" }
+                },
+                "required": ["path", "disposition", "reason"]
+            }),
+        },
+        ToolDefinition {
             name: "validate_and_commit".to_string(),
             description: "Stage changes, record a Decapod checkpoint, commit the candidate in the isolated worktree, and run Decapod + project validation checks.".to_string(),
             parameters: serde_json::json!({
@@ -186,6 +202,13 @@ pub struct RequestHumanDecisionArgs {
     pub rationale: String,
     #[serde(default)]
     pub options: Vec<RequestDecisionOptionArg>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReviewSpecArgs {
+    pub path: String,
+    pub disposition: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Deserialize)]

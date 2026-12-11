@@ -7,25 +7,26 @@
 
 use crate::governed_run::{PoisonPolicy, RetryPolicy, WorkClass};
 use crate::host_contract::{
-    AuthorityStatus, ConversationMessage, DecisionOption, DecisionReceipt, DeniedActionRecord,
-    EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, HostFreshness, HostRunState,
-    HostSourceType, InboxCategory, InboxItem, InboxResponse, InitRepoReceipt, PendingDecision,
-    ProofApplicability, ProviderErrorKind, RequestMode, RunDetail, RunEventStore,
+    AuthorityStatus, AutonomousOutcomeState, ConversationMessage, DecisionOption, DecisionReceipt,
+    DeniedActionRecord, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, HostFreshness,
+    HostRunState, HostSourceType, InboxCategory, InboxItem, InboxResponse, InitRepoReceipt,
+    PendingDecision, ProofApplicability, ProviderErrorKind, RequestMode, RunDetail, RunEventStore,
     RunInferenceBinding, RunSummary, SelectionContext, event_types, redact_secrets,
 };
 use crate::kernel_adapter::{
     ActionAdmissionOutcome, BoundedContextBundle, CheckpointValidationOutcome,
     CloudDecisionEvidence, GovernanceKernel, ProposedAction, git_rev_parse_head,
-    git_rev_parse_tree, init_local_repository, list_modified_files,
+    git_rev_parse_tree, init_local_repository, is_external_permission_blocker, list_modified_files,
+    verify_validation_outcome_freshness,
 };
 use crate::provider::{
     ChatMessage, CompletionOptions, DeltaCallback, ModelProvider, ModelToolCall, ProviderCallError,
 };
 use crate::tools::{
     DEFAULT_COMMAND_TIMEOUT_SECS, EditFileArgs, ListFilesArgs, ReadFileArgs,
-    RequestHumanDecisionArgs, RunCommandArgs, SearchFilesArgs, ValidateAndCommitArgs,
-    WriteFileArgs, execute_list_files, execute_read_file, execute_run_command,
-    execute_search_files, runtime_tool_definitions,
+    RequestHumanDecisionArgs, ReviewSpecArgs, RunCommandArgs, SearchFilesArgs,
+    ValidateAndCommitArgs, WriteFileArgs, execute_list_files, execute_read_file,
+    execute_run_command, execute_search_files, runtime_tool_definitions,
 };
 use anyhow::{Context, Result, anyhow};
 use chrono::Utc;
@@ -159,7 +160,11 @@ impl StartIntentOptions {
             run_project_tests: true,
             request_mode: RequestMode::GovernedChange,
             selection_context: None,
-            plan_approved: false,
+            // Session-native autonomous engineering (#28): one engineering prompt
+            // plus a valid Decapod session advances without mandatory human plan
+            // approval; callers may explicitly set `plan_approved = false` to
+            // opt into an interactive plan review gate.
+            plan_approved: true,
             model: None,
             reasoning_effort: None,
             required_egress_scope: None,
@@ -202,6 +207,9 @@ struct PersistedLoopState {
     original_error: Option<String>,
     #[serde(default)]
     poisoned_reason: Option<String>,
+    /// Lease generation bound when this session claimed or renewed the Decapod task (#28).
+    #[serde(default)]
+    bound_lease_generation: Option<u64>,
 }
 
 struct ActiveRunControl {
@@ -635,19 +643,35 @@ impl PincherRuntime {
             verified_expires_at = cloud_outcome.expires_at.or(decision_snapshot.expires_at);
         } else if is_contract_gate && is_approval {
             if let Some(ref envelope) = supplied_policy_receipt {
-                let is_webauthn = envelope.contains("webauthn")
-                    || envelope.contains("\"schema_version\":2")
-                    || envelope.contains("\"schema_version\": 2")
-                    || envelope.contains("\"version\":2")
-                    || envelope.contains("\"version\": 2");
-                verified_authority_basis = Some(if is_webauthn {
-                    "local_webauthn".to_string()
-                } else {
-                    "signed_policy_receipt".to_string()
-                });
+                let lower = envelope.to_ascii_lowercase();
+                let is_webauthn = lower.contains("webauthn")
+                    || lower.contains("\"schema_version\":2")
+                    || lower.contains("\"schema_version\": 2")
+                    || lower.contains("\"version\":2")
+                    || lower.contains("\"version\": 2");
+                if is_webauthn {
+                    let reason = format!(
+                        "WEBAUTHN_CEREMONY_UNSUPPORTED: WebAuthn/passkey v2 receipts were removed in Decapod v0.185.0; ordinary repository-contract transitions for `{decision_id}` are session-native and machine-adjudicated"
+                    );
+                    self.record_action_denial(
+                        &repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "decision",
+                        "WEBAUTHN_CEREMONY_UNSUPPORTED",
+                        &reason,
+                        Some(decision_id.to_string()),
+                    )?;
+                    return Err(RuntimeActionError::forbidden(
+                        "WEBAUTHN_CEREMONY_UNSUPPORTED",
+                        reason,
+                    )
+                    .into());
+                }
+                verified_authority_basis = Some("signed_policy_receipt".to_string());
             } else {
                 let reason = format!(
-                    "LOCAL_AUTHORITY_RECEIPT_REQUIRED: local repository contract transition `{decision_id}` cannot be authorized by a bare approval; initiate native `local_webauthn` browser/passkey approval via `decapod govern policy request` (no manual Ed25519 keygen or human CLI handoff) and attach the signed receipt envelope"
+                    "LOCAL_AUTHORITY_RECEIPT_REQUIRED: repository contract transition `{decision_id}` cannot be authorized by a bare approval; ordinary non-weakening transitions are machine-adjudicated by Decapod v0.185.0 without human ceremonies, while explicit maintainer policy transitions require an independently signed Ed25519 receipt or verified Cloud decision"
                 );
                 self.record_action_denial(
                     &repo_root,
@@ -1262,6 +1286,7 @@ impl PincherRuntime {
             loop_state.last_validation_fingerprint = None;
             loop_state.repeated_validation_count = 0;
             detail.summary.disposition = None;
+            detail.summary.outcome_state = Some(AutonomousOutcomeState::Completed);
             self.emit(
                 repo_root,
                 detail,
@@ -1315,6 +1340,7 @@ impl PincherRuntime {
         } else {
             detail.summary.authoritative = true;
             detail.summary.source_type = HostSourceType::Decapod;
+            detail.summary.outcome_state = Some(outcome.validation.outcome_state);
             if let Some(first_failure) = outcome.validation.failures.first() {
                 detail.summary.error_message = Some(first_failure.clone());
             }
@@ -1581,6 +1607,38 @@ impl PincherRuntime {
                 format!("run `{run_id}` is already handed off and cannot be resumed"),
             )
             .into());
+        }
+
+        // Fail closed: competing session displaced this run's task custody or
+        // advanced its lease generation (#28).
+        if loop_state.request_mode != RequestMode::ReadOnly
+            && let Some(ref tid) = detail.summary.todo_id
+        {
+            let displaced_by_owner = detail
+                .summary
+                .error_message
+                .as_deref()
+                .is_some_and(|m| m.contains("COMPETING_SESSION_CONFLICT"));
+            let live_gen = self.kernel.current_task_lease_generation(&repo_root, tid);
+            let displaced_by_gen = match (loop_state.bound_lease_generation, live_gen) {
+                (Some(bound), Some(live)) => live != bound,
+                (Some(_), None) => true,
+                _ => false,
+            };
+            if displaced_by_owner || displaced_by_gen {
+                detail.summary.outcome_state = Some(AutonomousOutcomeState::Uncertain);
+                detail.summary.disposition = Some("competing_session_conflict".to_string());
+                let reason = detail.summary.error_message.clone().unwrap_or_else(|| {
+                    format!(
+                        "COMPETING_SESSION_CONFLICT: task `{tid}` custody or lease generation changed while run `{run_id}` was inactive"
+                    )
+                });
+                detail.summary.error_message = Some(reason.clone());
+                let _ = self.persist_state(&repo_root, &detail, &loop_state);
+                return Err(
+                    RuntimeActionError::conflict("COMPETING_SESSION_CONFLICT", reason).into(),
+                );
+            }
         }
 
         if let Some(mode) = request_mode {
@@ -1969,6 +2027,7 @@ impl PincherRuntime {
                 selection_context: opts.selection_context.clone(),
                 inference_binding: Some(inference_binding.clone()),
                 disposition: None,
+                outcome_state: Some(AutonomousOutcomeState::Pending),
                 pending_decisions: 0,
                 denied_actions: 0,
                 validation_passed: None,
@@ -2014,6 +2073,7 @@ impl PincherRuntime {
             total_failures: 0,
             original_error: None,
             poisoned_reason: None,
+            bound_lease_generation: None,
         };
 
         let intent_payload = serde_json::json!({
@@ -2057,6 +2117,7 @@ impl PincherRuntime {
             detail.summary.authoritative = true;
             detail.summary.authority_status = AuthorityStatus::Blocked;
             detail.summary.proof_applicability = ProofApplicability::Denied;
+            detail.summary.outcome_state = Some(AutonomousOutcomeState::Denied);
             detail.summary.source_type = HostSourceType::Decapod;
 
             self.emit(
@@ -2108,6 +2169,7 @@ impl PincherRuntime {
             detail.summary.authoritative = true;
             detail.summary.authority_status = AuthorityStatus::Blocked;
             detail.summary.proof_applicability = ProofApplicability::Denied;
+            detail.summary.outcome_state = Some(AutonomousOutcomeState::Denied);
             detail.summary.source_type = HostSourceType::Decapod;
             self.emit(
                 &repo_root,
@@ -2325,6 +2387,9 @@ impl PincherRuntime {
             .create_and_claim_task(&repo_root, &agent_id, title, &opts.intent)?;
         detail.summary.todo_id = Some(task.task_id.clone());
         detail.summary.work_unit_id = Some(format!("wu_{}", task.task_id));
+        loop_state.bound_lease_generation = self
+            .kernel
+            .current_task_lease_generation(&repo_root, &task.task_id);
 
         // 4. Create isolated Decapod worktree branch (main/master is NEVER mutated!).
         let wt =
@@ -3389,6 +3454,29 @@ impl PincherRuntime {
                     "stderr": out.stderr,
                 }))
             }
+            "review_spec" => {
+                let args: ReviewSpecArgs = serde_json::from_str(&tc.arguments_json)?;
+                match self.kernel.record_spec_review(
+                    repo_root,
+                    worktree_root,
+                    &detail.summary.agent_id,
+                    &args.path,
+                    &args.disposition,
+                    &args.reason,
+                ) {
+                    Ok(()) => Ok(serde_json::json!({
+                        "ok": true,
+                        "path": args.path,
+                        "disposition": args.disposition,
+                    })),
+                    Err(err) => Ok(serde_json::json!({
+                        "ok": false,
+                        "path": args.path,
+                        "disposition": args.disposition,
+                        "error": redact_secrets(&err.to_string()),
+                    })),
+                }
+            }
             "validate_and_commit" => {
                 let args: ValidateAndCommitArgs = serde_json::from_str(&tc.arguments_json)?;
                 self.transition_state(
@@ -3422,6 +3510,42 @@ impl PincherRuntime {
                     .todo_id
                     .clone()
                     .unwrap_or_else(|| "unknown".to_string());
+
+                // Competing-session guard BEFORE validation (#28): if another
+                // session displaced this run's lease or bumped lease_generation,
+                // fail closed as `Uncertain` without running or claiming proof.
+                if let Some(bound_gen) = loop_state.bound_lease_generation
+                    && let Some(live_gen) = self
+                        .kernel
+                        .current_task_lease_generation(repo_root, &task_id)
+                    && live_gen != bound_gen
+                {
+                    let reason = format!(
+                        "COMPETING_SESSION_CONFLICT: task `{task_id}` lease_generation moved from {bound_gen} to {live_gen}; refusing validation under displaced custody"
+                    );
+                    detail.summary.authoritative = true;
+                    detail.summary.authority_status = AuthorityStatus::Blocked;
+                    detail.summary.proof_applicability = ProofApplicability::Stale;
+                    detail.summary.outcome_state = Some(AutonomousOutcomeState::Uncertain);
+                    detail.summary.disposition = Some("competing_session_conflict".to_string());
+                    detail.summary.error_message = Some(reason.clone());
+                    self.transition_state(
+                        repo_root,
+                        detail,
+                        loop_state,
+                        HostRunState::Blocked,
+                        HostSourceType::Decapod,
+                    )?;
+                    return Ok(serde_json::json!({
+                        "ok": false,
+                        "passed": false,
+                        "no_progress": true,
+                        "outcome_state": AutonomousOutcomeState::Uncertain.as_str(),
+                        "code": "COMPETING_SESSION_CONFLICT",
+                        "reason": reason,
+                    }));
+                }
+
                 let mut outcome = self.kernel.checkpoint_and_validate(
                     repo_root,
                     &canonical_wt,
@@ -3434,14 +3558,17 @@ impl PincherRuntime {
 
                 // Autonomous recovery for ordinary, agent-recoverable Decapod
                 // blockers (e.g. OUT_OF_SYNC_SPECS, SESSION_REQUIRED,
-                // EXECUTION_CUSTODY_STALE) — bounded to 1 retry, ZERO terminal
-                // CLI handoffs to humans (#19).
+                // EXECUTION_CUSTODY_STALE, monotonic SOURCE_CONTRACT_CHANGED /
+                // STALE_COMMAND_CONTRACT) — bounded to 1 retry, ZERO terminal
+                // CLI handoffs to humans (#19, #28).
+                // NEVER attempts recovery on ExternalBlocked or contract weakening!
                 let initially_verified = outcome.validation.passed
                     && outcome.proof.verified
                     && outcome.validation.authority_status == AuthorityStatus::VerifiedCurrent
                     && outcome.proof.proof_applicability == ProofApplicability::Current
                     && outcome.validation.kernel_receipt_sha256.is_some();
                 if !initially_verified
+                    && outcome.validation.outcome_state != AutonomousOutcomeState::ExternalBlocked
                     && let Some(recoverable_code) =
                         detect_recoverable_blocker(&outcome.validation.failures)
                     && let Ok(rec) = self.kernel.recover_ordinary_blocker(
@@ -3453,6 +3580,14 @@ impl PincherRuntime {
                     )
                     && rec.recovered
                 {
+                    if matches!(
+                        rec.action_taken.as_str(),
+                        "todo.renew_lease" | "workspace.reattach"
+                    ) {
+                        loop_state.bound_lease_generation = self
+                            .kernel
+                            .current_task_lease_generation(repo_root, &task_id);
+                    }
                     let _ = self.kernel.record_action_effect(
                         repo_root,
                         &task_id,
@@ -3472,6 +3607,47 @@ impl PincherRuntime {
                     )?;
                 }
 
+                // Independent canonical readback & freshness check BEFORE
+                // admitting completion (#28): rejects stale/replayed results,
+                // moved HEAD, dirty tree, base drift, or competing-session race!
+                let pre_freshness_verified = outcome.validation.passed
+                    && outcome.proof.verified
+                    && outcome.validation.authority_status == AuthorityStatus::VerifiedCurrent
+                    && outcome.proof.proof_applicability == ProofApplicability::Current
+                    && outcome.validation.kernel_receipt_sha256.is_some();
+                if pre_freshness_verified
+                    && let Err((fresh_state, fresh_reason)) = verify_validation_outcome_freshness(
+                        repo_root,
+                        &canonical_wt,
+                        &detail.summary.agent_id,
+                        &task_id,
+                        loop_state.bound_lease_generation,
+                        &outcome,
+                    )
+                {
+                    outcome.validation.passed = false;
+                    outcome.proof.verified = false;
+                    outcome.validation.publication_ready = false;
+                    outcome.proof.publication_ready = false;
+                    outcome.validation.outcome_state = fresh_state;
+                    outcome.validation.authority_status =
+                        if fresh_state == AutonomousOutcomeState::Denied {
+                            AuthorityStatus::Unverified
+                        } else {
+                            AuthorityStatus::Historical
+                        };
+                    outcome.proof.authority_status = outcome.validation.authority_status;
+                    outcome.validation.proof_applicability =
+                        if fresh_state == AutonomousOutcomeState::Denied {
+                            ProofApplicability::Denied
+                        } else {
+                            ProofApplicability::Stale
+                        };
+                    outcome.proof.proof_applicability = outcome.validation.proof_applicability;
+                    outcome.validation.fail_count = outcome.validation.fail_count.saturating_add(1);
+                    outcome.validation.failures.push(fresh_reason);
+                }
+
                 let canonically_verified =
                     self.record_validation_outcome(repo_root, detail, loop_state, &outcome)?;
 
@@ -3479,6 +3655,7 @@ impl PincherRuntime {
                     Ok(serde_json::json!({
                         "ok": true,
                         "passed": true,
+                        "outcome_state": AutonomousOutcomeState::Completed.as_str(),
                         "candidate_sha": outcome.candidate_sha,
                         "checkpoint_id": outcome.checkpoint_id,
                         "kernel_receipt_id": outcome.validation.kernel_receipt_id,
@@ -3490,19 +3667,30 @@ impl PincherRuntime {
                         "pass_count": outcome.validation.pass_count,
                     }))
                 } else {
-                    // Check if validation hit an irreducible human-authority gate
-                    // (e.g. ACCEPTED_REPOSITORY_CONTRACT_CHANGED or NEEDS_PLAN_APPROVAL).
-                    // Emit a rich typed PendingDecision and pause cleanly in AwaitingApproval
-                    // with ZERO terminal CLI handoffs or operator env instructions (#19).
+                    // 1. Check for genuine explicit authority gate (Cloud portal gate,
+                    //    explicit POLICY_TRANSITION_REQUIRED / HUMAN_AUTHORIZATION_REQUIRED,
+                    //    or opted-in NEEDS_PLAN_APPROVAL). NEVER routes normal local
+                    //    machine-adjudicated contract transitions to passkey/WebAuthn (#28)!
                     if let Some(decision) = extract_irreducible_gate(repo_root, detail, &outcome) {
                         let decision_id = decision.decision_id.clone();
+                        let is_cloud_gate =
+                            decision.consent_channel.as_deref() == Some("cloud_portal");
                         detail.pending_decisions.push(decision.clone());
                         detail.summary.pending_decisions = detail
                             .pending_decisions
                             .iter()
                             .filter(|d| !d.resolved)
                             .count();
-                        detail.summary.disposition = Some("awaiting_human_decision".to_string());
+                        detail.summary.outcome_state = Some(if is_cloud_gate {
+                            AutonomousOutcomeState::ExternalBlocked
+                        } else {
+                            AutonomousOutcomeState::Pending
+                        });
+                        detail.summary.disposition = Some(if is_cloud_gate {
+                            "external_blocked".to_string()
+                        } else {
+                            "awaiting_human_decision".to_string()
+                        });
                         self.emit(
                             repo_root,
                             detail,
@@ -3525,10 +3713,66 @@ impl PincherRuntime {
                             "paused_for_decision": true,
                             "decision_id": decision_id,
                             "status": "awaiting_approval",
+                            "outcome_state": detail.summary.effective_outcome_state().as_str(),
                             "authority_status": outcome.validation.authority_status.as_str(),
                             "proof_applicability": outcome.proof.proof_applicability.as_str(),
                             "candidate_sha": outcome.candidate_sha,
                             "failures": outcome.validation.failures,
+                        }));
+                    }
+
+                    // 2. Genuine external permission/authority/credential/controller
+                    //    denials MUST halt fail-closed in `ExternalBlocked` — NEVER
+                    //    reinterpreted as an ordinary retry or fabricated approval (#28).
+                    if outcome.validation.outcome_state == AutonomousOutcomeState::ExternalBlocked {
+                        detail.summary.outcome_state =
+                            Some(AutonomousOutcomeState::ExternalBlocked);
+                        detail.summary.disposition = Some("external_blocked".to_string());
+                        self.transition_state(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            HostRunState::Blocked,
+                            HostSourceType::Decapod,
+                        )?;
+                        return Ok(serde_json::json!({
+                            "ok": false,
+                            "passed": false,
+                            "no_progress": true,
+                            "outcome_state": AutonomousOutcomeState::ExternalBlocked.as_str(),
+                            "disposition": "external_blocked",
+                            "authority_status": outcome.validation.authority_status.as_str(),
+                            "proof_applicability": outcome.proof.proof_applicability.as_str(),
+                            "candidate_sha": outcome.candidate_sha,
+                            "failures": outcome.validation.failures,
+                            "instruction": "External permission or authority denial encountered; halting fail-closed in external_blocked without retrying or fabricating approval."
+                        }));
+                    }
+
+                    // 3. Competing sessions, stale/replayed results, or base drift MUST
+                    //    halt fail-closed in `Uncertain` until fresh reconciliation (#28).
+                    if outcome.validation.outcome_state == AutonomousOutcomeState::Uncertain {
+                        detail.summary.outcome_state = Some(AutonomousOutcomeState::Uncertain);
+                        detail.summary.disposition =
+                            Some("uncertain_reconciliation_required".to_string());
+                        self.transition_state(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            HostRunState::Blocked,
+                            HostSourceType::Decapod,
+                        )?;
+                        return Ok(serde_json::json!({
+                            "ok": false,
+                            "passed": false,
+                            "no_progress": true,
+                            "outcome_state": AutonomousOutcomeState::Uncertain.as_str(),
+                            "disposition": "uncertain_reconciliation_required",
+                            "authority_status": outcome.validation.authority_status.as_str(),
+                            "proof_applicability": outcome.proof.proof_applicability.as_str(),
+                            "candidate_sha": outcome.candidate_sha,
+                            "failures": outcome.validation.failures,
+                            "instruction": "Canonical state is uncertain (competing session, stale/replayed result, or base drift); reconcile before proceeding."
                         }));
                     }
 
@@ -3567,6 +3811,7 @@ impl PincherRuntime {
                             "passed": false,
                             "no_progress": true,
                             "disposition": "no_progress",
+                            "outcome_state": outcome.validation.outcome_state.as_str(),
                             "blocker_fingerprint": blocker_fp,
                             "worktree_head": outcome.candidate_sha,
                             "authority_status": outcome.validation.authority_status.as_str(),
@@ -3580,12 +3825,21 @@ impl PincherRuntime {
                     loop_state.last_validation_fingerprint = Some(current_fp);
                     loop_state.repeated_validation_count = 0;
 
-                    let next_state =
-                        if outcome.validation.authority_status == AuthorityStatus::Blocked {
+                    let next_state = match outcome.validation.outcome_state {
+                        AutonomousOutcomeState::AutonomousRemediation => HostRunState::Active,
+                        AutonomousOutcomeState::Denied
+                        | AutonomousOutcomeState::ExternalBlocked
+                        | AutonomousOutcomeState::Uncertain => HostRunState::Blocked,
+                        _ if outcome.validation.authority_status == AuthorityStatus::Blocked => {
                             HostRunState::Blocked
-                        } else {
-                            HostRunState::Active
-                        };
+                        }
+                        _ => HostRunState::Active,
+                    };
+                    if outcome.validation.outcome_state
+                        == AutonomousOutcomeState::AutonomousRemediation
+                    {
+                        detail.summary.disposition = Some("autonomous_remediation".to_string());
+                    }
                     self.transition_state(
                         repo_root,
                         detail,
@@ -3596,12 +3850,13 @@ impl PincherRuntime {
                     Ok(serde_json::json!({
                         "ok": false,
                         "passed": false,
+                        "outcome_state": outcome.validation.outcome_state.as_str(),
                         "authority_status": outcome.validation.authority_status.as_str(),
                         "proof_applicability": outcome.proof.proof_applicability.as_str(),
                         "publication_ready": outcome.validation.publication_ready,
                         "candidate_sha": outcome.candidate_sha,
                         "failures": outcome.validation.failures,
-                        "instruction": "Decapod validation did not pass. Inspect the exact Decapod failures, repair the root cause, and call validate_and_commit again."
+                        "instruction": "Decapod validation did not pass. Inspect the exact Decapod failures, repair the root cause without weakening accepted checks, and call validate_and_commit again."
                     }))
                 }
             }
@@ -3709,6 +3964,25 @@ impl PincherRuntime {
         detail.summary.kernel_receipt_id = rec.kernel_receipt_id;
         detail.summary.kernel_receipt_sha256 = rec.kernel_receipt_sha256;
         detail.summary.freshness = rec.freshness;
+        if rec.ready_verified {
+            detail.summary.outcome_state = Some(AutonomousOutcomeState::Completed);
+        } else if detail.summary.disposition.as_deref() == Some("external_blocked") {
+            detail.summary.outcome_state = Some(AutonomousOutcomeState::ExternalBlocked);
+        } else if detail.summary.state == HostRunState::AwaitingApproval
+            && detail.pending_decisions.iter().any(|d| !d.resolved)
+        {
+            let has_cloud_pending = detail
+                .pending_decisions
+                .iter()
+                .any(|d| !d.resolved && d.consent_channel.as_deref() == Some("cloud_portal"));
+            detail.summary.outcome_state = Some(if has_cloud_pending {
+                AutonomousOutcomeState::ExternalBlocked
+            } else {
+                AutonomousOutcomeState::Pending
+            });
+        } else {
+            detail.summary.outcome_state = Some(rec.outcome_state);
+        }
         if rec.head_sha.is_some() {
             detail.summary.head_sha = rec.head_sha;
         }
@@ -3721,6 +3995,8 @@ impl PincherRuntime {
         if let Some(ref reason) = rec.reason
             && !rec.ready_verified
             && (detail.summary.error_message.is_none()
+                || reason.contains("COMPETING_SESSION_CONFLICT")
+                || rec.outcome_state == AutonomousOutcomeState::Uncertain
                 || matches!(
                     rec.proof_applicability,
                     ProofApplicability::Historical
@@ -3738,6 +4014,9 @@ impl PincherRuntime {
             detail.summary.state = HostRunState::Interrupted;
             detail.summary.proof_verified = Some(false);
             detail.summary.freshness = HostFreshness::Stale;
+            if detail.summary.outcome_state == Some(AutonomousOutcomeState::Completed) {
+                detail.summary.outcome_state = Some(rec.outcome_state);
+            }
         }
     }
 
@@ -4002,6 +4281,11 @@ fn parse_proposed_action(tc: &ModelToolCall) -> Result<(ProposedAction, Option<S
                 Some(target),
             ))
         }
+        "review_spec" => {
+            let args: ReviewSpecArgs = serde_json::from_str(&tc.arguments_json)?;
+            let target = args.path.clone();
+            Ok((ProposedAction::ReviewSpec { path: args.path }, Some(target)))
+        }
         "validate_and_commit" => {
             let args: ValidateAndCommitArgs = serde_json::from_str(&tc.arguments_json)?;
             Ok((
@@ -4024,6 +4308,7 @@ fn is_mutating_action(action: &ProposedAction) -> bool {
         | ProposedAction::SearchFiles { .. } => false,
         ProposedAction::WriteFile { .. }
         | ProposedAction::EditFile { .. }
+        | ProposedAction::ReviewSpec { .. }
         | ProposedAction::ValidateAndCommit { .. } => true,
         ProposedAction::RunCommand { command, args, .. } => {
             let cmd_base = Path::new(command.trim())
@@ -4076,9 +4361,10 @@ fn build_system_prompt(
                  Rules:\n\
                  - Never attempt to access paths outside the isolated worktree or mutate machine-owned .decapod/ files.\n\
                  - Inspect relevant files before editing, make clean minimal changes, and verify your work.\n\
-                 - When changes are ready, call `validate_and_commit` to checkpoint, commit, and run Decapod + project validation checks.\n\
-                 - If validation fails, read the failure diagnostics, fix the root cause, and call `validate_and_commit` again.\n\
-                 - Use `request_human_decision` whenever requirements are genuinely ambiguous or need human sign-off.\n\n",
+                 - Operate session-natively without requiring routine human approval ceremonies; Decapod machine-adjudicates proof-relevant contract transitions.\n\
+                 - When changes are ready, call `review_spec` for living specs as required and call `validate_and_commit` to checkpoint, commit, and run Decapod + project validation checks.\n\
+                 - If validation fails, read the failure diagnostics, fix the root cause without weakening accepted checks, and call `validate_and_commit` again.\n\
+                 - Use `request_human_decision` only when requirements have genuine irreducible ambiguity.\n\n",
             );
         }
     }
@@ -4115,11 +4401,19 @@ fn build_system_prompt(
 
 /// Detect whether Decapod validation failures contain an ordinary,
 /// agent-recoverable maintenance blocker that Pincher should execute directly
-/// without handing off terminal commands to a human (#19).
+/// without handing off terminal commands to a human (#19, #28).
+///
+/// NEVER classifies external permission denials, contract weakening, profile
+/// downgrades, or dual-root base-verifier failures as self-recoverable!
 pub fn detect_recoverable_blocker(failures: &[String]) -> Option<&'static str> {
     let combined = failures.join("\n").to_ascii_uppercase();
-    // Never classify an irreducible human-authority gate as self-recoverable.
-    if combined.contains("ACCEPTED_REPOSITORY_CONTRACT_CHANGED")
+    // Never classify an external permission denial, irreducible authority gate,
+    // contract weakening, or circular-verifier failure as self-recoverable.
+    if is_external_permission_blocker(&combined)
+        || combined.contains("ACCEPTED_REPOSITORY_CONTRACT_CHANGED")
+        || combined.contains("REQUIRED_PROFILE_DOWNGRADE")
+        || combined.contains("POLICY_SELF_AUTHORIZATION_REJECTED")
+        || combined.contains("ACCEPTED_BASE_VERIFIER_FAILED")
         || combined.contains("NEEDS_PLAN_APPROVAL")
         || combined.contains("HUMAN_AUTHORIZATION_REQUIRED")
         || combined.contains("CLOUD_APPROVAL_REQUIRED")
@@ -4128,6 +4422,9 @@ pub fn detect_recoverable_blocker(failures: &[String]) -> Option<&'static str> {
         return None;
     }
     [
+        "SOURCE_CONTRACT_CHANGED",
+        "STALE_COMMAND_CONTRACT",
+        "REVIEWED_SOURCES_DIGEST_STALE",
         "OUT_OF_SYNC_SPECS",
         "SPECS_OUT_OF_SYNC",
         "STALE_SPECS_FINGERPRINT",
@@ -4246,9 +4543,20 @@ pub fn build_cloud_portal_consent_url(
     }
 }
 
-/// Inspect Decapod validation failures for an irreducible human-authority gate
-/// and build a typed [`PendingDecision`] with ZERO terminal CLI handoffs or
-/// privileged env var instructions (#19, #2294).
+/// Inspect Decapod validation failures for an explicit irreducible authority
+/// gate and build a typed [`PendingDecision`] with ZERO terminal CLI handoffs,
+/// ZERO privileged env var instructions, and ZERO WebAuthn/passkey routing for
+/// normal local repository-contract transitions (#19, #28).
+///
+/// Under Decapod v0.185.0:
+/// - Ordinary local `repo.pr-readiness.v1` transitions are session-native and
+///   machine-adjudicated (`human_authorization_required = false`): local
+///   `ACCEPTED_REPOSITORY_CONTRACT_CHANGED` is NOT routed to a human passkey,
+///   consent, approval, or manual receipt workflow.
+/// - Cloud-associated gates (`CLOUD_APPROVAL_REQUIRED`, or `[cloud] enabled`
+///   repositories), explicit `POLICY_TRANSITION_REQUIRED` /
+///   `HUMAN_AUTHORIZATION_REQUIRED` gates, and explicitly opted-in
+///   `NEEDS_PLAN_APPROVAL` gates continue to emit typed `PendingDecision`s.
 pub fn extract_irreducible_gate(
     repo_root: &Path,
     detail: &RunDetail,
@@ -4259,14 +4567,14 @@ pub fn extract_irreducible_gate(
     let now = Utc::now();
     let expires_at = Some(now + chrono::Duration::hours(1));
 
-    if upper.contains("ACCEPTED_REPOSITORY_CONTRACT_CHANGED")
-        || upper.contains("POLICY_TRANSITION_REQUIRED")
+    let (is_cloud_repo, cloud_portal_url, cloud_repo_id) = read_cloud_portal_metadata(repo_root);
+    let is_cloud = is_cloud_repo || upper.contains("CLOUD_APPROVAL_REQUIRED");
+    let explicit_human_policy_gate = upper.contains("POLICY_TRANSITION_REQUIRED")
         || upper.contains("CLOUD_APPROVAL_REQUIRED")
-        || upper.contains("HUMAN_AUTHORIZATION_REQUIRED")
-    {
-        let (is_cloud_repo, cloud_portal_url, cloud_repo_id) =
-            read_cloud_portal_metadata(repo_root);
-        let is_cloud = is_cloud_repo || upper.contains("CLOUD_APPROVAL_REQUIRED");
+        || upper.contains("HUMAN_AUTHORIZATION_REQUIRED");
+    let cloud_contract_gate = is_cloud && upper.contains("ACCEPTED_REPOSITORY_CONTRACT_CHANGED");
+
+    if explicit_human_policy_gate || cloud_contract_gate {
         let transition_id = extract_kv_token(&combined, "transition_id");
         let governance_request_id = extract_kv_token(&combined, "governance_request")
             .or_else(|| extract_kv_token(&combined, "cloud_request_id"))
@@ -4305,11 +4613,11 @@ pub fn extract_irreducible_gate(
         );
         let rationale = if is_cloud {
             format!(
-                "Decapod detected a change to repository proof policy or proof-relevant source inventory (scope `{parsed_scope}`). An independent Cloud portal decision is required before validation can admit this candidate."
+                "Decapod detected a Cloud-governed change to repository proof policy or proof-relevant source inventory (scope `{parsed_scope}`). An independent Cloud portal decision is required before validation can admit this candidate."
             )
         } else {
             format!(
-                "Decapod detected a change to repository proof policy or proof-relevant source inventory (scope `{parsed_scope}`). An independent local passkey/WebAuthn (`local_webauthn`) approval receipt is required before validation can admit this candidate; initiate native approval via `decapod govern policy request` (no manual Ed25519 keygen or human CLI handoff)."
+                "Decapod reported an explicit maintainer policy transition gate (scope `{parsed_scope}`). Ordinary non-weakening transitions are machine-adjudicated without human ceremonies; explicit policy overrides require an independently signed Ed25519 receipt or verified GitHub PR review."
             )
         };
 
@@ -4325,7 +4633,7 @@ pub fn extract_irreducible_gate(
                     label: if is_cloud {
                         "Verify Cloud approval & resume".to_string()
                     } else {
-                        "Approve with local WebAuthn receipt & revalidate".to_string()
+                        "Verify signed receipt & revalidate".to_string()
                     },
                     description: Some(consequences.clone()),
                 },

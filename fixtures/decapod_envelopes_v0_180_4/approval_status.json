@@ -1,0 +1,260 @@
+{
+  "schema_version": "decapod.adapter-envelopes.v1",
+  "decapod_version": "0.180.4",
+  "port_method": "approval_status",
+  "cases": [
+    {
+      "case_name": "not_required_approved_plan",
+      "expected_outcome": "not_required",
+      "envelopes": {
+        "grant_explain": {
+          "id": "01M9GEEK2CG6SQWHNCG98M528D",
+          "success": true,
+          "receipt": {
+            "op": "policy.grant.explain",
+            "timestamp": "1796922102Z",
+            "inputs_hash": "05e53312b613f49e569e1371437a796dd9d772aec7b19e77f067b4c97a8c35bc",
+            "outputs_hash": "39c1c866c09fc4f007dd9b235dca36dd76ed91914ecffa30f97dee35b2e253b2",
+            "governing_anchors": ["docs/agent/command-contracts.md#`decapod validate`"]
+          },
+          "result": {
+            "schema_version": "decapod.effective-grant.v1",
+            "actor_id": "antigravity-pincher-7",
+            "operation": "validate.run",
+            "decision": "allowed",
+            "approval_required": false,
+            "approval_ids_matched": [],
+            "approval_required_paths": [],
+            "grant_digest": "27e072498824424e2b1baa46158d9094dd913d3bf0a0af3ada7a47e367454641",
+            "reasons": [],
+            "summary": "effective grant allowed 'validate.run' for 'antigravity-pincher-7'"
+          },
+          "allowed_next_ops": []
+        },
+        "plan_status": {
+          "status": "ok",
+          "plan": {
+            "state": "APPROVED",
+            "title": "Pincher #7",
+            "todo_ids": ["code_01m9ge2bwt3we73c"],
+            "unresolved_contradictions": [],
+            "unknowns": [],
+            "human_questions": []
+          }
+        }
+      }
+    },
+    {
+      "case_name": "granted_scoped_approval",
+      "expected_outcome": "granted",
+      "envelopes": {
+        "grant_explain": {
+          "id": "01M9GEEK2CG6SQWHNCG98M528E",
+          "success": true,
+          "receipt": {
+            "op": "policy.grant.explain",
+            "timestamp": "1796922103Z",
+            "inputs_hash": "1234",
+            "outputs_hash": "5678"
+          },
+          "result": {
+            "schema_version": "decapod.effective-grant.v1",
+            "actor_id": "antigravity-pincher-7",
+            "operation": "validate.run",
+            "decision": "allowed",
+            "approval_required": true,
+            "approval_ids_matched": ["appr_01m9scopedgrant"],
+            "approval_required_paths": [".decapod/config.toml"],
+            "grant_digest": "9999888877776666555544443333222211110000aaaabbbbccccddddeeeeffff",
+            "reasons": [],
+            "summary": "scoped approval matched"
+          },
+          "allowed_next_ops": []
+        },
+        "plan_status": {
+          "status": "ok",
+          "plan": {
+            "state": "APPROVED",
+            "todo_ids": ["code_01m9ge2bwt3we73c"],
+            "unresolved_contradictions": [],
+            "human_questions": []
+          }
+        }
+      }
+    },
+    {
+      "case_name": "pending_draft_plan",
+      "expected_outcome": "pending",
+      "envelopes": {
+        "grant_explain": {
+          "id": "01M9GEEK2CG6SQWHNCG98M528F",
+          "success": true,
+          "receipt": {
+            "op": "policy.grant.explain",
+            "timestamp": "1796922104Z",
+            "inputs_hash": "1234",
+            "outputs_hash": "5679"
+          },
+          "result": {
+            "schema_version": "decapod.effective-grant.v1",
+            "actor_id": "antigravity-pincher-7",
+            "operation": "validate.run",
+            "decision": "allowed",
+            "approval_required": false,
+            "approval_ids_matched": [],
+            "grant_digest": "aaaa1111bbbb2222cccc3333dddd4444",
+            "summary": "effective grant allowed"
+          },
+          "allowed_next_ops": []
+        },
+        "plan_status": {
+          "status": "ok",
+          "plan": {
+            "state": "DRAFT",
+            "todo_ids": ["code_01m9ge2bwt3we73c"],
+            "unresolved_contradictions": [],
+            "human_questions": []
+          }
+        }
+      }
+    },
+    {
+      "case_name": "pending_approval_required_unmatched",
+      "expected_outcome": "pending",
+      "envelopes": {
+        "grant_explain": {
+          "id": "01M9GEEK2CG6SQWHNCG98M5290",
+          "success": true,
+          "receipt": {
+            "op": "policy.grant.explain",
+            "timestamp": "1796922105Z",
+            "inputs_hash": "1234",
+            "outputs_hash": "5680"
+          },
+          "result": {
+            "schema_version": "decapod.effective-grant.v1",
+            "actor_id": "antigravity-pincher-7",
+            "operation": "validate.run",
+            "decision": "allowed",
+            "approval_required": true,
+            "approval_ids_matched": [],
+            "approval_required_paths": ["deploy/prod.yaml"],
+            "grant_digest": "bbbb2222cccc3333dddd4444eeee5555",
+            "summary": "scoped approval required before mutation"
+          },
+          "allowed_next_ops": []
+        },
+        "plan_status": null
+      }
+    },
+    {
+      "case_name": "pending_unproven_grant",
+      "expected_outcome": "pending",
+      "envelopes": {
+        "grant_explain": {
+          "id": "01M9GEEK2CG6SQWHNCG98M5291",
+          "success": true,
+          "receipt": {
+            "op": "policy.grant.explain",
+            "timestamp": "1796922106Z",
+            "inputs_hash": "1234",
+            "outputs_hash": "5681"
+          },
+          "result": {
+            "schema_version": "decapod.effective-grant.v1",
+            "actor_id": "antigravity-pincher-7",
+            "operation": "validate.run",
+            "decision": "unproven",
+            "approval_required": false,
+            "approval_ids_matched": [],
+            "grant_digest": "cccc3333dddd4444eeee5555ffff6666",
+            "summary": "effective grant unproven; lease or prestate requires refresh"
+          },
+          "allowed_next_ops": []
+        },
+        "plan_status": null
+      }
+    },
+    {
+      "case_name": "denied_grant",
+      "expected_outcome": "denied",
+      "envelopes": {
+        "grant_explain": {
+          "id": "01M9GEEK2CG6SQWHNCG98M5292",
+          "success": true,
+          "receipt": {
+            "op": "policy.grant.explain",
+            "timestamp": "1796922107Z",
+            "inputs_hash": "1234",
+            "outputs_hash": "5682"
+          },
+          "result": {
+            "schema_version": "decapod.effective-grant.v1",
+            "actor_id": "antigravity-pincher-7",
+            "operation": "validate.run",
+            "decision": "denied",
+            "approval_required": false,
+            "approval_ids_matched": [],
+            "grant_digest": "dddd4444eeee5555ffff666600001111",
+            "summary": "operation explicitly denied by repository policy"
+          },
+          "allowed_next_ops": []
+        },
+        "plan_status": null
+      }
+    },
+    {
+      "case_name": "negative_unsupported_op",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "grant_explain": {
+          "id": "01M9GEEK2CG6SQWHNCG98M5293",
+          "success": false,
+          "receipt": {
+            "op": "policy.grant.explain",
+            "timestamp": "1796922108Z",
+            "inputs_hash": "1234",
+            "outputs_hash": "5683"
+          },
+          "allowed_next_ops": [],
+          "error": {
+            "code": "unknown_op",
+            "message": "Unknown operation: policy.grant.explain",
+            "details": {
+              "failure_class": "unsupported_no_recovery",
+              "recovery_mode": "no_supported_recovery"
+            }
+          }
+        },
+        "plan_status": null
+      }
+    },
+    {
+      "case_name": "negative_unrecognized_decision",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "grant_explain": {
+          "id": "01M9GEEK2CG6SQWHNCG98M5294",
+          "success": true,
+          "receipt": {
+            "op": "policy.grant.explain",
+            "timestamp": "1796922109Z",
+            "inputs_hash": "1234",
+            "outputs_hash": "5684"
+          },
+          "result": {
+            "schema_version": "decapod.effective-grant.v1",
+            "actor_id": "antigravity-pincher-7",
+            "operation": "validate.run",
+            "decision": "maybe_later",
+            "approval_required": false,
+            "approval_ids_matched": [],
+            "grant_digest": "eeee5555ffff6666"
+          },
+          "allowed_next_ops": []
+        },
+        "plan_status": null
+      }
+    }
+  ]
+}

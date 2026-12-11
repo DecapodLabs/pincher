@@ -1,0 +1,67 @@
+{
+  "schema_version": "decapod.adapter-envelopes.v1",
+  "decapod_version": "0.180.4",
+  "port_method": "validate",
+  "cases": [
+    {
+      "case_name": "pass_with_verified_receipt",
+      "expected_outcome": "passed",
+      "envelopes": {
+        "validate_cli": {
+          "status": "ok",
+          "scope": "repository_local_git_readiness",
+          "publication_ready": false,
+          "report": {
+            "pass_count": 42,
+            "fail_count": 0,
+            "failures": [],
+            "human_authorization_required": false
+          }
+        }
+      }
+    },
+    {
+      "case_name": "fail_with_failures_and_human_auth",
+      "expected_outcome": "failed",
+      "envelopes": {
+        "validate_cli": {
+          "status": "failed",
+          "scope": "workbranch",
+          "publication_ready": false,
+          "report": {
+            "pass_count": 12,
+            "fail_count": 1,
+            "failures": ["NEEDS_PLAN_APPROVAL: workbranch plan must be APPROVED before validation"],
+            "human_authorization_required": true
+          }
+        }
+      }
+    },
+    {
+      "case_name": "fail_ok_without_canonical_receipt",
+      "expected_outcome": "failed",
+      "envelopes": {
+        "validate_cli": {
+          "status": "ok",
+          "scope": "workbranch",
+          "publication_ready": false,
+          "report": {
+            "pass_count": 42,
+            "fail_count": 0,
+            "failures": [],
+            "human_authorization_required": false
+          }
+        }
+      }
+    },
+    {
+      "case_name": "negative_malformed_report",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "validate_cli": {
+          "status": "ok"
+        }
+      }
+    }
+  ]
+}

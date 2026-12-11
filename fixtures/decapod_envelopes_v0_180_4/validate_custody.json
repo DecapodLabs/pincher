@@ -1,0 +1,183 @@
+{
+  "schema_version": "decapod.adapter-envelopes.v1",
+  "decapod_version": "0.180.4",
+  "port_method": "validate_custody",
+  "cases": [
+    {
+      "case_name": "ok_active_isolated_worktree",
+      "expected_outcome": "ok",
+      "envelopes": {
+        "actor": "antigravity-pincher-7",
+        "task_id": "code_01m9ge2bwt3we73c",
+        "todo_get": {
+          "cmd": "todo.get",
+          "status": "ok",
+          "root": "/repo/.decapod/data",
+          "ts": "1796922173Z",
+          "item": {
+            "id": "code_01m9ge2bwt3we73c",
+            "title": "Prove Decapod adapter envelopes",
+            "status": "open",
+            "assigned_to": "antigravity-pincher-7",
+            "owner": "antigravity-pincher-7",
+            "lease_generation": 1,
+            "lease_state": "active",
+            "lease_expires_at": "2099-01-01T00:00:00Z",
+            "intent_anchor": "intent:todo:code_01m9ge2bwt3we73c",
+            "revision": 1
+          }
+        },
+        "workspace_status": {
+          "id": "01M9GEGSJNG8BSQF59B8C4S4R5",
+          "success": true,
+          "receipt": {
+            "op": "workspace.status",
+            "timestamp": "1796922173Z",
+            "inputs_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "outputs_hash": "d3cde8da63698bfae21b230fa0a7180a799c32e70e3b5f4cb3004c0e941876b4",
+            "governing_anchors": [
+              "docs/agent/contribution-conventions.md#Current-PR sequence",
+              "docs/agent/command-contracts.md#`decapod validate`"
+            ]
+          },
+          "result": {
+            "can_work": true,
+            "git_branch": "agent/antigravity-pincher-7/code_01m9ge2bwt3we73c-adapter-envelopes",
+            "git_is_protected": false,
+            "in_container": false
+          },
+          "allowed_next_ops": [
+            {
+              "op": "todo.list",
+              "reason": "Workspace ready for work"
+            },
+            {
+              "op": "workspace.status",
+              "reason": "Check workspace state"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_name": "negative_wrong_actor",
+      "expected_outcome": "custody_rejected",
+      "envelopes": {
+        "actor": "actor-beta",
+        "task_id": "code_01m9ge2bwt3we73c",
+        "todo_get": {
+          "cmd": "todo.get",
+          "status": "ok",
+          "item": {
+            "id": "code_01m9ge2bwt3we73c",
+            "status": "open",
+            "assigned_to": "actor-alpha",
+            "lease_generation": 1,
+            "lease_state": "active"
+          }
+        },
+        "workspace_status": null
+      }
+    },
+    {
+      "case_name": "negative_expired_lease",
+      "expected_outcome": "custody_rejected",
+      "envelopes": {
+        "actor": "antigravity-pincher-7",
+        "task_id": "code_01m9ge2bwt3we73c",
+        "todo_get": {
+          "cmd": "todo.get",
+          "status": "ok",
+          "item": {
+            "id": "code_01m9ge2bwt3we73c",
+            "status": "open",
+            "assigned_to": "antigravity-pincher-7",
+            "lease_generation": 2,
+            "lease_state": "expired",
+            "lease_expires_at": "2020-01-01T00:00:00Z"
+          }
+        },
+        "workspace_status": null
+      }
+    },
+    {
+      "case_name": "negative_closed_task",
+      "expected_outcome": "custody_rejected",
+      "envelopes": {
+        "actor": "antigravity-pincher-7",
+        "task_id": "code_01m9ge2bwt3we73c",
+        "todo_get": {
+          "cmd": "todo.get",
+          "status": "ok",
+          "item": {
+            "id": "code_01m9ge2bwt3we73c",
+            "status": "done",
+            "assigned_to": "antigravity-pincher-7",
+            "lease_generation": 1
+          }
+        },
+        "workspace_status": null
+      }
+    },
+    {
+      "case_name": "negative_protected_branch",
+      "expected_outcome": "workspace_disallowed",
+      "envelopes": {
+        "actor": "antigravity-pincher-7",
+        "task_id": "code_01m9ge2bwt3we73c",
+        "todo_get": {
+          "cmd": "todo.get",
+          "status": "ok",
+          "item": {
+            "id": "code_01m9ge2bwt3we73c",
+            "status": "open",
+            "assigned_to": "antigravity-pincher-7",
+            "lease_generation": 1,
+            "lease_state": "active"
+          }
+        },
+        "workspace_status": {
+          "id": "01M9GEGSJNG8BSQF59B8C4S4R6",
+          "success": true,
+          "receipt": {
+            "op": "workspace.status",
+            "timestamp": "1796922174Z",
+            "inputs_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "outputs_hash": "09f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a",
+            "governing_anchors": ["docs/agent/contribution-conventions.md#Current-PR sequence"]
+          },
+          "result": {
+            "can_work": false,
+            "git_branch": "main",
+            "git_is_protected": true,
+            "in_container": false
+          },
+          "blocked_by": [
+            {
+              "kind": "protected_branch",
+              "message": "Currently on protected branch 'main'. Decapod prohibits implementation work on protected refs.",
+              "resolve_hint": "Run `decapod workspace ensure` to enter an isolated worktree."
+            }
+          ],
+          "allowed_next_ops": [
+            {
+              "op": "workspace.ensure",
+              "reason": "Create isolated working branch",
+              "required_params": ["branch"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_name": "negative_malformed_json",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "actor": "antigravity-pincher-7",
+        "task_id": "code_01m9ge2bwt3we73c",
+        "todo_get_raw": "not-json-prose-output",
+        "workspace_status": null
+      }
+    }
+  ]
+}

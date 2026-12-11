@@ -194,7 +194,7 @@ fn resolve_grep_program() -> String {
 
 /// Configure the disposable Local fixture's `.decapod/config.toml` with a
 /// canonical local-target `[proof.repository_contract]` checking `src/greeting.txt`
-/// equals `FIXED` via direct `grep -qx FIXED src/greeting.txt`.
+/// equals `FIXED` via direct `grep -qx --include=greeting.txt -r FIXED src`.
 fn configure_local_fixture_proof(repo: &Path, reviewed_sources_digest: &str) {
     let grep_program = resolve_grep_program();
 
@@ -203,8 +203,10 @@ fn configure_local_fixture_proof(repo: &Path, reviewed_sources_digest: &str) {
         command: grep_program.clone(),
         args: vec![
             "-qx".to_string(),
+            "--include=greeting.txt".to_string(),
+            "-r".to_string(),
             "FIXED".to_string(),
-            "src/greeting.txt".to_string(),
+            "src".to_string(),
         ],
         description: "Verify src/greeting.txt equals FIXED".to_string(),
         required: true,
@@ -229,6 +231,7 @@ fn configure_local_fixture_proof(repo: &Path, reviewed_sources_digest: &str) {
         source_coverage: Vec::new(),
         executions,
         targets: BTreeMap::new(),
+        non_verification_paths: Vec::new(),
     };
     contract.reviewed_commands_digest =
         command_contract_digest(std::slice::from_ref(&proof_def), &contract)

@@ -1,0 +1,67 @@
+{
+  "schema_version": "decapod.adapter-envelopes.v1",
+  "decapod_version": "0.180.4",
+  "port_method": "obtain_proof",
+  "cases": [
+    {
+      "case_name": "backed_exact_head_clean",
+      "expected_outcome": "backed",
+      "envelopes": {
+        "validation_passed": true,
+        "receipt_git_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "dirty_files": [],
+        "tamper_receipt_hash": false,
+        "omit_receipt": false
+      }
+    },
+    {
+      "case_name": "unbacked_stale_head",
+      "expected_outcome": "unbacked",
+      "envelopes": {
+        "validation_passed": true,
+        "receipt_git_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "current_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dirty_files": [],
+        "tamper_receipt_hash": false,
+        "omit_receipt": false
+      }
+    },
+    {
+      "case_name": "unbacked_dirty_worktree",
+      "expected_outcome": "unbacked",
+      "envelopes": {
+        "validation_passed": true,
+        "receipt_git_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "dirty_files": ["src/lib.rs"],
+        "tamper_receipt_hash": false,
+        "omit_receipt": false
+      }
+    },
+    {
+      "case_name": "negative_missing_receipt",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "validation_passed": true,
+        "receipt_git_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "dirty_files": [],
+        "tamper_receipt_hash": false,
+        "omit_receipt": true
+      }
+    },
+    {
+      "case_name": "negative_tampered_receipt_hash",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "validation_passed": true,
+        "receipt_git_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "dirty_files": [],
+        "tamper_receipt_hash": true,
+        "omit_receipt": false
+      }
+    }
+  ]
+}

@@ -157,6 +157,11 @@
       "id": "cp-56",
       "summary": "Re-bind 4 canonical spec reviews and cumulative checkpoint after disposable fixture env isolation (#12)",
       "input_digest": "sha256:6bd24a66d421fe5c9b3b2b64775ae1eb72eb6424b0bf1347c492691f089346a5"
+    },
+    {
+      "id": "cp_pr26_merge_main",
+      "summary": "Merge origin/main (decapod 0.185.0, PR #29 + PR #25) into PR #26 (#12)",
+      "input_digest": "sha256:26f69c82d83f9428668873eeefff2b709569a52e85e0f12b21be323ee611b5a0"
     }
   ],
   "intents": {
