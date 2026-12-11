@@ -147,6 +147,11 @@
       "id": "cp-36",
       "summary": "Re-record spec reviews and final governance checkpoint after adapter test PATH alignment",
       "input_digest": "sha256:0e2fbdb92fab7f40aff1e8c71276b633045ee6ec4cf480b98107c41102306074"
+    },
+    {
+      "id": "cp_pr25_merge_main",
+      "summary": "Merge origin/main (decapod 0.185.0, PR #29) into PR #25 (#7)",
+      "input_digest": "sha256:dc928c42f2d3e97eebfe3c3b58018a3367e9c599a9c4750b3d57b9a8fc610baa"
     }
   ],
   "intents": {

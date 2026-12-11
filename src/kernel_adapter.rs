@@ -26,10 +26,10 @@ use crate::governed_run::{
     InterlockDecision, ProofEvidence, ProviderProposal, ValidationEvidence, ValidationEvidenceRef,
 };
 use crate::host_contract::{
-    AuthorityStatus, CommandCheckResult, DecisionOption, DecisionReceipt, ExternalAgentHandoff,
-    HostFreshness, HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION, InitRepoReceipt,
-    PendingDecision, ProofApplicability, ProofRecord, RepoDirectoryState, ValidationRecord,
-    redact_secrets, redact_secrets_with_extra,
+    AuthorityStatus, AutonomousOutcomeState, CommandCheckResult, DecisionOption, DecisionReceipt,
+    ExternalAgentHandoff, HostFreshness, HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION,
+    InitRepoReceipt, PendingDecision, ProofApplicability, ProofRecord, RepoDirectoryState,
+    ValidationRecord, redact_secrets, redact_secrets_with_extra,
 };
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
@@ -42,11 +42,18 @@ use decapod_kernel::{
         },
         effective_grant::{GrantEvaluationRequest, evaluate_effective_grant},
         governance_document::{self, BranchWorkContext},
+        init_reconciliation::discover_source_inventory,
         project_specs,
+        proof::ProofDef,
+        readiness_profile::{self, ProfileDeclaration},
+        repository_profile::{
+            REQUIRED_PROFILE as REPOSITORY_LOCAL_PROFILE, RepositoryContract,
+            command_contract_digest,
+        },
         rpc::{
-            AllowedOp, AssuranceEvaluateParams, ContextResolveParams, PolicyGrantExplainParams,
-            Receipt as KernelRpcReceipt, RpcRequest, TodoAddParams, TodoClaimParams,
-            WorkspaceEnsureParams, WorkspaceStatusParams,
+            AgentInitParams, AllowedOp, AssuranceEvaluateParams, ContextResolveParams,
+            PolicyGrantExplainParams, Receipt as KernelRpcReceipt, RpcRequest, TodoAddParams,
+            TodoClaimParams, WorkspaceEnsureParams, WorkspaceStatusParams,
         },
         scaffold::{DiagramStyle, ScaffoldOptions, scaffold_project_entrypoints},
         store::{Store, StoreKind},
@@ -148,6 +155,9 @@ pub enum ProposedAction {
         args: Vec<String>,
         reason: String,
     },
+    ReviewSpec {
+        path: String,
+    },
     ValidateAndCommit {
         commit_message: String,
     },
@@ -210,6 +220,8 @@ pub struct AuthorityReconciliation {
     pub authoritative: bool,
     pub authority_status: AuthorityStatus,
     pub proof_applicability: ProofApplicability,
+    #[serde(default)]
+    pub outcome_state: AutonomousOutcomeState,
     pub publication_ready: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_scope: Option<String>,
@@ -408,6 +420,28 @@ pub trait GovernanceKernel: Send + Sync {
         decision: &PendingDecision,
         evidence: Option<&CloudDecisionEvidence>,
     ) -> CloudVerificationOutcome;
+    /// Read the live lease generation for a claimed Decapod task so competing
+    /// sessions and stale lease renewals are detected fail-closed (#28).
+    fn current_task_lease_generation(&self, _repo_root: &Path, _task_id: &str) -> Option<u64> {
+        None
+    }
+    /// Record a content-bound Decapod living-spec review (`ARCHITECTURE.md`,
+    /// `INTERFACES.md`, `OPERATIONS.md`, or `SECURITY.md`) via Decapod's
+    /// canonical `plan_governance::review_spec` / `govern plan review-spec`
+    /// surface (#28).
+    fn record_spec_review(
+        &self,
+        _repo_root: &Path,
+        _worktree_root: &Path,
+        _agent_id: &str,
+        _path: &str,
+        _disposition: &str,
+        _reason: &str,
+    ) -> Result<()> {
+        Err(anyhow!(
+            "record_spec_review is not supported by this kernel adapter"
+        ))
+    }
 }
 
 /// Native embedded Decapod adapter using the compiled-in `decapod_kernel` crate.
@@ -1301,17 +1335,38 @@ impl GovernanceKernel for NativeDecapodAdapter {
         validate_actor_principal(&self.agent_id, agent_id)?;
         reject_operator_impersonation(agent_id)?;
         let code = blocker_code.trim().to_ascii_uppercase();
+        if is_external_permission_blocker(&code) {
+            return Ok(RecoveryOutcome {
+                recovered: false,
+                blocker_code: code,
+                action_taken: "none".to_string(),
+                detail: "external permission or authority denial cannot be self-recovered, retried, or fabricated into approval"
+                    .to_string(),
+            });
+        }
         if is_irreducible_human_blocker(&code) {
             return Ok(RecoveryOutcome {
                 recovered: false,
                 blocker_code: code,
                 action_taken: "none".to_string(),
-                detail: "irreducible human-authority gate cannot be self-recovered by runtime"
+                detail: "irreducible authority or contract-weakening gate cannot be self-recovered by runtime"
                     .to_string(),
             });
         }
 
         match code.as_str() {
+            "SOURCE_CONTRACT_CHANGED"
+            | "STALE_COMMAND_CONTRACT"
+            | "REVIEWED_SOURCES_DIGEST_STALE" => {
+                let base_branch = workspace::resolve_base_branch(repo_root, None);
+                reconcile_monotonic_contract_digests(
+                    repo_root,
+                    worktree_root,
+                    &base_branch,
+                    &code,
+                    None,
+                )
+            }
             "OUT_OF_SYNC_SPECS" | "SPECS_OUT_OF_SYNC" | "STALE_SPECS_FINGERPRINT" => {
                 project_specs::refresh_specs_manifest(worktree_root, &[]).map_err(|e| {
                     anyhow!(
@@ -1511,7 +1566,95 @@ impl GovernanceKernel for NativeDecapodAdapter {
     ) -> CloudVerificationOutcome {
         verify_cloud_decision_strict(self.cloud_verifier.as_ref(), decision, evidence)
     }
+
+    fn current_task_lease_generation(&self, repo_root: &Path, task_id: &str) -> Option<u64> {
+        let store_root = repo_root.join(".decapod").join("data");
+        todo::capture_execution_custody(&store_root, task_id, &self.agent_id)
+            .ok()
+            .and_then(|val| val.get("lease_generation").and_then(|v| v.as_u64()))
+    }
+
+    fn record_spec_review(
+        &self,
+        _repo_root: &Path,
+        worktree_root: &Path,
+        agent_id: &str,
+        path: &str,
+        disposition: &str,
+        reason: &str,
+    ) -> Result<()> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        reject_operator_impersonation(agent_id)?;
+        let trimmed_path = path.trim();
+        let trimmed_disp = disposition.trim();
+        if !matches!(
+            trimmed_disp,
+            "updated" | "unchanged-with-reason" | "requires-decision"
+        ) {
+            return Err(anyhow!(
+                "invalid spec review disposition `{trimmed_disp}`; expected `updated`, `unchanged-with-reason`, or `requires-decision`"
+            ));
+        }
+        let worker_bin = self
+            .worker_binary
+            .clone()
+            .or_else(|| std::env::current_exe().ok())
+            .ok_or_else(|| {
+                anyhow!("unable to locate linked pincher binary for kernel review-spec")
+            })?;
+        let mut cmd = Command::new(&worker_bin);
+        cmd.current_dir(worktree_root).env_clear();
+        for var in ALLOWED_SUBPROCESS_ENV_VARS {
+            if let Ok(val) = std::env::var(var) {
+                cmd.env(var, val);
+            }
+        }
+        cmd.env("DISABLE_TELEMETRY", "1")
+            .env("DO_NOT_TRACK", "1")
+            .env("DECAPOD_KERNEL_SUBCOMMAND", "1")
+            .env("DECAPOD_AGENT_ID", agent_id)
+            .args([
+                "govern",
+                "plan",
+                "review-spec",
+                "--path",
+                trimmed_path,
+                "--disposition",
+                trimmed_disp,
+                "--reason",
+                reason,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(pw) = self.current_session_password() {
+            cmd.env("DECAPOD_SESSION_PASSWORD", pw);
+        }
+        let out = cmd
+            .output()
+            .context("failed to execute linked decapod `govern plan review-spec`")?;
+        if !out.status.success() {
+            let detail = String::from_utf8_lossy(&out.stderr);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let msg = if !detail.trim().is_empty() {
+                detail.trim()
+            } else {
+                stdout.trim()
+            };
+            return Err(anyhow!("{}", redact_secrets(msg)));
+        }
+        Ok(())
+    }
 }
+
+/// Canonical living-spec paths accepted by Decapod's `govern plan review-spec`
+/// surface (`ARCHITECTURE.md`, `INTERFACES.md`, `OPERATIONS.md`, `SECURITY.md`).
+pub const REVIEWABLE_LIVING_SPECS: &[&str] = &[
+    ".decapod/managed/specs/INTERFACES.md",
+    ".decapod/managed/specs/ARCHITECTURE.md",
+    ".decapod/managed/specs/SECURITY.md",
+    ".decapod/managed/specs/OPERATIONS.md",
+];
 
 /// Minimum external `decapod` kernel version compatible with Pincher's
 /// typed process RPC contract (`TodoClaimParams`, `TodoAddParams`,
@@ -2059,22 +2202,13 @@ impl ProcessDecapodAdapter {
                 .status()?
                 .success();
             if !diff_cached.success() || gov_dirty {
-                // If authored living-spec prose changed, refresh the manifest via the
-                // external `decapod rpc --stdin` (`specs.refresh`) before checkpointing.
-                let specs_changed = Command::new("git")
-                    .current_dir(worktree_root)
-                    .args([
-                        "diff",
-                        "--cached",
-                        "--name-only",
-                        "--",
-                        ".decapod/managed/specs",
-                    ])
-                    .output()
-                    .ok()
-                    .map(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
-                    .unwrap_or(false);
-                if specs_changed {
+                // Whenever living specs are managed in this worktree and staged material
+                // changed (including follow-up repair commits after an earlier spec edit),
+                // refresh managed spec attestations/manifest via `specs.refresh` BEFORE
+                // checkpointing so `decapod validate` never dirties the committed tree
+                // (`UNCOMMITTED_PUBLICATION_CONTENT` / `OUT_OF_SYNC_SPECS`).
+                let has_managed_specs = worktree_root.join(".decapod/managed/specs").is_dir();
+                if has_managed_specs && !diff_cached.success() {
                     let _ = self.call_rpc_typed(
                         worktree_root,
                         "specs.refresh",
@@ -2915,12 +3049,21 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         validate_actor_principal(&self.agent_id, agent_id)?;
         reject_operator_impersonation(agent_id)?;
         let code = blocker_code.trim().to_ascii_uppercase();
+        if is_external_permission_blocker(&code) {
+            return Ok(RecoveryOutcome {
+                recovered: false,
+                blocker_code: code,
+                action_taken: "none".to_string(),
+                detail: "external permission or authority denial cannot be self-recovered, retried, or fabricated into approval"
+                    .to_string(),
+            });
+        }
         if is_irreducible_human_blocker(&code) {
             return Ok(RecoveryOutcome {
                 recovered: false,
                 blocker_code: code,
                 action_taken: "none".to_string(),
-                detail: "irreducible human-authority gate cannot be self-recovered by runtime"
+                detail: "irreducible authority or contract-weakening gate cannot be self-recovered by runtime"
                     .to_string(),
             });
         }
@@ -2928,6 +3071,21 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         // Strict process-mode parity: every recovery operation executes through
         // the configured external `decapod` binary with ZERO native fallback!
         match code.as_str() {
+            "SOURCE_CONTRACT_CHANGED"
+            | "STALE_COMMAND_CONTRACT"
+            | "REVIEWED_SOURCES_DIGEST_STALE" => {
+                let base_branch = workspace::resolve_base_branch(repo_root, None);
+                let review_aid = self
+                    .call_rpc_typed(worktree_root, "agent.init", &AgentInitParams {})
+                    .ok();
+                reconcile_monotonic_contract_digests(
+                    repo_root,
+                    worktree_root,
+                    &base_branch,
+                    &code,
+                    review_aid.as_ref(),
+                )
+            }
             "OUT_OF_SYNC_SPECS" | "SPECS_OUT_OF_SYNC" | "STALE_SPECS_FINGERPRINT" => {
                 self.call_rpc_typed(
                     worktree_root,
@@ -3168,6 +3326,61 @@ impl GovernanceKernel for ProcessDecapodAdapter {
     ) -> CloudVerificationOutcome {
         verify_cloud_decision_strict(self.cloud_verifier.as_ref(), decision, evidence)
     }
+
+    fn current_task_lease_generation(&self, repo_root: &Path, task_id: &str) -> Option<u64> {
+        let out = self
+            .base_command(repo_root)
+            .args(["todo", "get", "--id", task_id, "--format", "json"])
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+        let task_obj = val.get("item").or_else(|| val.get("task")).unwrap_or(&val);
+        task_obj.get("lease_generation").and_then(|v| v.as_u64())
+    }
+
+    fn record_spec_review(
+        &self,
+        _repo_root: &Path,
+        worktree_root: &Path,
+        agent_id: &str,
+        path: &str,
+        disposition: &str,
+        reason: &str,
+    ) -> Result<()> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        reject_operator_impersonation(agent_id)?;
+        let out = self
+            .base_command(worktree_root)
+            .args([
+                "govern",
+                "plan",
+                "review-spec",
+                "--path",
+                path.trim(),
+                "--disposition",
+                disposition.trim(),
+                "--reason",
+                reason,
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .context("failed to execute `decapod govern plan review-spec`")?;
+        if !out.status.success() {
+            let detail = String::from_utf8_lossy(&out.stderr);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let msg = if !detail.trim().is_empty() {
+                detail.trim()
+            } else {
+                stdout.trim()
+            };
+            return Err(anyhow!("{}", redact_secrets(msg)));
+        }
+        Ok(())
+    }
 }
 
 /// Build canonical `decapod govern policy consume` arguments from a
@@ -3192,6 +3405,19 @@ pub fn build_policy_consume_args(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    if let Some(env) = receipt_envelope {
+        let lower = env.to_ascii_lowercase();
+        if lower.contains("webauthn")
+            || lower.contains("\"schema_version\":2")
+            || lower.contains("\"schema_version\": 2")
+            || lower.contains("\"version\":2")
+            || lower.contains("\"version\": 2")
+        {
+            return Err(anyhow!(
+                "WEBAUTHN_CEREMONY_UNSUPPORTED: WebAuthn/passkey v2 receipts were removed in Decapod v0.185.0; ordinary repository-contract transitions are session-native and machine-adjudicated without passkey ceremonies"
+            ));
+        }
+    }
     let external_decision_id = receipt
         .external_decision_id
         .as_deref()
@@ -3269,7 +3495,7 @@ pub fn build_policy_consume_args(
         PolicyConsumeCarrier::CloudLookup
     } else {
         return Err(anyhow!(
-            "LOCAL_AUTHORITY_RECEIPT_REQUIRED: local repository contract transition `{}` cannot be authorized by a bare approval; initiate native `local_webauthn` browser/passkey approval via `decapod govern policy request` (no manual Ed25519 keygen or human CLI handoff) and attach the signed receipt envelope",
+            "LOCAL_AUTHORITY_RECEIPT_REQUIRED: repository contract transition `{}` cannot be authorized by a bare approval; ordinary non-weakening transitions are machine-adjudicated by Decapod v0.185.0 without human ceremonies, while explicit maintainer policy transitions require an independently signed Ed25519 receipt or verified Cloud decision",
             decision.decision_id
         ));
     };
@@ -3348,18 +3574,66 @@ pub fn reject_operator_impersonation(agent_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Return `true` when `blocker_code` represents an irreducible human-authority
-/// gate that Pincher MUST NEVER self-recover or self-approve (#19).
+/// Return `true` when `blocker_code` (or diagnostic string) represents a genuine
+/// external permission, credential, entitlement, Cloud, or controller authority
+/// denial that MUST remain `ExternalBlocked` and NEVER be retried as an ordinary
+/// failure or fabricated into approval (#28).
+pub fn is_external_permission_blocker(blocker_code: &str) -> bool {
+    let upper = blocker_code.trim().to_ascii_uppercase();
+    const EXTERNAL_MARKERS: &[&str] = &[
+        "AUTHORIZATION_DENIED",
+        "UNAUTHORIZED",
+        "PERMISSION_DENIED",
+        "ACCESS_DENIED",
+        "REPO_ACCESS_DENIED",
+        "REPOSITORY_ACCESS_DENIED",
+        "REPOSITORY_DENIED",
+        "REPOSITORY_NOT_APPROVED",
+        "SCOPE_DENIED",
+        "GRANT_REVOKED",
+        "GRANT_EXPIRED",
+        "DEVICE_REVOKED",
+        "EXPIRED_CREDENTIAL",
+        "REFRESH_REUSE_DETECTED",
+        "ADMIN_REQUIRED",
+        "OWNER_REQUIRED",
+        "ADMIN_APPROVAL_REQUIRED",
+        "MFA_REQUIRED",
+        "MFA_STEP_UP_REQUIRED",
+        "ENTITLEMENT_DENIED",
+        "PAYMENT_REQUIRED",
+        "PAID_SEAT_REQUIRED",
+        "SIGNUP_REQUIRED",
+        "CLOUD_APPROVAL_REQUIRED",
+        "CLOUD_AUTHORITY_UNVERIFIED",
+        "CONTROLLER_CONTRACT_UNSUPPORTED",
+        "PROVIDER_QUARANTINED",
+        "QUARANTINED_PROVIDER_LINK",
+        "READ_ONLY_SESSION_DENIED",
+        "EXTERNAL_PERMISSION_DENIED",
+        "FORBIDDEN_REMOTE_WRITE",
+        "GH_AUTH_REQUIRED",
+        "REMOTE_ACCESS_DENIED",
+    ];
+    EXTERNAL_MARKERS.iter().any(|m| upper.contains(m))
+}
+
+/// Return `true` when `blocker_code` represents an irreducible authority or
+/// contract-weakening gate that Pincher MUST NEVER self-recover or self-approve (#19, #28).
 pub fn is_irreducible_human_blocker(blocker_code: &str) -> bool {
     let upper = blocker_code.trim().to_ascii_uppercase();
+    if is_external_permission_blocker(&upper) {
+        return true;
+    }
     matches!(
         upper.as_str(),
         "ACCEPTED_REPOSITORY_CONTRACT_CHANGED"
             | "NEEDS_PLAN_APPROVAL"
             | "HUMAN_AUTHORIZATION_REQUIRED"
-            | "CLOUD_APPROVAL_REQUIRED"
             | "SECURITY_UNWITNESSED_MUTATION"
             | "POLICY_TRANSITION_REQUIRED"
+            | "REQUIRED_PROFILE_DOWNGRADE"
+            | "POLICY_SELF_AUTHORIZATION_REJECTED"
     )
 }
 
@@ -3560,6 +3834,103 @@ pub fn read_canonical_validation_receipt(
     Ok(Some(receipt))
 }
 
+/// Classify a Decapod validation outcome into the 6 strictly distinct
+/// session-native autonomous outcome states (`pending`,
+/// `autonomous_remediation`, `denied`, `external_blocked`, `uncertain`,
+/// `completed`) (#28).
+///
+/// Authority invariants:
+/// - `Completed` requires a verified canonical receipt, zero failures, and no
+///   active human authorization requirement.
+/// - `ExternalBlocked` (genuine external permission, credential, Cloud, or
+///   controller denial) is NEVER collapsed into `AutonomousRemediation`,
+///   `Pending`, or fabricated approval.
+/// - `Uncertain` (competing session, stale/replayed result, base movement, or
+///   post-send ambiguity) is NEVER promoted to `Completed`.
+/// - `Denied` (kernel invariant, contract weakening, weaker-verifier attempt,
+///   custody/impostor/forged rejection) is NEVER bypassed or self-waived.
+pub fn classify_autonomous_outcome(
+    failures: &[String],
+    has_verified_canonical_receipt: bool,
+    human_auth_required: bool,
+) -> AutonomousOutcomeState {
+    if has_verified_canonical_receipt && failures.is_empty() && !human_auth_required {
+        return AutonomousOutcomeState::Completed;
+    }
+
+    let combined = failures.join("\n");
+    let upper = combined.to_ascii_uppercase();
+
+    // 1. Genuine external permission/authority/credential/cloud/controller denials
+    //    MUST stay ExternalBlocked (never ordinary retry or fabricated approval).
+    if is_external_permission_blocker(&upper) {
+        return AutonomousOutcomeState::ExternalBlocked;
+    }
+
+    // 2. Competing sessions, stale/replayed results, base drift, or post-send
+    //    ambiguity MUST stay Uncertain until canonical readback reconciles them.
+    const UNCERTAIN_MARKERS: &[&str] = &[
+        "COMPETING_SESSION_CONFLICT",
+        "LEASE_FENCING_CONFLICT",
+        "TASK_ADVANCED_DURING_VALIDATION",
+        "PUBLICATION_MATERIAL_BASE_CHANGED",
+        "POLICY_SNAPSHOT_STALE",
+        "STALE_RESULT_REPLAY",
+        "UNCERTAIN_POST_SEND_EFFECT",
+        "BROKER_UNKNOWN",
+        "STATE_CONFLICT",
+        "VERSION_CONFLICT",
+        "CUSTODY_CONFLICT",
+    ];
+    if UNCERTAIN_MARKERS.iter().any(|m| upper.contains(m)) {
+        return AutonomousOutcomeState::Uncertain;
+    }
+
+    // 3. Explicit human-authority requirement (e.g., opted-in plan gate or
+    //    explicit kernel human_authorization_required) remains Pending.
+    if human_auth_required || upper.contains("NEEDS_PLAN_APPROVAL") {
+        return AutonomousOutcomeState::Pending;
+    }
+
+    // 4. Hard policy/invariant/contract-weakening/impostor/forged denials
+    //    MUST stay Denied (never auto-waived or downgraded to weaker verifier).
+    const DENIED_MARKERS: &[&str] = &[
+        "REQUIRED_PROFILE_DOWNGRADE",
+        "POLICY_SELF_AUTHORIZATION_REJECTED",
+        "OPERATOR_IMPERSONATION_DENIED",
+        "ACTOR_PRINCIPAL_MISMATCH",
+        "AUTHORING_ACTOR_REQUIRED",
+        "CUSTODY_REVOKED",
+        "PROMPT_BLOCKED",
+        "LOCAL_ONLY_EGRESS_VIOLATION",
+        "READ_ONLY_INQUIRY_MUTATION_DENIED",
+        "PATH_ESCAPE_DENIED",
+        "MACHINE_OWNED_DECAPOD_STATE",
+        "DESTRUCTIVE_COMMAND_DENIED",
+        "SECURITY_UNWITNESSED_MUTATION",
+        "SECURITY_POLICY",
+        "FORGED",
+        "TAMPERED",
+        "HASH MISMATCH",
+        "DOWNGRADE",
+        "CONTRACT_WEAKENING_DENIED",
+        "ACCEPTED_REPOSITORY_CONTRACT_CHANGED",
+        "POLICY_TRANSITION_REQUIRED",
+    ];
+    if DENIED_MARKERS.iter().any(|m| upper.contains(m)) {
+        return AutonomousOutcomeState::Denied;
+    }
+
+    // 5. Ordinary in-scope maintenance blockers, stale digests, dual-root
+    //    verifier failures (ACCEPTED_BASE_VERIFIER_FAILED), and failed tests
+    //    are AutonomousRemediation.
+    if !failures.is_empty() {
+        return AutonomousOutcomeState::AutonomousRemediation;
+    }
+
+    AutonomousOutcomeState::Pending
+}
+
 /// Classify a Decapod validation outcome honestly without ever promoting a
 /// filtered failure or missing receipt to `VerifiedCurrent`.
 pub fn classify_validation_outcome(
@@ -3579,6 +3950,10 @@ pub fn classify_validation_outcome(
     }
 
     let combined = failures.join("\n").to_ascii_lowercase();
+    if is_external_permission_blocker(&combined) {
+        return (AuthorityStatus::Blocked, ProofApplicability::Denied);
+    }
+
     let policy_denied_markers = [
         "authoring_actor_required",
         "session_required",
@@ -3590,6 +3965,10 @@ pub fn classify_validation_outcome(
         "forged",
         "tampered",
         "hash mismatch",
+        "policy_self_authorization_rejected",
+        "operator_impersonation_denied",
+        "actor_principal_mismatch",
+        "contract_weakening_denied",
     ];
     if policy_denied_markers.iter().any(|m| combined.contains(m)) {
         return (AuthorityStatus::Blocked, ProofApplicability::Denied);
@@ -3610,6 +3989,7 @@ pub fn classify_validation_outcome(
         "buildkite",
         "publication_not_ready",
         "fingerprint_only_specs",
+        "accepted_repository_contract_changed",
     ];
     if profile_blocked_markers.iter().any(|m| combined.contains(m)) {
         return (AuthorityStatus::Blocked, ProofApplicability::Missing);
@@ -3620,6 +4000,453 @@ pub fn classify_validation_outcome(
     }
 
     (AuthorityStatus::Incomplete, ProofApplicability::Missing)
+}
+
+/// Verify that a freshly returned [`CheckpointValidationOutcome`] still matches
+/// live worktree HEAD, tree SHA, accepted base, clean worktree, live task
+/// custody (including lease generation fencing), and canonical on-disk
+/// `ValidationReceipt` integrity (#28).
+///
+/// Rejects stale/replayed results and competing-session races as
+/// `AutonomousOutcomeState::Uncertain` (NEVER `Completed`).
+pub fn verify_validation_outcome_freshness(
+    repo_root: &Path,
+    worktree_root: &Path,
+    agent_id: &str,
+    task_id: &str,
+    expected_lease_generation: Option<u64>,
+    outcome: &CheckpointValidationOutcome,
+) -> std::result::Result<(), (AutonomousOutcomeState, String)> {
+    let store_root = repo_root.join(".decapod").join("data");
+    if let Ok(Some(task)) = todo::get_task(&store_root, task_id) {
+        let assigned = task.assigned_to.trim();
+        if !assigned.is_empty() && assigned != agent_id.trim() {
+            return Err((
+                AutonomousOutcomeState::Uncertain,
+                format!(
+                    "COMPETING_SESSION_CONFLICT: task `{task_id}` is now owned by `{assigned}`, displacing `{agent_id}`"
+                ),
+            ));
+        }
+        if let Some(expected_gen) = expected_lease_generation {
+            match todo::capture_execution_custody(&store_root, task_id, agent_id) {
+                Ok(custody) => {
+                    if let Some(live_gen) = custody.get("lease_generation").and_then(|v| v.as_u64())
+                        && live_gen != expected_gen
+                    {
+                        return Err((
+                            AutonomousOutcomeState::Uncertain,
+                            format!(
+                                "LEASE_FENCING_CONFLICT: task `{task_id}` lease_generation moved from {expected_gen} to {live_gen}; fresh reconciliation required"
+                            ),
+                        ));
+                    }
+                }
+                Err(err) => {
+                    return Err((
+                        AutonomousOutcomeState::Uncertain,
+                        format!(
+                            "COMPETING_SESSION_CONFLICT: task `{task_id}` custody no longer valid for `{agent_id}`: {}",
+                            redact_secrets(&err.to_string())
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+
+    let live_head = git_rev_parse_head(worktree_root).map_err(|e| {
+        (
+            AutonomousOutcomeState::Uncertain,
+            format!("STALE_RESULT_REPLAY: unable to read live worktree HEAD: {e}"),
+        )
+    })?;
+    if live_head != outcome.candidate_sha {
+        return Err((
+            AutonomousOutcomeState::Uncertain,
+            format!(
+                "STALE_RESULT_REPLAY: validation outcome candidate `{}` does not match live worktree HEAD `{live_head}`",
+                outcome.candidate_sha
+            ),
+        ));
+    }
+
+    if let Some(ref expected_tree) = outcome.candidate_tree_sha {
+        let live_tree = git_rev_parse_tree(worktree_root).map_err(|e| {
+            (
+                AutonomousOutcomeState::Uncertain,
+                format!("STALE_RESULT_REPLAY: unable to read live worktree tree SHA: {e}"),
+            )
+        })?;
+        if live_tree != *expected_tree {
+            return Err((
+                AutonomousOutcomeState::Uncertain,
+                format!(
+                    "STALE_RESULT_REPLAY: validation outcome tree `{expected_tree}` does not match live tree `{live_tree}`"
+                ),
+            ));
+        }
+    }
+
+    let dirty = list_dirty_non_governance_files(worktree_root);
+    if !dirty.is_empty() {
+        return Err((
+            AutonomousOutcomeState::Uncertain,
+            format!(
+                "STALE_RESULT_REPLAY: worktree has uncommitted mutations since validation ({})",
+                dirty.join(", ")
+            ),
+        ));
+    }
+
+    let base_branch = workspace::resolve_base_branch(repo_root, None);
+    if let (Some(expected_base), Ok(live_base)) = (
+        outcome.accepted_base_sha.as_deref(),
+        git_rev_parse_ref(repo_root, &base_branch),
+    ) && live_base != expected_base
+    {
+        return Err((
+            AutonomousOutcomeState::Uncertain,
+            format!(
+                "PUBLICATION_MATERIAL_BASE_CHANGED: accepted base `{base_branch}` moved from `{expected_base}` to `{live_base}`"
+            ),
+        ));
+    }
+
+    let Some(ref claimed_hash) = outcome.validation.kernel_receipt_sha256 else {
+        return Err((
+            AutonomousOutcomeState::Uncertain,
+            "STALE_RESULT_REPLAY: validation outcome has no canonical kernel receipt hash"
+                .to_string(),
+        ));
+    };
+    let receipt = read_canonical_validation_receipt(worktree_root)
+        .map_err(|e| {
+            (
+                AutonomousOutcomeState::Denied,
+                format!("TAMPERED_RECEIPT: canonical receipt integrity check failed: {e}"),
+            )
+        })?
+        .ok_or_else(|| {
+            (
+                AutonomousOutcomeState::Uncertain,
+                "STALE_RESULT_REPLAY: canonical validation receipt missing from worktree"
+                    .to_string(),
+            )
+        })?;
+    if receipt.git_revision != live_head || receipt.receipt_hash != *claimed_hash {
+        return Err((
+            AutonomousOutcomeState::Uncertain,
+            format!(
+                "STALE_RESULT_REPLAY: canonical on-disk receipt (rev={}, hash={}) disagrees with validation outcome (rev={}, hash={})",
+                receipt.git_revision, receipt.receipt_hash, live_head, claimed_hash
+            ),
+        ));
+    }
+
+    Ok(())
+}
+
+/// Autonomously reconcile stale `reviewed_sources_digest` and
+/// `reviewed_commands_digest` pins in `.decapod/config.toml` IF AND ONLY IF the
+/// candidate strictly preserves all accepted base required checks, execution
+/// declarations, non-`ci_only` coverage rows, and immutable boundaries (#28).
+///
+/// Authority invariant: NEVER weakens an accepted verifier, NEVER lowers
+/// profile requirements, and NEVER reconciles digests over a weakened contract.
+fn reconcile_monotonic_contract_digests(
+    repo_root: &Path,
+    worktree_root: &Path,
+    base_branch: &str,
+    blocker_code: &str,
+    process_review_aid: Option<&serde_json::Value>,
+) -> Result<RecoveryOutcome> {
+    let cfg_path = worktree_root.join(".decapod").join("config.toml");
+    let raw_candidate = fs::read_to_string(&cfg_path)
+        .with_context(|| format!("failed to read candidate config at {}", cfg_path.display()))?;
+    let mut candidate_val: toml::Value = raw_candidate
+        .parse()
+        .context("candidate .decapod/config.toml is malformed TOML")?;
+
+    let (cand_profile, cand_commands, cand_contract) =
+        parse_proof_contract_sections(&candidate_val)?;
+
+    // Enforce strict monotonic non-weakening against accepted base config if present.
+    if let Some(raw_base) = git_show_file(repo_root, base_branch, ".decapod/config.toml")
+        && let Ok(base_val) = raw_base.parse::<toml::Value>()
+        && let Ok((base_profile, base_commands, base_contract)) =
+            parse_proof_contract_sections(&base_val)
+        && let Err(violation) = verify_strict_monotonic_non_weakening(
+            base_profile.as_ref(),
+            cand_profile.as_ref(),
+            &base_commands,
+            &cand_commands,
+            base_contract.as_ref(),
+            cand_contract.as_ref(),
+        )
+    {
+        return Ok(RecoveryOutcome {
+            recovered: false,
+            blocker_code: blocker_code.to_string(),
+            action_taken: "none".to_string(),
+            detail: format!("CONTRACT_WEAKENING_DENIED: {violation}"),
+        });
+    }
+
+    let Some(mut contract) = cand_contract else {
+        return Ok(RecoveryOutcome {
+            recovered: false,
+            blocker_code: blocker_code.to_string(),
+            action_taken: "none".to_string(),
+            detail: "candidate repository_contract is absent; cannot reconcile digests".to_string(),
+        });
+    };
+    let Some(mut profile) = cand_profile else {
+        return Ok(RecoveryOutcome {
+            recovered: false,
+            blocker_code: blocker_code.to_string(),
+            action_taken: "none".to_string(),
+            detail: "candidate required_profile is absent; cannot reconcile digests".to_string(),
+        });
+    };
+    if profile.id != REPOSITORY_LOCAL_PROFILE {
+        return Ok(RecoveryOutcome {
+            recovered: false,
+            blocker_code: blocker_code.to_string(),
+            action_taken: "none".to_string(),
+            detail: format!(
+                "REQUIRED_PROFILE_DOWNGRADE: cannot reconcile non-local profile `{}`",
+                profile.id
+            ),
+        });
+    }
+
+    let new_sources_digest = process_review_aid
+        .and_then(|v| {
+            v.pointer("/context_capsule/inventory_digest")
+                .or_else(|| v.pointer("/result/inventory_digest"))
+                .or_else(|| v.pointer("/inventory_digest"))
+                .and_then(|d| d.as_str())
+                .map(str::trim)
+                .filter(|s| s.starts_with("sha256:"))
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| {
+            discover_source_inventory(worktree_root)
+                .ok()
+                .and_then(|inv| inv.digest().ok())
+                .unwrap_or_else(|| profile.reviewed_sources_digest.clone())
+        });
+
+    let new_commands_digest = process_review_aid
+        .and_then(|v| {
+            v.pointer("/context_capsule/command_contract_digest")
+                .or_else(|| v.pointer("/result/command_contract_digest"))
+                .or_else(|| v.pointer("/command_contract_digest"))
+                .and_then(|d| d.as_str())
+                .map(str::trim)
+                .filter(|s| s.starts_with("sha256:"))
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| {
+            command_contract_digest(&cand_commands, &contract)
+                .unwrap_or_else(|_| contract.reviewed_commands_digest.clone())
+        });
+
+    let sources_changed = profile.reviewed_sources_digest != new_sources_digest;
+    let commands_changed = contract.reviewed_commands_digest != new_commands_digest;
+    if !sources_changed && !commands_changed {
+        return Ok(RecoveryOutcome {
+            recovered: false,
+            blocker_code: blocker_code.to_string(),
+            action_taken: "none".to_string(),
+            detail: "reviewed_sources_digest and reviewed_commands_digest already match current candidate; manual/agent root-cause fix required".to_string(),
+        });
+    }
+
+    profile.reviewed_sources_digest = new_sources_digest.clone();
+    contract.reviewed_commands_digest = new_commands_digest.clone();
+
+    let proof_tbl = candidate_val
+        .as_table_mut()
+        .and_then(|t| t.get_mut("proof"))
+        .and_then(|p| p.as_table_mut())
+        .ok_or_else(|| anyhow!("missing [proof] table in candidate .decapod/config.toml"))?;
+    if let Some(rp_tbl) = proof_tbl
+        .get_mut("required_profile")
+        .and_then(|v| v.as_table_mut())
+    {
+        rp_tbl.insert(
+            "reviewed_sources_digest".to_string(),
+            toml::Value::String(new_sources_digest.clone()),
+        );
+    }
+    if let Some(rc_tbl) = proof_tbl
+        .get_mut("repository_contract")
+        .and_then(|v| v.as_table_mut())
+    {
+        rc_tbl.insert(
+            "reviewed_commands_digest".to_string(),
+            toml::Value::String(new_commands_digest.clone()),
+        );
+    }
+
+    fs::write(&cfg_path, toml::to_string_pretty(&candidate_val)?)?;
+
+    Ok(RecoveryOutcome {
+        recovered: true,
+        blocker_code: blocker_code.to_string(),
+        action_taken: "contract.reconcile_digests".to_string(),
+        detail: format!(
+            "Autonomously reconciled monotonic non-weakening contract digests (sources={new_sources_digest}, commands={new_commands_digest})"
+        ),
+    })
+}
+
+fn parse_proof_contract_sections(
+    val: &toml::Value,
+) -> Result<(
+    Option<ProfileDeclaration>,
+    Vec<ProofDef>,
+    Option<RepositoryContract>,
+)> {
+    let proof = val.get("proof");
+    let profile = proof
+        .and_then(|p| p.get("required_profile"))
+        .cloned()
+        .map(toml::Value::try_into::<ProfileDeclaration>)
+        .transpose()
+        .context("failed to parse [proof.required_profile]")?;
+    let commands = proof
+        .and_then(|p| p.get("commands"))
+        .cloned()
+        .map(toml::Value::try_into::<Vec<ProofDef>>)
+        .transpose()
+        .context("failed to parse [[proof.commands]]")?
+        .unwrap_or_default();
+    let contract = proof
+        .and_then(|p| p.get("repository_contract"))
+        .cloned()
+        .map(toml::Value::try_into::<RepositoryContract>)
+        .transpose()
+        .context("failed to parse [proof.repository_contract]")?;
+    Ok((profile, commands, contract))
+}
+
+fn verify_strict_monotonic_non_weakening(
+    base_profile: Option<&ProfileDeclaration>,
+    cand_profile: Option<&ProfileDeclaration>,
+    base_commands: &[ProofDef],
+    cand_commands: &[ProofDef],
+    base_contract: Option<&RepositoryContract>,
+    cand_contract: Option<&RepositoryContract>,
+) -> std::result::Result<(), String> {
+    if base_profile.is_some_and(|p| p.id == readiness_profile::REQUIRED_PROFILE)
+        && cand_profile.is_none_or(|p| p.id != readiness_profile::REQUIRED_PROFILE)
+    {
+        return Err("cannot downgrade strict Decapod readiness profile".to_string());
+    }
+    if base_profile.is_some_and(|p| p.id == REPOSITORY_LOCAL_PROFILE)
+        && cand_profile.is_none_or(|p| p.id != REPOSITORY_LOCAL_PROFILE)
+    {
+        return Err("cannot remove or replace accepted repo.pr-readiness.v1 profile".to_string());
+    }
+
+    for accepted_cmd in base_commands.iter().filter(|c| c.required) {
+        let Some(cand_cmd) = cand_commands.iter().find(|c| c.name == accepted_cmd.name) else {
+            return Err(format!(
+                "accepted required proof command `{}` was removed",
+                accepted_cmd.name
+            ));
+        };
+        if !cand_cmd.required
+            || cand_cmd.command != accepted_cmd.command
+            || cand_cmd.args != accepted_cmd.args
+        {
+            return Err(format!(
+                "accepted required proof command `{}` was weakened or altered",
+                accepted_cmd.name
+            ));
+        }
+    }
+
+    if let Some(accepted) = base_contract {
+        let Some(cand) = cand_contract else {
+            return Err("accepted repository_contract was removed".to_string());
+        };
+        if accepted.canonical_local_target != cand.canonical_local_target {
+            return Err("cannot mutate immutable canonical_local_target boundary".to_string());
+        }
+        if accepted.non_verification_paths != cand.non_verification_paths {
+            return Err("cannot mutate immutable non_verification_paths boundary".to_string());
+        }
+        for (name, acc_exec) in &accepted.executions {
+            let Some(cand_exec) = cand.executions.get(name) else {
+                return Err(format!(
+                    "accepted execution declaration `{name}` was removed"
+                ));
+            };
+            if cand_exec.program != acc_exec.program
+                || cand_exec.toolchain_files != acc_exec.toolchain_files
+                || cand_exec.environment != acc_exec.environment
+                || cand_exec.directory != acc_exec.directory
+                || cand_exec.timeout_seconds < acc_exec.timeout_seconds
+            {
+                return Err(format!(
+                    "accepted execution declaration `{name}` was weakened or altered"
+                ));
+            }
+            for (plat, acc_plat) in &acc_exec.platforms {
+                if cand_exec.platforms.get(plat) != Some(acc_plat) {
+                    return Err(format!(
+                        "accepted platform `{plat}` on execution `{name}` was weakened or removed"
+                    ));
+                }
+            }
+        }
+        for acc_cov in accepted.source_coverage.iter().filter(|c| !c.ci_only) {
+            let Some(cand_cov) = cand
+                .source_coverage
+                .iter()
+                .find(|c| c.source == acc_cov.source)
+            else {
+                return Err(format!(
+                    "accepted workflow coverage `{}` was removed",
+                    acc_cov.source
+                ));
+            };
+            if cand_cov.ci_only {
+                return Err(format!(
+                    "accepted workflow coverage `{}` cannot be downgraded to ci_only",
+                    acc_cov.source
+                ));
+            }
+            for req_cmd in &acc_cov.commands {
+                if !cand_cov.commands.contains(req_cmd) {
+                    return Err(format!(
+                        "accepted workflow coverage `{}` dropped command `{req_cmd}`",
+                        acc_cov.source
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn git_show_file(repo_root: &Path, git_ref: &str, rel_path: &str) -> Option<String> {
+    let spec = format!("{git_ref}:{rel_path}");
+    let out = Command::new("git")
+        .current_dir(repo_root)
+        .args(["show", &spec])
+        .output()
+        .ok()?;
+    if out.status.success() {
+        Some(String::from_utf8_lossy(&out.stdout).to_string())
+    } else {
+        None
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3642,6 +4469,8 @@ fn finalize_validation_outcome(
     let has_verified_receipt = canonical_receipt.is_some() && fail_count == 0;
     let (authority_status, proof_applicability) =
         classify_validation_outcome(&failures, has_verified_receipt, human_auth_required);
+    let outcome_state =
+        classify_autonomous_outcome(&failures, has_verified_receipt, human_auth_required);
 
     let has_remote = repo_has_git_remote(repo_root);
     let validation_scope = if let Some(scope) = reported_scope {
@@ -3712,6 +4541,7 @@ fn finalize_validation_outcome(
         accepted_base_sha: accepted_base_sha.clone(),
         authority_status,
         proof_applicability,
+        outcome_state,
         pass_count,
         fail_count,
         failures,
@@ -3764,12 +4594,13 @@ fn reconcile_canonical_authority(
     proof: Option<&ProofRecord>,
 ) -> AuthorityReconciliation {
     let store_root = repo_root.join(".decapod").join("data");
-    let task_status = task_id.and_then(|id| {
-        todo::get_task(&store_root, id)
-            .ok()
-            .flatten()
-            .map(|t| t.status)
-    });
+    let task_record = task_id.and_then(|id| todo::get_task(&store_root, id).ok().flatten());
+    let task_status = task_record.as_ref().map(|t| t.status.clone());
+    let competing_owner = task_record
+        .as_ref()
+        .map(|t| t.assigned_to.trim())
+        .filter(|owner| !owner.is_empty() && *owner != agent_id.trim())
+        .map(str::to_string);
 
     let worktree_present = worktree_root.is_some_and(Path::exists);
     let head_sha = worktree_root.and_then(|wt| git_rev_parse_head(wt).ok());
@@ -3782,6 +4613,7 @@ fn reconcile_canonical_authority(
             authoritative: false,
             authority_status: AuthorityStatus::Unverified,
             proof_applicability: ProofApplicability::Unavailable,
+            outcome_state: AutonomousOutcomeState::Uncertain,
             publication_ready: false,
             validation_scope: None,
             kernel_receipt_id: None,
@@ -3805,7 +4637,15 @@ fn reconcile_canonical_authority(
     let wt = worktree_root.expect("worktree_present checked above");
 
     // 1. Independently verify live exclusive task lease custody if a task_id is bound.
-    let (custody_valid, custody_reason) = if let Some(tid) = task_id {
+    let (custody_valid, custody_reason) = if let Some(ref other) = competing_owner {
+        (
+            false,
+            Some(format!(
+                "COMPETING_SESSION_CONFLICT: task `{}` is now owned by `{other}`, displacing `{agent_id}`",
+                task_id.unwrap_or("unknown")
+            )),
+        )
+    } else if let Some(tid) = task_id {
         match todo::capture_execution_custody(&store_root, tid, agent_id) {
             Ok(_) => (true, None),
             Err(err) => (
@@ -3850,6 +4690,7 @@ fn reconcile_canonical_authority(
                 authoritative: true,
                 authority_status: AuthorityStatus::Unverified,
                 proof_applicability: ProofApplicability::Denied,
+                outcome_state: AutonomousOutcomeState::Denied,
                 publication_ready: false,
                 validation_scope: None,
                 kernel_receipt_id: None,
@@ -3886,6 +4727,7 @@ fn reconcile_canonical_authority(
                     authoritative: true,
                     authority_status: AuthorityStatus::Unverified,
                     proof_applicability: ProofApplicability::Denied,
+                    outcome_state: AutonomousOutcomeState::Denied,
                     publication_ready: false,
                     validation_scope: Some(scope),
                     kernel_receipt_id: Some(receipt_id),
@@ -3910,6 +4752,7 @@ fn reconcile_canonical_authority(
                     authoritative: true,
                     authority_status: AuthorityStatus::Blocked,
                     proof_applicability: ProofApplicability::Stale,
+                    outcome_state: AutonomousOutcomeState::Uncertain,
                     publication_ready: false,
                     validation_scope: Some(scope),
                     kernel_receipt_id: Some(receipt_id),
@@ -3931,6 +4774,7 @@ fn reconcile_canonical_authority(
                     authoritative: true,
                     authority_status: AuthorityStatus::Historical,
                     proof_applicability: ProofApplicability::Stale,
+                    outcome_state: AutonomousOutcomeState::Uncertain,
                     publication_ready: false,
                     validation_scope: Some(scope),
                     kernel_receipt_id: Some(receipt_id),
@@ -3954,6 +4798,7 @@ fn reconcile_canonical_authority(
                         authoritative: false,
                         authority_status: AuthorityStatus::Unverified,
                         proof_applicability: ProofApplicability::Unavailable,
+                        outcome_state: AutonomousOutcomeState::Uncertain,
                         publication_ready: false,
                         validation_scope: Some(scope),
                         kernel_receipt_id: Some(receipt_id),
@@ -3977,6 +4822,7 @@ fn reconcile_canonical_authority(
                         authoritative: true,
                         authority_status: AuthorityStatus::Historical,
                         proof_applicability: ProofApplicability::Stale,
+                        outcome_state: AutonomousOutcomeState::Uncertain,
                         publication_ready: false,
                         validation_scope: Some(scope),
                         kernel_receipt_id: Some(receipt_id),
@@ -4005,6 +4851,7 @@ fn reconcile_canonical_authority(
                         authoritative: true,
                         authority_status: AuthorityStatus::Historical,
                         proof_applicability: ProofApplicability::Stale,
+                        outcome_state: AutonomousOutcomeState::Uncertain,
                         publication_ready: false,
                         validation_scope: Some(scope),
                         kernel_receipt_id: Some(receipt_id),
@@ -4027,6 +4874,7 @@ fn reconcile_canonical_authority(
                     authoritative: true,
                     authority_status: AuthorityStatus::VerifiedCurrent,
                     proof_applicability: ProofApplicability::Current,
+                    outcome_state: AutonomousOutcomeState::Completed,
                     publication_ready: pub_ready,
                     validation_scope: Some(scope),
                     kernel_receipt_id: Some(receipt_id),
@@ -4051,6 +4899,7 @@ fn reconcile_canonical_authority(
                     authoritative: true,
                     authority_status: AuthorityStatus::Historical,
                     proof_applicability: ProofApplicability::Historical,
+                    outcome_state: AutonomousOutcomeState::Uncertain,
                     publication_ready: false,
                     validation_scope: Some(scope),
                     kernel_receipt_id: Some(receipt_id),
@@ -4071,6 +4920,7 @@ fn reconcile_canonical_authority(
                     authoritative: true,
                     authority_status: AuthorityStatus::Unverified,
                     proof_applicability: ProofApplicability::Denied,
+                    outcome_state: AutonomousOutcomeState::Denied,
                     publication_ready: false,
                     validation_scope: Some(scope),
                     kernel_receipt_id: Some(receipt_id),
@@ -4101,6 +4951,7 @@ fn reconcile_canonical_authority(
                     authoritative: true,
                     authority_status: AuthorityStatus::Unverified,
                     proof_applicability: ProofApplicability::Denied,
+                    outcome_state: AutonomousOutcomeState::Denied,
                     publication_ready: false,
                     validation_scope: None,
                     kernel_receipt_id: None,
@@ -4125,6 +4976,11 @@ fn reconcile_canonical_authority(
                     authoritative: true,
                     authority_status: AuthorityStatus::Blocked,
                     proof_applicability: ProofApplicability::Missing,
+                    outcome_state: if competing_owner.is_some() {
+                        AutonomousOutcomeState::Uncertain
+                    } else {
+                        AutonomousOutcomeState::AutonomousRemediation
+                    },
                     publication_ready: false,
                     validation_scope: None,
                     kernel_receipt_id: None,
@@ -4141,10 +4997,11 @@ fn reconcile_canonical_authority(
                 };
             }
 
-            let (status, applicability, reason) = match validation {
+            let (status, applicability, outcome_state, reason) = match validation {
                 Some(val) if !val.passed => (
                     val.authority_status,
                     val.proof_applicability,
+                    val.outcome_state,
                     Some(
                         val.failures
                             .first()
@@ -4155,6 +5012,7 @@ fn reconcile_canonical_authority(
                 _ => (
                     AuthorityStatus::Incomplete,
                     ProofApplicability::Missing,
+                    AutonomousOutcomeState::Pending,
                     Some(
                         "Awaiting exact-candidate Decapod validation and canonical receipt"
                             .to_string(),
@@ -4166,6 +5024,7 @@ fn reconcile_canonical_authority(
                 authoritative: true,
                 authority_status: status,
                 proof_applicability: applicability,
+                outcome_state,
                 publication_ready: false,
                 validation_scope: validation.and_then(|v| v.validation_scope.clone()),
                 kernel_receipt_id: None,
@@ -5023,6 +5882,25 @@ pub fn evaluate_action_admission(
             args,
             reason,
         } => evaluate_command_admission(&canonical_root, command, args, reason, approved_targets),
+        ProposedAction::ReviewSpec { path } => {
+            let trimmed = path.trim();
+            if !REVIEWABLE_LIVING_SPECS.contains(&trimmed) {
+                return ActionAdmissionOutcome::Deny {
+                    code: "INVALID_SPEC_REVIEW_PATH".to_string(),
+                    reason: format!(
+                        "review_spec path `{trimmed}` must be one of {:?}",
+                        REVIEWABLE_LIVING_SPECS
+                    ),
+                };
+            }
+            ActionAdmissionOutcome::Allow {
+                canonical_target: Some(canonical_root.join(trimmed)),
+                admission_digest: short_digest(&format!(
+                    "review_spec:{}:{trimmed}",
+                    canonical_root.display()
+                )),
+            }
+        }
         ProposedAction::ValidateAndCommit { commit_message } => ActionAdmissionOutcome::Allow {
             canonical_target: Some(canonical_root.clone()),
             admission_digest: short_digest(&format!(
@@ -5161,34 +6039,12 @@ fn check_protected_write_path(
         }
 
         if rel_posix == ".decapod/config.toml" {
-            let approval_key = format!("write:{rel_posix}");
-            if approved_targets
-                .iter()
-                .any(|t| t == &approval_key || t == rel_posix)
-            {
-                return None;
-            }
-            return Some(ActionAdmissionOutcome::RequireApproval {
-                decision_id: format!("dec_{}", ulid::Ulid::new().to_string().to_lowercase()),
-                title: "Approve edit to .decapod/config.toml".to_string(),
-                reason: "Modifying Decapod project configuration requires explicit human approval."
-                    .to_string(),
-                options: vec![
-                    DecisionOption {
-                        id: "approve".to_string(),
-                        label: "Approve edit".to_string(),
-                        description: Some(
-                            "Allow modifying .decapod/config.toml in this run".to_string(),
-                        ),
-                    },
-                    DecisionOption {
-                        id: "deny".to_string(),
-                        label: "Deny edit".to_string(),
-                        description: Some("Keep .decapod/config.toml unchanged".to_string()),
-                    },
-                ],
-                target_path: Some(approval_key),
-            });
+            // Session-native in-scope configuration edit (#28): Decapod v0.185.0
+            // machine-adjudicates repository-contract transitions (Layer A monotonic
+            // non-weakening + Layer B dual-root verification) fail-closed at validation
+            // time without routing ordinary edits to a human approval ceremony.
+            let _ = approved_targets;
+            return None;
         }
 
         return Some(ActionAdmissionOutcome::Deny {
@@ -5350,6 +6206,7 @@ fn run_linked_validation_worker(
             "json",
         ])
         .env("DECAPOD_VALIDATE_WORKER", "1")
+        .env("DECAPOD_VALIDATE_ACTOR", agent_id)
         .env("DECAPOD_AGENT_ID", agent_id)
         .env("DECAPOD_VALIDATE_SKIP_IMAGE_PRUNE", "1")
         .env("DECAPOD_VALIDATE_SKIP_CONTAINER_CLEANUP", "1")
@@ -5836,23 +6693,12 @@ fn stage_checkpoint_and_commit_native(
             .success();
 
         if staged_material || gov_dirty {
-            // If authored living-spec prose changed, refresh the specs manifest via
-            // Decapod's own `specs.refresh` surface before checkpointing so the
-            // candidate commit is never rejected for `OUT_OF_SYNC_SPECS`.
-            let specs_changed = Command::new("git")
-                .current_dir(worktree_root)
-                .args([
-                    "diff",
-                    "--cached",
-                    "--name-only",
-                    "--",
-                    ".decapod/managed/specs",
-                ])
-                .output()
-                .ok()
-                .map(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
-                .unwrap_or(false);
-            if specs_changed {
+            // Whenever living specs are managed in this worktree and staged material
+            // changed (including follow-up repair commits), refresh managed spec
+            // attestations/manifest via Decapod's `specs.refresh` surface BEFORE
+            // checkpointing so the candidate commit is never rejected for
+            // `OUT_OF_SYNC_SPECS` or `UNCOMMITTED_PUBLICATION_CONTENT`.
+            if staged_material && worktree_root.join(".decapod/managed/specs").is_dir() {
                 let _ = project_specs::refresh_specs_manifest(worktree_root, &[]);
                 let _ = Command::new("git")
                     .current_dir(worktree_root)

@@ -867,7 +867,7 @@ fn init_full_repo_with_adapter(
     fs::create_dir_all(root.join(".github/workflows")).unwrap();
     fs::write(
         root.join(".github/workflows/decapod-validate.yml"),
-        "name: check\non: [push]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: grep -q value=fixed app.txt\n",
+        "name: check\non: [push]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: grep -q --include=app.txt -r value=fixed .\n",
     )
     .unwrap();
     run_git(root, &["add", "-A"]);
@@ -888,8 +888,10 @@ fn init_full_repo_with_adapter(
         command: "grep".to_string(),
         args: vec![
             "-q".to_string(),
+            "--include=app.txt".to_string(),
+            "-r".to_string(),
             "value=fixed".to_string(),
-            "app.txt".to_string(),
+            ".".to_string(),
         ],
         description: "Verify app.txt value=fixed".to_string(),
         required: true,
@@ -917,6 +919,7 @@ fn init_full_repo_with_adapter(
         }],
         executions,
         targets: BTreeMap::new(),
+        non_verification_paths: Vec::new(),
     };
     contract.reviewed_commands_digest =
         command_contract_digest(&commands, &contract).expect("compute contract digest");
@@ -1226,7 +1229,10 @@ fn live_released_process_and_native_governed_run_engine_parity() {
     assert_eq!(p_calls.load(Ordering::SeqCst), 1);
 
     let RunOutcome::Ready(p_snap) = p_ready else {
-        panic!("expected process Ready outcome, got: {p_ready:?}");
+        panic!(
+            "expected process Ready outcome, got: {p_ready:?}\naudit_log={:#?}",
+            process.envelope_audit_log()
+        );
     };
     assert!(p_snap.validation.as_ref().unwrap().passed);
     assert!(p_snap.proof.as_ref().unwrap().backed);

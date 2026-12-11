@@ -150,7 +150,7 @@ fn init_disposable_full_governed_repo(binary: &Path) -> TempDir {
             "--security-profile",
             "host_mediated",
             "--proof-command",
-            "check=grep -q value=fixed app.txt",
+            "check=grep -q --include=app.txt -r value=fixed .",
         ])
         .output()
         .expect("spawn decapod init");
@@ -187,8 +187,10 @@ fn init_disposable_full_governed_repo(binary: &Path) -> TempDir {
             command: "grep".to_string(),
             args: vec![
                 "-q".to_string(),
+                "--include=app.txt".to_string(),
+                "-r".to_string(),
                 "value=fixed".to_string(),
-                "app.txt".to_string(),
+                ".".to_string(),
             ],
             description: "Verify app.txt value=fixed".to_string(),
             required: true,
@@ -216,6 +218,7 @@ fn init_disposable_full_governed_repo(binary: &Path) -> TempDir {
             }],
             executions,
             targets: BTreeMap::new(),
+            non_verification_paths: Vec::new(),
         };
         contract.reviewed_commands_digest =
             command_contract_digest(&commands, &contract).expect("compute contract digest");
@@ -574,6 +577,7 @@ fn parity_reconciliation_rejects_missing_forged_tampered_foreign_stale_wrong_bas
         accepted_base_sha: None,
         authority_status: AuthorityStatus::VerifiedCurrent,
         proof_applicability: ProofApplicability::Current,
+        outcome_state: pincher::host_contract::AutonomousOutcomeState::Completed,
         pass_count: 100,
         fail_count: 0,
         failures: vec![],

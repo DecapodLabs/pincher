@@ -240,7 +240,7 @@ struct SubmitIntentBody {
     request_mode: RequestMode,
     #[serde(default)]
     selection_context: Option<SelectionContext>,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     plan_approved: bool,
     #[serde(default)]
     model: Option<String>,

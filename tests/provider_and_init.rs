@@ -978,7 +978,7 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
         "NativeDecapodAdapter Debug leaked session_token: {native_dbg}"
     );
     assert!(native_dbg.contains("[REDACTED]"));
-    assert_eq!(native.kernel_version(), "0.180.4");
+    assert_eq!(native.kernel_version(), "0.185.0");
 
     let proc_adapter = ProcessDecapodAdapter::new("actor-audit-2232")
         .with_session_password(Some(pw_canary.to_string()));
