@@ -307,6 +307,56 @@ pub enum HostFreshness {
     Unknown,
 }
 
+/// Strictly distinct canonical outcome state for session-native autonomous
+/// engineering and recovery (#28).
+///
+/// Invariants:
+/// - `ExternalBlocked` (genuine external permission/credential/cloud/controller
+///   denial) is NEVER reinterpreted as `AutonomousRemediation`, `Pending`, or a
+///   fabricated approval.
+/// - `Denied` (kernel invariant, contract weakening, custody rejection, or
+///   confinement violation) is NEVER bypassed by selecting a weaker verifier.
+/// - `Uncertain` (competing session, stale/replayed result, base movement, or
+///   post-send ambiguity) NEVER claims `Completed` without canonical readback.
+/// - `Completed` requires canonical Decapod verification bound to exact current
+///   candidate SHA, tree SHA, accepted base SHA, and active custody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutonomousOutcomeState {
+    /// In-flight, queued, paused, or awaiting optional explicit user action.
+    #[default]
+    Pending,
+    /// Recoverable in-scope maintenance or verification failure the runtime/agent
+    /// can repair autonomously under existing session authority.
+    AutonomousRemediation,
+    /// Refused by kernel invariant, contract-weakening guard, custody boundary,
+    /// or path/command confinement; never self-waived or downgraded.
+    Denied,
+    /// Blocked by a genuine external authority, permission, credential, cloud,
+    /// or controller boundary outside session authority; never fabricated into
+    /// approval or retried as an ordinary failure.
+    ExternalBlocked,
+    /// Ambiguous, competing-session, stale/replayed, or drifted state requiring
+    /// fresh canonical readback before advancing or claiming completion.
+    Uncertain,
+    /// Independently verified complete via canonical Decapod proof readback for
+    /// the exact candidate commit, tree, accepted base, and active custody.
+    Completed,
+}
+
+impl AutonomousOutcomeState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::AutonomousRemediation => "autonomous_remediation",
+            Self::Denied => "denied",
+            Self::ExternalBlocked => "external_blocked",
+            Self::Uncertain => "uncertain",
+            Self::Completed => "completed",
+        }
+    }
+}
+
 /// Authoritative governance qualification status derived strictly from Decapod
 /// receipts and live repository state (never host-fabricated IDs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -714,14 +764,14 @@ pub struct DecisionReceipt {
     pub custody_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
-    /// Authority basis that authorized this receipt (e.g. `local_human_decision`, `local_webauthn`, `signed_policy_receipt`, `cloud_verified_decision`, `human_handoff`) (#19, #2294).
+    /// Authority basis that authorized this receipt (e.g. `session_native`, `signed_policy_receipt`, `cloud_verified_decision`, `github_pr_review`, `local_human_decision`, `human_handoff`) (#19, #28).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority_basis: Option<String>,
-    /// External authority decision identifier (e.g. verified Cloud decision UUID passed to `--cloud-decision-id`) (#19, #2294).
+    /// External authority decision identifier (e.g. verified Cloud decision UUID passed to `--cloud-decision-id`) (#19, #28).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_decision_id: Option<String>,
-    /// Independently authenticated policy transition receipt carrier (inline Ed25519 v1 or WebAuthn v2
-    /// JSON envelope, or path to a regular JSON receipt file) passed to `decapod govern policy consume --receipt` (#2294).
+    /// Independently authenticated policy transition receipt carrier (inline Ed25519 v1
+    /// JSON envelope, or path to a regular JSON receipt file) passed to `decapod govern policy consume --receipt` (#28).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy_receipt_envelope: Option<String>,
     /// Verified authority generation associated with this receipt (#19).
@@ -846,6 +896,8 @@ pub struct ValidationRecord {
     pub authority_status: AuthorityStatus,
     #[serde(default)]
     pub proof_applicability: ProofApplicability,
+    #[serde(default)]
+    pub outcome_state: AutonomousOutcomeState,
     pub pass_count: u32,
     pub fail_count: u32,
     pub failures: Vec<String>,
@@ -925,6 +977,9 @@ pub struct RunSummary {
     pub inference_binding: Option<RunInferenceBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disposition: Option<String>,
+    /// Strictly distinct session-native autonomous outcome state (#28).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome_state: Option<AutonomousOutcomeState>,
     pub pending_decisions: usize,
     pub denied_actions: usize,
     pub validation_passed: Option<bool>,
@@ -934,6 +989,46 @@ pub struct RunSummary {
     pub updated_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+}
+
+impl RunSummary {
+    /// Return the explicit `AutonomousOutcomeState` when populated, or derive
+    /// the canonical non-optimistic fallback from `state`, `authority_status`,
+    /// and `proof_applicability` (#28).
+    pub fn effective_outcome_state(&self) -> AutonomousOutcomeState {
+        if let Some(state) = self.outcome_state {
+            return state;
+        }
+        if self.state == HostRunState::Ready
+            && self.authoritative
+            && self.authority_status == AuthorityStatus::VerifiedCurrent
+            && self.proof_applicability == ProofApplicability::Current
+            && self.kernel_receipt_sha256.is_some()
+        {
+            return AutonomousOutcomeState::Completed;
+        }
+        match self.disposition.as_deref() {
+            Some("external_blocked") => return AutonomousOutcomeState::ExternalBlocked,
+            Some("uncertain_reconciliation_required" | "competing_session_conflict") => {
+                return AutonomousOutcomeState::Uncertain;
+            }
+            Some("autonomous_remediation") => {
+                return AutonomousOutcomeState::AutonomousRemediation;
+            }
+            _ => {}
+        }
+        match self.proof_applicability {
+            ProofApplicability::Historical
+            | ProofApplicability::Stale
+            | ProofApplicability::Unavailable => AutonomousOutcomeState::Uncertain,
+            ProofApplicability::Denied => AutonomousOutcomeState::Denied,
+            ProofApplicability::Current | ProofApplicability::Missing => match self.state {
+                HostRunState::Failed => AutonomousOutcomeState::AutonomousRemediation,
+                HostRunState::Blocked => AutonomousOutcomeState::Denied,
+                _ => AutonomousOutcomeState::Pending,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1378,6 +1473,7 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
         selection_context: None,
         inference_binding: None,
         disposition: None,
+        outcome_state: None,
         pending_decisions,
         denied_actions,
         validation_passed,
