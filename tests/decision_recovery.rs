@@ -165,7 +165,7 @@ fn init_disposable_full_process_repo(binary: &Path) -> TempDir {
             "--security-profile",
             "host_mediated",
             "--proof-command",
-            "check=grep -q value=fixed app.txt",
+            "check=grep -q --include=app.txt -r value=fixed .",
         ])
         .output()
         .expect("spawn decapod init");
@@ -198,8 +198,10 @@ fn init_disposable_full_process_repo(binary: &Path) -> TempDir {
             command: "grep".to_string(),
             args: vec![
                 "-q".to_string(),
+                "--include=app.txt".to_string(),
+                "-r".to_string(),
                 "value=fixed".to_string(),
-                "app.txt".to_string(),
+                ".".to_string(),
             ],
             description: "Verify app.txt value=fixed".to_string(),
             required: true,
@@ -227,6 +229,7 @@ fn init_disposable_full_process_repo(binary: &Path) -> TempDir {
             }],
             executions,
             targets: BTreeMap::new(),
+            non_verification_paths: Vec::new(),
         };
         contract.reviewed_commands_digest =
             command_contract_digest(&commands, &contract).expect("compute contract digest");
@@ -700,6 +703,7 @@ portal_url = "https://cloud.decapod.test"
             accepted_base_sha: Some("1111111111111111111111111111111111111111".to_string()),
             authority_status: AuthorityStatus::Blocked,
             proof_applicability: ProofApplicability::Missing,
+            outcome_state: pincher::host_contract::AutonomousOutcomeState::ExternalBlocked,
             pass_count: 1,
             fail_count: 1,
             failures: vec![format!(
@@ -1551,6 +1555,7 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
             selection_context: None,
             inference_binding: None,
             disposition: None,
+            outcome_state: Some(pincher::host_contract::AutonomousOutcomeState::ExternalBlocked),
             pending_decisions: 0,
             denied_actions: 0,
             validation_passed: Some(false),
@@ -1587,6 +1592,7 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
             accepted_base_sha: Some("1111111111111111111111111111111111111111".to_string()),
             authority_status: AuthorityStatus::Blocked,
             proof_applicability: ProofApplicability::Missing,
+            outcome_state: pincher::host_contract::AutonomousOutcomeState::Denied,
             pass_count: 0,
             fail_count: 1,
             failures: vec![format!(
@@ -1631,13 +1637,28 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
             .contains("/approvals/")
     );
 
-    let local_gate = extract_irreducible_gate(local_repo.path(), &fake_detail, &fake_outcome)
-        .expect("local gate");
+    // Under Decapod v0.185.0 (#28), ordinary local ACCEPTED_REPOSITORY_CONTRACT_CHANGED
+    // is machine-adjudicated and MUST NOT be routed to a local passkey/WebAuthn or
+    // human approval gate.
+    assert!(
+        extract_irreducible_gate(local_repo.path(), &fake_detail, &fake_outcome).is_none(),
+        "local ACCEPTED_REPOSITORY_CONTRACT_CHANGED must not route to human passkey/WebAuthn gate"
+    );
+
+    // Explicit POLICY_TRANSITION_REQUIRED on a local repo still emits a typed
+    // PendingDecision without referencing removed local_webauthn or CLI handoffs.
+    let mut explicit_policy_outcome = fake_outcome.clone();
+    explicit_policy_outcome.validation.failures = vec![format!(
+        "POLICY_TRANSITION_REQUIRED: transition_id={req_uuid}, scope=repo.pr-readiness.v1, base=1111111111111111111111111111111111111111, head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    )];
+    let local_gate =
+        extract_irreducible_gate(local_repo.path(), &fake_detail, &explicit_policy_outcome)
+            .expect("explicit local POLICY_TRANSITION_REQUIRED gate");
     assert_eq!(local_gate.consent_channel.as_deref(), Some("local"));
     assert_eq!(local_gate.consent_url, None);
-    assert!(local_gate.rationale.contains("local_webauthn"));
+    assert!(!local_gate.rationale.contains("local_webauthn"));
     assert!(
-        local_gate
+        !local_gate
             .rationale
             .contains("decapod govern policy request")
     );
@@ -1742,9 +1763,7 @@ fn consume_decision_invokes_policy_consume_before_validation_for_v1_v2_and_cloud
         "checkpoint_and_validate should commit after policy consume"
     );
 
-    // 2. WebAuthn v2 passkey receipt envelope (with non-64-hex request id so --transition-id is inferred)
-    let pre_v2_head = run_git(&wt.worktree_path, &["rev-parse", "HEAD"]);
-    fs::write(wt.worktree_path.join("v2.txt"), "v2 webauthn change\n").unwrap();
+    // 2. Obsolete WebAuthn v2 passkey receipt envelope MUST fail closed (#28 / Decapod v0.185.0)
     let v2_envelope =
         r#"{"schema_version":2,"signature_scheme":"webauthn_es256","origin":"http://127.0.0.1:41234"}"#
             .to_string();
@@ -1755,8 +1774,8 @@ fn consume_decision_invokes_policy_consume_before_validation_for_v1_v2_and_cloud
     v2_receipt.receipt_id = "rcpt_v2_01".to_string();
     v2_receipt.decision_id = "dec_v2_01".to_string();
     v2_receipt.authority_basis = Some("local_webauthn".to_string());
-    v2_receipt.policy_receipt_envelope = Some(v2_envelope.clone());
-    let v2_out = adapter
+    v2_receipt.policy_receipt_envelope = Some(v2_envelope);
+    let v2_err = adapter
         .consume_decision_and_execute(
             repo.path(),
             &wt.worktree_path,
@@ -1766,9 +1785,11 @@ fn consume_decision_invokes_policy_consume_before_validation_for_v1_v2_and_cloud
             &v2_receipt,
             false,
         )
-        .expect("v2 webauthn receipt consume_decision_and_execute");
-    assert!(v2_out.executed);
-    assert_eq!(v2_out.action_taken, "policy.consume_and_validate");
+        .expect_err("removed WebAuthn v2 passkey receipt must fail closed");
+    assert!(
+        v2_err.to_string().contains("WEBAUTHN_CEREMONY_UNSUPPORTED"),
+        "err={v2_err}"
+    );
 
     // 3. Verified Cloud decision (--cloud-decision-id)
     let pre_cloud_head = run_git(&wt.worktree_path, &["rev-parse", "HEAD"]);
@@ -1802,8 +1823,9 @@ fn consume_decision_invokes_policy_consume_before_validation_for_v1_v2_and_cloud
     assert!(cloud_out.executed);
     assert_eq!(cloud_out.action_taken, "policy.consume_and_validate");
 
-    // Verify all 3 invocations logged in order, under basic-trust agent identity,
-    // and executed BEFORE checkpoint_and_validate committed each change!
+    // Verify both valid invocations (v1 Ed25519 + verified Cloud) logged in order,
+    // under basic-trust agent identity, and executed BEFORE checkpoint_and_validate
+    // committed each change (and rejected WebAuthn v2 NEVER invoked the CLI)!
     let log = fs::read_to_string(&log_path).expect("read consume log");
     let entries: Vec<&str> = log
         .split("---\n")
@@ -1812,8 +1834,8 @@ fn consume_decision_invokes_policy_consume_before_validation_for_v1_v2_and_cloud
         .collect();
     assert_eq!(
         entries.len(),
-        3,
-        "expected 3 consume invocations, got:\n{log}"
+        2,
+        "expected 2 consume invocations (v1 + cloud; webauthn v2 rejected), got:\n{log}"
     );
 
     assert!(entries[0].contains(&format!("AGENT={actor}")));
@@ -1823,14 +1845,8 @@ fn consume_decision_invokes_policy_consume_before_validation_for_v1_v2_and_cloud
     )));
 
     assert!(entries[1].contains(&format!("AGENT={actor}")));
-    assert!(entries[1].contains(&format!("HEAD={pre_v2_head}")));
+    assert!(entries[1].contains(&format!("HEAD={pre_cloud_head}")));
     assert!(entries[1].contains(&format!(
-        "ARGS=govern policy consume --scope repo.pr-readiness.v1 --receipt {v2_envelope} --format json"
-    )));
-
-    assert!(entries[2].contains(&format!("AGENT={actor}")));
-    assert!(entries[2].contains(&format!("HEAD={pre_cloud_head}")));
-    assert!(entries[2].contains(&format!(
         "ARGS=govern policy consume --scope repo.pr-readiness.v1 --cloud-decision-id {cloud_uuid} --format json"
     )));
     assert!(!log.contains("AGENT=operator"));
@@ -1929,7 +1945,7 @@ async fn contract_transition_refuses_bare_unverified_approval_fail_closed() {
     };
 
     // 1. Direct kernel call on local contract transition WITHOUT receipt MUST FAIL CLOSED
-    //    and surface local_webauthn + `decapod govern policy request` guidance.
+    //    without routing to removed local_webauthn or `decapod govern policy request`.
     let local_err = adapter
         .consume_decision_and_execute(
             repo.path(),
@@ -1946,9 +1962,9 @@ async fn contract_transition_refuses_bare_unverified_approval_fail_closed() {
         local_msg.contains("LOCAL_AUTHORITY_RECEIPT_REQUIRED"),
         "err={local_msg}"
     );
-    assert!(local_msg.contains("local_webauthn"), "err={local_msg}");
+    assert!(!local_msg.contains("local_webauthn"), "err={local_msg}");
     assert!(
-        local_msg.contains("decapod govern policy request"),
+        !local_msg.contains("decapod govern policy request"),
         "err={local_msg}"
     );
 
@@ -2049,6 +2065,6 @@ async fn contract_transition_refuses_bare_unverified_approval_fail_closed() {
         .expect("RuntimeActionError");
     assert_eq!(ae.kind, RuntimeActionErrorKind::Forbidden);
     assert_eq!(ae.code, "LOCAL_AUTHORITY_RECEIPT_REQUIRED");
-    assert!(ae.message.contains("local_webauthn"));
-    assert!(ae.message.contains("decapod govern policy request"));
+    assert!(!ae.message.contains("local_webauthn"));
+    assert!(!ae.message.contains("decapod govern policy request"));
 }
