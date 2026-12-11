@@ -36,15 +36,15 @@ pub use governed_run::{
 };
 
 pub use host_contract::{
-    AuthorityStatus, CommandCheckResult, ConversationMessage, DecisionOption, DecisionReceipt,
-    DeniedActionRecord, EgressScope, ExternalAgentHandoff, HOST_CONTRACT_SCHEMA_VERSION,
-    HostContractFixture, HostEvent, HostFreshness, HostRunState, HostSourceType,
-    INIT_REPO_RECEIPT_SCHEMA_VERSION, InboxCategory, InboxItem, InboxResponse, InitRepoReceipt,
-    MODEL_CATALOG_SCHEMA_VERSION, ModelAvailability, ModelCatalogSnapshot, ModelDescriptor,
-    PendingDecision, ProofApplicability, ProofRecord, ProviderErrorDetail, ProviderErrorKind,
-    ReasoningMode, RepoDirectoryState, RequestMode, RunDetail, RunEventStore, RunInferenceBinding,
-    RunSummary, SELECTION_CONTEXT_SCHEMA_VERSION, SelectionContext, ValidationRecord,
-    canonical_v1_fixtures, event_types, redact_secrets,
+    AuthorityStatus, AutonomousOutcomeState, CommandCheckResult, ConversationMessage,
+    DecisionOption, DecisionReceipt, DeniedActionRecord, EgressScope, ExternalAgentHandoff,
+    HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostEvent, HostFreshness, HostRunState,
+    HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION, InboxCategory, InboxItem, InboxResponse,
+    InitRepoReceipt, MODEL_CATALOG_SCHEMA_VERSION, ModelAvailability, ModelCatalogSnapshot,
+    ModelDescriptor, PendingDecision, ProofApplicability, ProofRecord, ProviderErrorDetail,
+    ProviderErrorKind, ReasoningMode, RepoDirectoryState, RequestMode, RunDetail, RunEventStore,
+    RunInferenceBinding, RunSummary, SELECTION_CONTEXT_SCHEMA_VERSION, SelectionContext,
+    ValidationRecord, canonical_v1_fixtures, event_types, redact_secrets,
 };
 
 pub use kernel_adapter::{
@@ -54,8 +54,9 @@ pub use kernel_adapter::{
     GovernanceTransport, MediatedWriteOutcome, NativeDecapodAdapter, PolicyConsumeCarrier,
     PolicyConsumeOutcome, ProcessDecapodAdapter, PromptAdmission, ProposedAction, RecoveryOutcome,
     TaskHandle, WorktreeHandle, build_governance_kernel, build_policy_consume_args,
-    init_local_repository, inspect_repo_directory_state, is_irreducible_human_blocker,
-    reject_operator_impersonation, verify_cloud_decision_strict,
+    classify_autonomous_outcome, init_local_repository, inspect_repo_directory_state,
+    is_external_permission_blocker, is_irreducible_human_blocker, reject_operator_impersonation,
+    verify_cloud_decision_strict, verify_validation_outcome_freshness,
 };
 
 pub use provider::{
