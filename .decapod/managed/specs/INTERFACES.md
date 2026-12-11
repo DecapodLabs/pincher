@@ -9,6 +9,7 @@
 
 ## Outbound Dependencies
 - **Compiled-in `decapod_kernel` (frozen crates.io `decapod = "=0.185.0"`, `src/kernel_adapter.rs`, `src/decapod/rpc.rs`):** Native in-process governance kernel (`evaluate_prompt_library`, `execute_mediated_workspace_write`, `governance_document`, `todo::capture_execution_custody`, `todo::check_authoring`, `validate::run_validation` / `ValidationReceipt`, `execute_library_rpc`, `command_contract_digest`, `discover_source_inventory`) plus `ProcessDecapodAdapter` (`decapod capabilities --format json`, `decapod eval --stdin`, `decapod rpc --stdin`, `decapod action write --from-file`, `decapod govern plan review-spec`, `decapod govern artifacts checkpoint`, `decapod validate --format json`). Both adapters implement `GovernanceKernel::current_task_lease_generation`, `GovernanceKernel::record_spec_review`, `reconcile_monotonic_contract_digests`, and `verify_validation_outcome_freshness`; negotiate minimum version (`>= 0.180.0`) and required capabilities before mutating operations (`PROCESS_KERNEL_INCOMPATIBLE` on mismatch); validate requested actors against the authenticated adapter principal (`validate_actor_principal`); never fall back to native on process failure; and enforce defense-in-depth `fmt::Debug` secret redaction plus `redact_secrets_with_extra`.
+- **Concrete Decapod Control-Plane Envelope Surface (`decapod.adapter-envelopes.v1`, `src/adapter_envelopes.rs`, `src/kernel_adapter.rs`, `#7`):** Exposes `EnvelopeCompatibilityMatrix`, `EnvelopeAuditRecord`, `VersionedEnvelopeSuite`, `VersionedEnvelopeFixture`, typed CLI/RPC envelope codecs (`TodoGetCliEnvelope`, `EffectiveGrantEnvelope`, `GovernPlanStatusEnvelope`, `ValidateCliEnvelope`), `parse_rpc_envelope`, `is_unsupported_rpc_error`, and deterministic translators (`translate_custody_envelopes`, `translate_context_envelope`, `translate_interlock_envelope`, `translate_native_assurance_result`, `translate_approval_envelopes`, `translate_native_effective_grant`, `translate_validate_envelope`, `translate_proof_readback`, `translate_unsupported_or_error`). Both `NativeDecapodAdapter::envelope_audit_log()` and `ProcessDecapodAdapter::envelope_audit_log()` retain lossless `receipt`, `allowed_next_ops`, `blocked_by`, `interlock`, `advisory`, `attestation`, and `error` records across all six `DecapodControlPlane` methods, backed by versioned positive/negative fixture suites in `fixtures/decapod_envelopes_v0_180_4/` and conformance tests in `tests/adapter_envelope_conformance.rs`.
 - **OpenAI-Compatible & Local Loopback Model Provider (`src/provider.rs`):** HTTPS SSE streaming `/chat/completions` + `/models` discovery with `tools`/`tool_calls`, local loopback Ollama `/api/tags` + `/api/show` thinking detection, per-provider reasoning wire translation (`think` / `chat_template_kwargs.enable_thinking` / `reasoning_effort`), `LocalOnly` egress guard, and 10-variant `ProviderErrorKind` redaction.
 - **Release & Governance Projection Baseline (`#28`, `v0.3.2`):** Aligns compiled-in `decapod_kernel`, `ProcessDecapodAdapter`, `PincherRuntime`, `src/host_contract.rs`, `src/tools.rs`, repository governance entrypoints, and managed Dockerfile projections with released Decapod `v0.185.0` while preserving all backward-compatible `pincher.host.v1` envelopes.
 
@@ -19,6 +20,7 @@
 ## Failure Semantics
 - Prompt safety blocks fail closed before any inference.
 - Confined tool violations emit typed `action.denied` events without mutating the worktree.
+- Unsupported, `unknown_op`, `unsupported_no_recovery`, incompatible-version, or malformed Decapod CLI/RPC envelopes fail closed with `DecapodPortError::Incomplete` (`UNSUPPORTED_OPERATION` / `CONTROL_PLANE_ERROR`), blocking `GovernedRunEngine` before provider inference (`provider_calls == 0`).
 - Validation failures emit `validation.failed` with exact check excerpts and drive bounded autonomous correction; unrecoverable failures terminate cleanly as `Failed` with preserved evidence.
 
 <!-- decapod:declared-capabilities:start -->
@@ -51,7 +53,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (7 files)
+- Repository signal fingerprint: `cce86ae623df89a30b96b96cba9b2a35376a55c5b5b59769624a552e526a4861`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (25 files), `tests/` (8 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

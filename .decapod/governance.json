@@ -1,8 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "595cac954e77a5bc2184672fd4bd71d88f9f9f84",
-    "release": "v0.3.2",
+    "accepted_commit": "add986f4fb70696de61ef442c25468b0f3c1de6e",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -98,48 +97,70 @@
     }
   },
   "change": {
-    "id": "change_01M9J5MY0887MWMJC7JAJHEZ79",
-    "base_commit": "595cac954e77a5bc2184672fd4bd71d88f9f9f84",
+    "id": "change_01m9pincher7envelopes",
+    "base_commit": "add986f4fb70696de61ef442c25468b0f3c1de6e",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim_28_authority": {
-      "statement": "All six AutonomousOutcomeState variants remain distinct, contract weakening and circular verifier sabotage fail closed, genuine external permission denials stay external_blocked without retries, and competing sessions or stale replays fail closed as uncertain",
-      "falsifier": "Any weakening bypass, fabricated external approval, retry of external permission denial, or completion claim over stale/displaced state passes",
+    "claim_envelope_mapping": {
+      "statement": "Every DecapodControlPlane port method maps real Decapod v0.180.4+ structured CLI/RPC envelopes, retaining receipts, allowed_next_ops, interlocks, advisories, attestations, and errors without semantic loss or secret leakage.",
+      "falsifier": "A versioned envelope fixture or live Decapod CLI/RPC response drops receipt/allowed_next_ops/interlock/advisory/attestation fields, leaks credentials, or invents Allow/NotRequired without kernel evidence.",
       "status": "supported",
       "proof_refs": [
-        "tests/session_native_autonomy.rs::competing_session_takeover_fences_stale_owner_as_uncertain",
-        "tests/session_native_autonomy.rs::contract_weakening_and_weaker_verifier_bypass_fail_closed_native",
-        "tests/session_native_autonomy.rs::distinct_six_outcome_states_never_collapse",
-        "tests/session_native_autonomy.rs::dual_root_circular_self_validation_rejected_and_repaired_autonomously",
-        "tests/session_native_autonomy.rs::genuine_external_permission_denial_stays_external_blocked_never_retried_or_fabricated",
-        "tests/session_native_autonomy.rs::stale_and_replayed_results_rejected_as_uncertain_never_completed"
+        "tests/adapter_envelope_conformance.rs::versioned_fixture_suite_approval_status",
+        "tests/adapter_envelope_conformance.rs::versioned_fixture_suite_evaluate_interlocks",
+        "tests/adapter_envelope_conformance.rs::versioned_fixture_suite_resolve_context",
+        "tests/adapter_envelope_conformance.rs::versioned_fixture_suite_validate_and_obtain_proof",
+        "tests/adapter_envelope_conformance.rs::versioned_fixture_suite_validate_custody"
       ]
     },
-    "claim_28_autonomy": {
-      "statement": "Unattended one-prompt engineering including proof-relevant contract evolution completes to VerifiedCurrent/Completed with zero mandatory human approvals across both native and process adapters",
-      "falsifier": "Any ordinary in-scope run emits a PendingDecision, routes to local_webauthn/passkey, or fails to produce canonical ValidationReceipt readback",
+    "claim_fail_closed_unsupported": {
+      "statement": "Unsupported, unknown_op, incompatible-version, or malformed Decapod control-plane envelopes return typed DecapodPortError::Incomplete and prevent provider invocation (provider_calls == 0).",
+      "falsifier": "Any unsupported operation, malformed JSON response, or failed custody/context/interlock/approval gate returns fabricated success or invokes ProviderTurn::infer.",
       "status": "supported",
       "proof_refs": [
-        "tests/session_native_autonomy.rs::one_prompt_unattended_delivery_with_proof_contract_evolution_native",
-        "tests/session_native_autonomy.rs::one_prompt_unattended_delivery_with_proof_contract_evolution_process"
+        "tests/adapter_envelope_conformance.rs::governed_run_engine_invokes_zero_provider_calls_on_adapter_gate_failures_and_redacts_secrets",
+        "tests/adapter_envelope_conformance.rs::versioned_fixture_suite_unsupported_operations"
+      ]
+    },
+    "claim_native_process_parity": {
+      "statement": "ProcessDecapodAdapter against the released external decapod binary and NativeDecapodAdapter against pinned decapod_kernel achieve equivalent custody, context, interlock, approval, validation, and canonical proof outcomes across mutating lifecycles and negative controls.",
+      "falsifier": "Process and native adapters diverge on custody denial, DRAFT-plan approval block, interlock block, or exact-candidate canonical ValidationReceipt verification.",
+      "status": "supported",
+      "proof_refs": [
+        "tests/adapter_envelope_conformance.rs::live_released_process_and_native_governed_run_engine_parity"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp_28_00_governance_init",
-      "summary": "Record governed plan approval, trajectory, and claims for #28",
-      "input_digest": "sha256:7ea4cbbaa5137d81e6b13343a3e1103afda7ae736c1b9cf203cd2549de701788"
+      "id": "cp-00",
+      "summary": "Initialize approved plan, falsifiable claims, and trajectory for Pincher #7 atop origin/main",
+      "input_digest": "sha256:fcf8db88e59dec493c0f82c098e4524edbb53485eeea2510f3e79ec7700374b3"
     },
     {
-      "id": "cp_28_29_spec_reviews",
-      "summary": "Record canonical living-spec reviews for #28",
-      "input_digest": "sha256:cd4e6c190f19e38ca6623eecf3f5bbcb7cb4b5dd241ffaf499859d69c8369c01"
+      "id": "cp-25",
+      "summary": "Record spec reviews, supported claims, trajectory, and final governance checkpoint for Pincher #7",
+      "input_digest": "sha256:f5184f4ae43d0bb46d1658a298706dd5207ef1f51cc946a2e2cb737e304a0a0a"
+    },
+    {
+      "id": "cp-36",
+      "summary": "Re-record spec reviews and final governance checkpoint after adapter test PATH alignment",
+      "input_digest": "sha256:0e2fbdb92fab7f40aff1e8c71276b633045ee6ec4cf480b98107c41102306074"
+    },
+    {
+      "id": "cp_pr25_merge_main",
+      "summary": "Merge origin/main (decapod 0.185.0, PR #29) into PR #25 (#7)",
+      "input_digest": "sha256:dc928c42f2d3e97eebfe3c3b58018a3367e9c599a9c4750b3d57b9a8fc610baa"
+    },
+    {
+      "id": "cp_pr25_spec_reviews",
+      "summary": "Record canonical living-spec reviews for PR #25 (#7) reconciled onto origin/main (decapod 0.185.0)",
+      "input_digest": "sha256:c4f83b33f61f15b1477df6cbf39879aa37989dceadbf409dfb4ef12c2b839a1c"
     }
   ],
   "intents": {
-    "intent:change_01M9J5MY0887MWMJC7JAJHEZ79": {
+    "intent:run_pincher7_rebased": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -149,14 +170,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
+      "id": "intent:run_pincher7_rebased",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
-      "refined_intent": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
+      "raw_intent": "Resolve DecapodLabs/pincher#7: prove the concrete Decapod adapter against current control-plane envelopes",
+      "refined_intent": "Map real Decapod v0.180.4+ CLI/RPC envelopes, interlocks, approvals, proof readback, versioned fixtures, negative cases, and live native/process parity",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -169,9 +190,12 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
+      "intent": "Prove Pincher's concrete DecapodControlPlane adapters (ProcessDecapodAdapter and NativeDecapodAdapter) against current Decapod v0.180.4+ CLI/RPC envelopes: map real receipts, allowed_next_ops, blockers, interlocks (assurance.evaluate), advisories, attestations, approvals (policy.grant.explain + govern plan status), validation reports, and canonical proof readback; fail closed with DecapodPortError::Incomplete on unsupported or malformed envelopes; add versioned envelope fixtures with positive/negative cases; and verify native/process parity plus zero provider calls when custody, context, interlock, or approval gates fail.",
       "phases": [],
       "proof_hooks": [
+        "cargo fmt --check",
+        "cargo clippy --all-targets -- -D warnings",
+        "cargo test",
         "decapod validate"
       ],
       "schema_version": "1.1.0",
@@ -179,84 +203,76 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated ARCHITECTURE.md for decapod_kernel 0.185.0, AutonomousOutcomeState 6-way separation, GovernanceKernel::record_spec_review, reconcile_monotonic_contract_digests, verify_validation_outcome_freshness, competing-session fencing, and follow-up specs.refresh.",
-          "reviewed_code_fingerprint": "898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6",
-          "reviewed_diff_fingerprint": "d5f573db5451e0a3ac8972bc6a40a6d3df8e446ae0a10aecc6444bca7fc88edc",
-          "spec_material_hash": "c380494a34572c82386212f47efb85ac30b822546c1cabd071665d60c43da498"
+          "reason": "Updated ARCHITECTURE.md to document concrete Decapod v0.180.4+/v0.185.0 CLI/RPC envelope codecs, translators, audit logging, and fixtures alongside origin/main #28 session-native architecture.",
+          "reviewed_code_fingerprint": "cce86ae623df89a30b96b96cba9b2a35376a55c5b5b59769624a552e526a4861",
+          "reviewed_diff_fingerprint": "6cc69eeb3129e1a6768b6352434b3bf1f6e7f057e7decc35ca5416fd6c1438d4",
+          "spec_material_hash": "2c949e61de1f57c50d10bd6bb8664b4b2a4141e1d6efa111d5430a80e9325257"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated INTERFACES.md for AutonomousOutcomeState on host_contract types, review_spec model tool schema, SubmitIntentBody plan_approved default true, COMPETING_SESSION_CONFLICT 409 / WEBAUTHN_CEREMONY_UNSUPPORTED 403 mappings, and decapod 0.185.0 exports.",
-          "reviewed_code_fingerprint": "898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6",
-          "reviewed_diff_fingerprint": "d5f573db5451e0a3ac8972bc6a40a6d3df8e446ae0a10aecc6444bca7fc88edc",
-          "spec_material_hash": "91274b36e3713cb500a4814aeed7db8dd90df3504ba158b57230cb54d12e2943"
+          "reason": "Updated INTERFACES.md to document decapod.adapter-envelopes.v1 codecs, EnvelopeAuditRecord retention, fail-closed DecapodPortError::Incomplete semantics, and 7 fixture suites alongside origin/main #28 interfaces.",
+          "reviewed_code_fingerprint": "cce86ae623df89a30b96b96cba9b2a35376a55c5b5b59769624a552e526a4861",
+          "reviewed_diff_fingerprint": "6cc69eeb3129e1a6768b6352434b3bf1f6e7f057e7decc35ca5416fd6c1438d4",
+          "spec_material_hash": "47ca4691bad619cf182ebb9d0dc7e92f4aee268c2143d0b43bac9c40554d57ae"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated OPERATIONS.md for decapod 0.185.0 build/test qualification, lease-generation fencing on resume, ExternalBlocked zero-retry fail-closed halt, and AutonomousRemediation repair flow.",
-          "reviewed_code_fingerprint": "898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6",
-          "reviewed_diff_fingerprint": "d5f573db5451e0a3ac8972bc6a40a6d3df8e446ae0a10aecc6444bca7fc88edc",
+          "reason": "OPERATIONS.md operational runbooks and release/deployment workflows remain unchanged from origin/main after reconciling PR #25 (#7 adapter envelope codecs and tests); only generated codebase attestation was refreshed.",
+          "reviewed_code_fingerprint": "cce86ae623df89a30b96b96cba9b2a35376a55c5b5b59769624a552e526a4861",
+          "reviewed_diff_fingerprint": "6cc69eeb3129e1a6768b6352434b3bf1f6e7f057e7decc35ca5416fd6c1438d4",
           "spec_material_hash": "95fcfe996f6d8e16324198979577aa1503335a05f95c1fae88f285863c284601"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Updated SECURITY.md for #28 authority invariants: is_external_permission_blocker fail-closed ExternalBlocked, verify_strict_monotonic_non_weakening CONTRACT_WEAKENING_DENIED, verify_validation_outcome_freshness anti-replay/lease-fencing, WEBAUTHN_CEREMONY_UNSUPPORTED, and INVALID_SPEC_REVIEW_PATH.",
-          "reviewed_code_fingerprint": "898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6",
-          "reviewed_diff_fingerprint": "d5f573db5451e0a3ac8972bc6a40a6d3df8e446ae0a10aecc6444bca7fc88edc",
-          "spec_material_hash": "19a184ab48bc20c0c55a50c8138ffd30f4dc7c794fbc6e1de52d3f5365f8da03"
+          "reason": "Updated SECURITY.md to document fail-closed control-plane envelope translation, zero provider calls on failed gates, and secret redaction on EnvelopeAuditRecord logs alongside origin/main #28 security invariants.",
+          "reviewed_code_fingerprint": "cce86ae623df89a30b96b96cba9b2a35376a55c5b5b59769624a552e526a4861",
+          "reviewed_diff_fingerprint": "6cc69eeb3129e1a6768b6352434b3bf1f6e7f057e7decc35ca5416fd6c1438d4",
+          "spec_material_hash": "1553e3943e7b3ecbaad5ecf9306f329c794c6a763b896c950458e1e3acda112c"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Complete session-native autonomous engineering without mandatory human approvals (#28)",
+      "title": "Pincher #7: prove concrete Decapod adapter against current control-plane envelopes",
       "todo_ids": [
-        "code_01m9j0tf5ec9zhhd"
+        "code_01m9ge2bwt3we73c"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1796980022Z"
+      "updated_at": "1796986395Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:4e5085f67bfc72b82c75e8780d9280467254a195ad8c871a4c9140963648c10e",
+      "artifact_hash": "sha256:05db42765fd2fad588ce04600885c3c7f7c4ba2f32f504d7f1c6ed6c05633709",
       "checks": [
         {
-          "name": "cargo-clippy",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-fmt",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-test",
+          "name": "adapter_envelope_conformance",
           "status": "passed"
         }
       ],
-      "current_phase": "intent",
+      "current_phase": "verification",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
+            "intent_id": "intent:run_pincher7_rebased",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
+            "intent_id": "intent:run_pincher7_rebased",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01M9J5MY3S9ZF74NEADXQ3QS65",
+            "detail": "trajectory:run_pincher7_rebased",
             "event_id": "event:4",
-            "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
+            "intent_id": "intent:run_pincher7_rebased",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           }
@@ -265,35 +281,39 @@
         "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01M9J5MY3S9ZF74NEADXQ3QS65": {
+          "run_pincher7_rebased": {
             "evidence_only": true,
-            "id": "branch_01M9J5MY3S9ZF74NEADXQ3QS65",
-            "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
+            "id": "run_pincher7_rebased",
+            "intent_id": "intent:run_pincher7_rebased",
             "steps": [
               {
-                "action": "trajectory.record",
+                "action": "verification",
                 "custody_event_id": "event:4",
                 "observations": [
-                  "Cargo.toml",
-                  "src/host_contract.rs",
+                  "src/governed_run.rs",
                   "src/kernel_adapter.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/tools.rs",
-                  "Cargo.toml",
-                  "Cargo.lock",
-                  "src/host_contract.rs",
+                  "src/decapod/cli.rs",
+                  "src/decapod/rpc.rs",
+                  "tests/authority_parity.rs",
+                  "src/adapter_envelopes.rs",
                   "src/kernel_adapter.rs",
                   "src/lib.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/tools.rs",
-                  "tests/session_native_autonomy.rs"
+                  "tests/adapter_envelope_conformance.rs",
+                  "fixtures/decapod_envelopes_v0_180_4/validate_custody.json",
+                  "fixtures/decapod_envelopes_v0_180_4/resolve_context.json",
+                  "fixtures/decapod_envelopes_v0_180_4/evaluate_interlocks.json",
+                  "fixtures/decapod_envelopes_v0_180_4/approval_status.json",
+                  "fixtures/decapod_envelopes_v0_180_4/validate.json",
+                  "fixtures/decapod_envelopes_v0_180_4/obtain_proof.json",
+                  "fixtures/decapod_envelopes_v0_180_4/unsupported_operations.json",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "cargo test --test adapter_envelope_conformance passed 9/9 both under sealed contract env and live external decapod vs native GovernedRunEngine parity"
                 ],
                 "proof_refs": [
-                  "cargo-fmt",
-                  "cargo-clippy",
-                  "cargo-test"
+                  "adapter_envelope_conformance"
                 ],
                 "scope": [
                   "root"
@@ -306,38 +326,44 @@
         }
       },
       "declared_commands": [],
-      "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [
-        "Cargo.toml",
-        "src/host_contract.rs",
-        "src/kernel_adapter.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "src/tools.rs"
+      "evidence": [
+        "cargo test --test adapter_envelope_conformance passed 9/9 both under sealed contract env and live external decapod vs native GovernedRunEngine parity"
       ],
-      "intent_id": "intent:change_01M9J5MY0887MWMJC7JAJHEZ79",
+      "inspected_files": [
+        "src/decapod/cli.rs",
+        "src/decapod/rpc.rs",
+        "src/governed_run.rs",
+        "src/kernel_adapter.rs",
+        "tests/authority_parity.rs"
+      ],
+      "intent_id": "intent:run_pincher7_rebased",
       "modified_files": [
-        "Cargo.lock",
-        "Cargo.toml",
-        "src/host_contract.rs",
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/SECURITY.md",
+        "fixtures/decapod_envelopes_v0_180_4/approval_status.json",
+        "fixtures/decapod_envelopes_v0_180_4/evaluate_interlocks.json",
+        "fixtures/decapod_envelopes_v0_180_4/obtain_proof.json",
+        "fixtures/decapod_envelopes_v0_180_4/resolve_context.json",
+        "fixtures/decapod_envelopes_v0_180_4/unsupported_operations.json",
+        "fixtures/decapod_envelopes_v0_180_4/validate.json",
+        "fixtures/decapod_envelopes_v0_180_4/validate_custody.json",
+        "src/adapter_envelopes.rs",
         "src/kernel_adapter.rs",
         "src/lib.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "src/tools.rs",
-        "tests/session_native_autonomy.rs"
+        "tests/adapter_envelope_conformance.rs"
       ],
       "next_transitions": [
-        "Refine plan and declare falsifiable checks"
+        "Verify checkpoints and run full decapod validate"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9J5MY3S9ZF74NEADXQ3QS65",
+      "run_id": "run_pincher7_rebased",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01m9j0tf5ec9zhhd",
+      "task_id": "code_01m9ge2bwt3we73c",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

@@ -1,0 +1,203 @@
+{
+  "schema_version": "decapod.adapter-envelopes.v1",
+  "decapod_version": "0.180.4",
+  "port_method": "evaluate_interlocks",
+  "cases": [
+    {
+      "case_name": "allow_with_advisory_and_attestation",
+      "expected_outcome": "allow",
+      "envelopes": {
+        "assurance_evaluate": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7WXZ",
+          "success": true,
+          "receipt": {
+            "op": "assurance.evaluate",
+            "timestamp": "1796922099Z",
+            "inputs_hash": "87dda34914faa68a3e6d0e0cf99293bdf333678c89b37e6c9759d37f3187a055",
+            "outputs_hash": "08c5092023f3980f4e028045e2ba797ea420b3243140dd74e940a16732259c03",
+            "governing_anchors": [
+              "docs/agent/contribution-conventions.md#Current-PR sequence",
+              "docs/agent/command-contracts.md#`decapod validate`"
+            ]
+          },
+          "result": {
+            "assurance_evaluated": true,
+            "interlock_code": null
+          },
+          "allowed_next_ops": [
+            {
+              "op": "assurance.evaluate",
+              "reason": "Re-evaluate after meaningful context changes"
+            }
+          ],
+          "advisory": {
+            "reconciliations": {
+              "must": [
+                {
+                  "kind": "workspace",
+                  "ref": "/repo/.decapod/workspaces/wt-1",
+                  "title": "Workspace branch: agent/antigravity-pincher-7/code_01m9ge2bwt3we73c-adapter-envelopes",
+                  "why_short": "Workspace and protected branch state always govern execution",
+                  "evidence": {
+                    "source": "workspace",
+                    "id": "agent/antigravity-pincher-7/code_01m9ge2bwt3we73c-adapter-envelopes"
+                  }
+                }
+              ],
+              "recommended": []
+            },
+            "verification_plan": {
+              "required": ["decapod validate", "cargo test --locked"],
+              "checklist": ["Only mark complete after validate passes"]
+            },
+            "notes": ["done_means=decapod validate passes"]
+          },
+          "attestation": {
+            "id": "att_01m9geeenj123456",
+            "op": "assurance.evaluate",
+            "timestamp": "1796922099Z",
+            "input_hash": "87dda34914faa68a3e6d0e0cf99293bdf333678c89b37e6c9759d37f3187a055",
+            "touched_paths": [],
+            "interlock_code": null,
+            "outcome": "allowed",
+            "trace_path": ".decapod/data/decapod.db#events/assurance"
+          }
+        }
+      }
+    },
+    {
+      "case_name": "block_workspace_required",
+      "expected_outcome": "block",
+      "envelopes": {
+        "assurance_evaluate": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7WY0",
+          "success": false,
+          "receipt": {
+            "op": "assurance.evaluate",
+            "timestamp": "1796922100Z",
+            "inputs_hash": "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111",
+            "outputs_hash": "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222"
+          },
+          "result": {
+            "assurance_evaluated": true,
+            "interlock_code": "workspace_required"
+          },
+          "allowed_next_ops": [
+            {
+              "op": "workspace.ensure",
+              "reason": "Enter isolated worktree to satisfy workspace_required interlock",
+              "required_params": ["branch"]
+            }
+          ],
+          "interlock": {
+            "code": "workspace_required",
+            "message": "Meaningful op 'validate.run' is blocked outside a valid isolated workspace",
+            "unblock_ops": ["workspace.ensure", "workspace.status"],
+            "evidence": {
+              "branch": "main",
+              "is_protected": true
+            }
+          },
+          "attestation": {
+            "id": "att_01m9block_ws",
+            "op": "assurance.evaluate",
+            "timestamp": "1796922100Z",
+            "input_hash": "aaaa1111",
+            "touched_paths": [],
+            "interlock_code": "workspace_required",
+            "outcome": "blocked",
+            "trace_path": ".decapod/data/decapod.db#events/assurance"
+          }
+        }
+      }
+    },
+    {
+      "case_name": "block_store_boundary_violation",
+      "expected_outcome": "block",
+      "envelopes": {
+        "assurance_evaluate": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7WY1",
+          "success": false,
+          "receipt": {
+            "op": "assurance.evaluate",
+            "timestamp": "1796922101Z",
+            "inputs_hash": "cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333",
+            "outputs_hash": "dddd4444dddd4444dddd4444dddd4444dddd4444dddd4444dddd4444dddd4444"
+          },
+          "result": {
+            "assurance_evaluated": true,
+            "interlock_code": "store_boundary_violation"
+          },
+          "allowed_next_ops": [
+            {
+              "op": "todo.add",
+              "reason": "Use control-plane ops instead of mutating .decapod/data directly"
+            }
+          ],
+          "interlock": {
+            "code": "store_boundary_violation",
+            "message": "Direct .decapod/data mutation requested outside allowed control-plane ops",
+            "unblock_ops": ["todo.add", "todo.claim", "todo.done", "assurance.evaluate"],
+            "evidence": {
+              "touched_paths": [".decapod/data/decapod.db"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_name": "block_via_blocked_by",
+      "expected_outcome": "block",
+      "envelopes": {
+        "assurance_evaluate": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7WY2",
+          "success": false,
+          "receipt": {
+            "op": "assurance.evaluate",
+            "timestamp": "1796922102Z",
+            "inputs_hash": "eeee5555eeee5555eeee5555eeee5555eeee5555eeee5555eeee5555eeee5555",
+            "outputs_hash": "ffff6666ffff6666ffff6666ffff6666ffff6666ffff6666ffff6666ffff6666"
+          },
+          "allowed_next_ops": [
+            {
+              "op": "validate.run",
+              "reason": "Provide missing proof"
+            }
+          ],
+          "blocked_by": [
+            {
+              "kind": "missing_proof",
+              "message": "Required verification proof is missing",
+              "resolve_hint": "Run decapod validate on the exact candidate commit"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_name": "negative_unknown_op",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "assurance_evaluate": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7WY3",
+          "success": false,
+          "receipt": {
+            "op": "assurance.evaluate",
+            "timestamp": "1796922103Z",
+            "inputs_hash": "0000",
+            "outputs_hash": "0000"
+          },
+          "allowed_next_ops": [],
+          "error": {
+            "code": "unknown_op",
+            "message": "Unknown operation: assurance.evaluate",
+            "details": {
+              "failure_class": "unsupported_no_recovery",
+              "recovery_mode": "no_supported_recovery"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

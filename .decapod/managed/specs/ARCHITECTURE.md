@@ -5,7 +5,7 @@ Pincher (`v0.3.2`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crat
 
 ## Current Facts
 - Compiles `decapod_kernel` `v0.185.0` natively via Cargo without requiring an external `decapod` executable on `PATH`, and dispatches supervised `DECAPOD_VALIDATE_WORKER=1` (forwarding `DECAPOD_VALIDATE_ACTOR`), `DECAPOD_KERNEL_SUBCOMMAND=1`, and `__project-check-worker` invocations in `src/main.rs` directly to `decapod_kernel::run()` for multi-actor validation and `govern plan review-spec` isolation without process-global env mutation.
-- `ProcessDecapodAdapter` (`src/kernel_adapter.rs`) negotiates external `decapod capabilities --format json` (`>= 0.180.0` and required RPC capability set), serializes pinned `decapod_kernel::core::rpc` typed request structs over `decapod rpc --stdin`, records governed spec reviews via `decapod govern plan review-spec`, records checkpoints via `decapod govern artifacts checkpoint` with `Decapod-Checkpoint` trailers, refreshes managed specs on follow-up code/repair commits prior to checkpointing, validates custody and lease generation via `decapod todo get` + `workspace.status` without native fallback, and persists canonical `ValidationReceipt` from verified zero-failure `decapod validate --format json` `ValidationReport` outputs.
+- `ProcessDecapodAdapter` (`src/kernel_adapter.rs`) and `src/adapter_envelopes.rs` (`#7`, `#18`) negotiate external `decapod capabilities --format json` (`>= 0.180.0` and required RPC capability set), serialize pinned `decapod_kernel::core::rpc` typed request structs over `decapod rpc --stdin` (`TodoAddParams`, `TodoClaimParams`, `WorkspaceEnsureParams`, `WorkspaceStatusParams`, `ContextResolveParams`, `AssuranceEvaluateParams`, `PolicyGrantExplainParams`, `SpecsRefreshParams`), translate structured CLI/RPC responses (`TodoGetCliEnvelope`, `RpcResponse`, `EffectiveGrantEnvelope`, `GovernPlanStatusEnvelope`, `ValidateCliEnvelope`, and canonical `ValidationReceipt`) into `DecapodControlPlane` outcomes while retaining receipts, `allowed_next_ops`, `blocked_by`, `interlock`, `advisory`, `attestation`, and `error` records in secret-redacted `EnvelopeAuditRecord` logs, record governed spec reviews via `decapod govern plan review-spec`, record checkpoints via `decapod govern artifacts checkpoint` with `Decapod-Checkpoint` trailers, refresh managed specs on follow-up code/repair commits prior to checkpointing, validate custody and lease generation via `decapod todo get` + `workspace.status`, fail closed with `DecapodPortError::Incomplete` on unsupported or malformed responses without native fallback, and persist canonical `ValidationReceipt` from verified zero-failure `decapod validate --format json` `ValidationReport` outputs. `NativeDecapodAdapter` invokes the matching compiled-in `AssuranceEngine::evaluate`, `evaluate_effective_grant`, and `governance_document` APIs through the exact same translator functions so both transports share identical interlock, approval, and proof semantics.
 - Exposes both a foreground CLI (`pincher run [--read-only]|resume|decide|cancel|runs|events|version`) and an authenticated loopback HTTP/SSE runtime server (`pincher serve --listen 127.0.0.1:<port> --auth-token-stdin`) with portfolio-wide `GET /v1/inbox` owned by local hosts such as Darkmatter and Amnion.
 
 ## Topology
@@ -45,7 +45,7 @@ Amnion TUI / Darkmatter Bridge
 - Ships `v0.3.2` both as a standalone Rust binary/crate (`cargo build --release --locked`, `aarch64-apple-darwin` release asset `pincher` + `pincher-v0.3.2-darwin-arm64.sha256`) and as a version-pinned, SHA-256-verified executable embedded inside Darkmatter (`internal/bundle/`), with repository governance entrypoints and managed Dockerfile pinned to released Decapod `v0.185.0`.
 
 ## Data and Contracts
-- `pincher.host.v1` JSONL/SSE envelopes (`src/host_contract.rs`), `pincher.governed-run` v1.0.0 engine (`src/governed_run.rs`), 11 shared fixtures (`fixtures/host_contract_v1/`), and 0600 user-scoped `~/.config/pincher/provider.json`.
+- `pincher.host.v1` JSONL/SSE envelopes (`src/host_contract.rs`), `pincher.governed-run` v1.0.0 engine (`src/governed_run.rs`), `decapod.adapter-envelopes.v1` codecs & compatibility matrix (`src/adapter_envelopes.rs`), 11 shared host fixtures (`fixtures/host_contract_v1/`), 7 versioned Decapod control-plane envelope fixture suites (`fixtures/decapod_envelopes_v0_180_4/`), and 0600 user-scoped `~/.config/pincher/provider.json`.
 
 ## Delivery Plan
 - Preserve native-embedded and process-CLI/RPC adapter parity while tracking upstream `decapod#2214` library seam additions seamlessly.
@@ -76,7 +76,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Core modules (9): `governed_run`, `host_contract`, `kernel_adapter`, `lib`, `main`, `provider`, `runtime`, `server`, `tools`
+- Core modules (10): `adapter_envelopes`, `governed_run`, `host_contract`, `kernel_adapter`, `lib`, `main`, `provider`, `runtime`, `server`, `tools`
 - Plugin/extension modules (0): none detected
 - Build manifests (1): `Cargo.toml`
 <!-- decapod:codebase-contract:end -->
@@ -85,7 +85,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `898823eb7b3988c01ea1a861dd26356cff2ebf9052ac33daf8776dc26ac70cf6`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (24 files), `tests/` (7 files)
+- Repository signal fingerprint: `cce86ae623df89a30b96b96cba9b2a35376a55c5b5b59769624a552e526a4861`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (25 files), `tests/` (8 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

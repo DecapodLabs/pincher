@@ -1,0 +1,116 @@
+{
+  "schema_version": "decapod.adapter-envelopes.v1",
+  "decapod_version": "0.180.4",
+  "port_method": "resolve_context",
+  "cases": [
+    {
+      "case_name": "ok_resolved_with_receipt_and_next_ops",
+      "expected_outcome": "ok",
+      "envelopes": {
+        "context_resolve": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7W01",
+          "success": true,
+          "receipt": {
+            "op": "context.resolve",
+            "timestamp": "1796922100Z",
+            "inputs_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+            "outputs_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+            "governing_anchors": [
+              "docs/agent/api-index.md#Control-Plane First Loop"
+            ]
+          },
+          "result": {
+            "governed_plan": {
+              "status": "present",
+              "path": ".decapod/governance.json#/sections/plan",
+              "title": "Pincher #7: prove concrete Decapod adapter envelopes",
+              "state": "APPROVED",
+              "todo_ids": ["code_01m9ge2bwt3we73c"],
+              "unresolved_items": []
+            },
+            "local_project_specs": {
+              "canonical_paths": [".decapod/managed/specs/INTENT.md"],
+              "constitution_refs": ["interfaces/CONTROL_PLANE"]
+            },
+            "fragments": []
+          },
+          "allowed_next_ops": [
+            {
+              "op": "store.upsert",
+              "reason": "Persist significant decisions for audit trail before proceeding",
+              "required_params": ["kind", "data"]
+            },
+            {
+              "op": "validate.run",
+              "reason": "Validate your changes against constitution before claiming done"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_name": "negative_context_unavailable",
+      "expected_outcome": "context_unavailable",
+      "envelopes": {
+        "context_resolve": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7W02",
+          "success": false,
+          "receipt": {
+            "op": "context.resolve",
+            "timestamp": "1796922101Z",
+            "inputs_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+            "outputs_hash": "3333333333333333333333333333333333333333333333333333333333333333"
+          },
+          "allowed_next_ops": [],
+          "error": {
+            "code": "context_unavailable",
+            "message": "Project constitution store is not initialized in worktree"
+          }
+        }
+      }
+    },
+    {
+      "case_name": "negative_unsupported_op",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "context_resolve": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7W03",
+          "success": false,
+          "receipt": {
+            "op": "context.resolve",
+            "timestamp": "1796922102Z",
+            "inputs_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+            "outputs_hash": "4444444444444444444444444444444444444444444444444444444444444444"
+          },
+          "allowed_next_ops": [],
+          "error": {
+            "code": "unknown_op",
+            "message": "Unknown operation: context.resolve",
+            "details": {
+              "failure_class": "unsupported_no_recovery",
+              "recovery_mode": "no_supported_recovery"
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_name": "negative_missing_result",
+      "expected_outcome": "incomplete",
+      "envelopes": {
+        "context_resolve": {
+          "id": "01M9GEEENJWTXKWQF2ZBXN7W04",
+          "success": true,
+          "receipt": {
+            "op": "context.resolve",
+            "timestamp": "1796922103Z",
+            "inputs_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+            "outputs_hash": "5555555555555555555555555555555555555555555555555555555555555555"
+          },
+          "result": null,
+          "allowed_next_ops": []
+        }
+      }
+    }
+  ]
+}

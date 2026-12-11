@@ -14,11 +14,16 @@
 //! defense-in-depth, NEVER as governance authority. Decapod alone adjudicates
 //! admission, custody, validation, and canonical proof receipts.
 
+use crate::adapter_envelopes::{
+    EnvelopeAuditRecord, GovernPlanEnvelope, GovernPlanStatusEnvelope, parse_json_document,
+    translate_approval_envelopes, translate_context_envelope, translate_custody_envelopes,
+    translate_interlock_envelope, translate_native_assurance_result,
+    translate_native_effective_grant, translate_proof_readback,
+};
 use crate::governed_run::{
     ApprovalStatus, ContextEvidence, ContextEvidenceRef, CustodyBinding, CustodyEvidence,
     CustodyFailure, CustodyReceiptRef, DecapodControlPlane, DecapodPortError, IntentId,
-    InterlockDecision, ProofEvidence, ProofEvidenceRef, ProviderProposal, ValidationEvidence,
-    ValidationEvidenceRef,
+    InterlockDecision, ProofEvidence, ProviderProposal, ValidationEvidence, ValidationEvidenceRef,
 };
 use crate::host_contract::{
     AuthorityStatus, AutonomousOutcomeState, CommandCheckResult, DecisionOption, DecisionReceipt,
@@ -32,6 +37,10 @@ use decapod_kernel::{
     core::{
         action_admission::{self, KernelCustodyContext},
         agent_eval::EvalStatus,
+        assurance::{
+            AssuranceEngine, AssuranceEvaluateInput, AssurancePhase, INTERLOCK_WORKSPACE_REQUIRED,
+        },
+        effective_grant::{GrantEvaluationRequest, evaluate_effective_grant},
         governance_document::{self, BranchWorkContext},
         init_reconciliation::discover_source_inventory,
         project_specs,
@@ -42,8 +51,9 @@ use decapod_kernel::{
             command_contract_digest,
         },
         rpc::{
-            AgentInitParams, ContextResolveParams, RpcRequest, TodoAddParams, TodoClaimParams,
-            WorkspaceEnsureParams, WorkspaceStatusParams,
+            AgentInitParams, AllowedOp, AssuranceEvaluateParams, ContextResolveParams,
+            PolicyGrantExplainParams, Receipt as KernelRpcReceipt, RpcRequest, TodoAddParams,
+            TodoClaimParams, WorkspaceEnsureParams, WorkspaceStatusParams,
         },
         scaffold::{DiagramStyle, ScaffoldOptions, scaffold_project_entrypoints},
         store::{Store, StoreKind},
@@ -446,6 +456,7 @@ pub struct NativeDecapodAdapter {
     worker_binary: Option<PathBuf>,
     policy_cli_binary: Option<PathBuf>,
     cloud_verifier: Option<CloudDecisionVerifier>,
+    envelope_log: Arc<Mutex<Vec<EnvelopeAuditRecord>>>,
 }
 
 impl fmt::Debug for NativeDecapodAdapter {
@@ -467,6 +478,10 @@ impl fmt::Debug for NativeDecapodAdapter {
             .field("worker_binary", &self.worker_binary)
             .field("policy_cli_binary", &self.policy_cli_binary)
             .field("cloud_verifier_configured", &self.cloud_verifier.is_some())
+            .field(
+                "envelope_audit_count",
+                &self.envelope_log.lock().map(|g| g.len()).unwrap_or(0),
+            )
             .finish()
     }
 }
@@ -503,6 +518,39 @@ impl NativeDecapodAdapter {
             worker_binary: auto_worker,
             policy_cli_binary: None,
             cloud_verifier: None,
+            envelope_log: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn record_envelope(&self, mut record: EnvelopeAuditRecord) {
+        let pw = self.current_session_password();
+        let tok = self.session_token.clone();
+        let mut extra = Vec::new();
+        if let Some(ref p) = pw {
+            extra.push(p.as_str());
+        }
+        if let Some(ref t) = tok {
+            extra.push(t.as_str());
+        }
+        record.redact_in_place(&extra);
+        if let Ok(mut guard) = self.envelope_log.lock() {
+            guard.push(record);
+        }
+    }
+
+    /// Return all secret-redacted [`EnvelopeAuditRecord`]s captured across
+    /// [`DecapodControlPlane`] calls on this adapter.
+    pub fn envelope_audit_log(&self) -> Vec<EnvelopeAuditRecord> {
+        self.envelope_log
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    /// Clear the in-memory envelope audit log on this adapter.
+    pub fn clear_envelope_audit_log(&self) {
+        if let Ok(mut guard) = self.envelope_log.lock() {
+            guard.clear();
         }
     }
 
@@ -1706,6 +1754,7 @@ pub struct ProcessDecapodAdapter {
     dynamic_session_password: Arc<Mutex<Option<String>>>,
     capabilities_cache: Arc<OnceLock<std::result::Result<ProcessKernelCapabilities, String>>>,
     cloud_verifier: Option<CloudDecisionVerifier>,
+    envelope_log: Arc<Mutex<Vec<EnvelopeAuditRecord>>>,
 }
 
 impl fmt::Debug for ProcessDecapodAdapter {
@@ -1722,6 +1771,10 @@ impl fmt::Debug for ProcessDecapodAdapter {
                     .map(|_| "[REDACTED]"),
             )
             .field("cloud_verifier_configured", &self.cloud_verifier.is_some())
+            .field(
+                "envelope_audit_count",
+                &self.envelope_log.lock().map(|g| g.len()).unwrap_or(0),
+            )
             .finish()
     }
 }
@@ -1739,6 +1792,32 @@ impl ProcessDecapodAdapter {
             dynamic_session_password: Arc::new(Mutex::new(None)),
             capabilities_cache: Arc::new(OnceLock::new()),
             cloud_verifier: None,
+            envelope_log: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn record_envelope(&self, mut record: EnvelopeAuditRecord) {
+        let pw = self.current_session_password();
+        let extra: Vec<&str> = pw.as_deref().into_iter().collect();
+        record.redact_in_place(&extra);
+        if let Ok(mut guard) = self.envelope_log.lock() {
+            guard.push(record);
+        }
+    }
+
+    /// Return all secret-redacted [`EnvelopeAuditRecord`]s captured across
+    /// [`DecapodControlPlane`] calls on this adapter.
+    pub fn envelope_audit_log(&self) -> Vec<EnvelopeAuditRecord> {
+        self.envelope_log
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    /// Clear the in-memory envelope audit log on this adapter.
+    pub fn clear_envelope_audit_log(&self) {
+        if let Ok(mut guard) = self.envelope_log.lock() {
+            guard.clear();
         }
     }
 
@@ -1948,6 +2027,9 @@ impl ProcessDecapodAdapter {
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&stdout) {
             return Ok(val);
         }
+        if let Ok(val) = parse_json_document::<serde_json::Value>(op, &stdout) {
+            return Ok(val);
+        }
         if !output.status.success() {
             return Err(anyhow!(
                 "decapod rpc --stdin ({op}) failed: {}",
@@ -1962,6 +2044,84 @@ impl ProcessDecapodAdapter {
             "decapod rpc --stdin ({op}) returned non-JSON output: {}",
             redact_secrets(stdout.trim())
         ))
+    }
+
+    /// Invoke `decapod rpc --stdin` with typed parameters and return the raw
+    /// stdout string so [`crate::adapter_envelopes`] can parse the full
+    /// [`decapod_kernel::core::rpc::RpcResponse`] (including structured
+    /// `error`, `interlock`, `blocked_by`, `allowed_next_ops`, and `receipt`
+    /// even when the subprocess exits non-zero).
+    pub fn call_rpc_raw_json<P: Serialize>(
+        &self,
+        cwd: &Path,
+        port_method: &str,
+        op: &str,
+        params: &P,
+    ) -> std::result::Result<String, DecapodPortError> {
+        let pw = self.current_session_password();
+        let extra: Vec<&str> = pw.as_deref().into_iter().collect();
+        self.negotiate_capabilities()
+            .map_err(|e| DecapodPortError::Incomplete {
+                operation: port_method.to_string(),
+                reason: redact_secrets_with_extra(&e.to_string(), &extra),
+            })?;
+        let params_val =
+            serde_json::to_value(params).map_err(|e| DecapodPortError::Incomplete {
+                operation: port_method.to_string(),
+                reason: format!("failed to serialize typed RPC params for `{op}`: {e}"),
+            })?;
+        let request = RpcRequest {
+            op: op.to_string(),
+            params: params_val,
+            id: format!("rpc_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            session: None,
+        };
+        let mut child = self
+            .base_command(cwd)
+            .args(["rpc", "--stdin"])
+            .spawn()
+            .map_err(|e| DecapodPortError::Incomplete {
+                operation: port_method.to_string(),
+                reason: format!("failed to spawn {} rpc --stdin: {e}", self.binary.display()),
+            })?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let payload =
+                serde_json::to_string(&request).map_err(|e| DecapodPortError::Incomplete {
+                    operation: port_method.to_string(),
+                    reason: format!("failed to encode RpcRequest for `{op}`: {e}"),
+                })?;
+            stdin
+                .write_all(payload.as_bytes())
+                .map_err(|e| DecapodPortError::Incomplete {
+                    operation: port_method.to_string(),
+                    reason: format!("failed to write RpcRequest stdin for `{op}`: {e}"),
+                })?;
+        }
+        let output = child
+            .wait_with_output()
+            .map_err(|e| DecapodPortError::Incomplete {
+                operation: port_method.to_string(),
+                reason: format!(
+                    "failed to read output from {} rpc --stdin: {e}",
+                    self.binary.display()
+                ),
+            })?;
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        if !stdout.trim().is_empty() {
+            return Ok(stdout);
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        Err(DecapodPortError::Incomplete {
+            operation: port_method.to_string(),
+            reason: redact_secrets_with_extra(
+                if !stderr.trim().is_empty() {
+                    stderr.trim()
+                } else {
+                    "external decapod rpc produced empty output"
+                },
+                &extra,
+            ),
+        })
     }
 
     /// Invoke `decapod rpc --stdin` using a pinned `decapod_kernel::core::rpc`
@@ -4994,15 +5154,58 @@ impl DecapodControlPlane for NativeDecapodAdapter {
             reason: e.to_string(),
         })?;
 
-        Ok(CustodyEvidence {
+        let custody = CustodyEvidence {
             session,
-            task,
-            work_unit,
+            task: task.clone(),
+            work_unit: work_unit.clone(),
             repository,
             workspace: workspace_ref,
-            receipt,
+            receipt: receipt.clone(),
             workspace_allowed,
-        })
+        };
+        self.record_envelope(EnvelopeAuditRecord {
+            port_method: "validate_custody".to_string(),
+            operation: "todo.capture_execution_custody+workspace.status".to_string(),
+            transport: self.transport().as_str().to_string(),
+            kernel_version: self.kernel_version(),
+            request_id: None,
+            correlation_ref: None,
+            custody_ref: Some(format!(
+                "task:{}:wu:{}:receipt:{}",
+                task.as_str(),
+                work_unit.as_str(),
+                receipt.as_str()
+            )),
+            success: workspace_allowed,
+            receipt: Some(KernelRpcReceipt {
+                op: "workspace.status".to_string(),
+                timestamp: Utc::now().to_rfc3339(),
+                inputs_hash: short_digest(task.as_str()),
+                outputs_hash: short_digest(&custody_val.to_string()),
+                touched_paths: Vec::new(),
+                governing_anchors: Vec::new(),
+            }),
+            allowed_next_ops: if workspace_allowed {
+                vec![AllowedOp {
+                    op: "context.resolve".to_string(),
+                    reason: "Isolated workspace custody verified".to_string(),
+                    required_params: Vec::new(),
+                }]
+            } else {
+                vec![AllowedOp {
+                    op: "workspace.ensure".to_string(),
+                    reason: "Enter an isolated Decapod worktree before authoring".to_string(),
+                    required_params: vec!["branch".to_string()],
+                }]
+            },
+            blocked_by: Vec::new(),
+            interlock: None,
+            advisory: None,
+            attestation: None,
+            error: None,
+            recorded_at: Utc::now(),
+        });
+        Ok(custody)
     }
 
     fn resolve_context(
@@ -5016,12 +5219,45 @@ impl DecapodControlPlane for NativeDecapodAdapter {
             .map_err(|e| DecapodPortError::ContextUnavailable {
                 reason: redact_secrets(&e.to_string()),
             })?;
-        let reference = ContextEvidenceRef::new(bundle.context_ref).map_err(|e| {
+        let reference = ContextEvidenceRef::new(bundle.context_ref.clone()).map_err(|e| {
             DecapodPortError::Incomplete {
                 operation: "resolve_context".to_string(),
                 reason: e.to_string(),
             }
         })?;
+        self.record_envelope(EnvelopeAuditRecord {
+            port_method: "resolve_context".to_string(),
+            operation: "context.resolve".to_string(),
+            transport: self.transport().as_str().to_string(),
+            kernel_version: self.kernel_version(),
+            request_id: None,
+            correlation_ref: None,
+            custody_ref: Some(format!(
+                "task:{}:receipt:{}",
+                custody.task.as_str(),
+                custody.receipt.as_str()
+            )),
+            success: true,
+            receipt: Some(KernelRpcReceipt {
+                op: "context.resolve".to_string(),
+                timestamp: Utc::now().to_rfc3339(),
+                inputs_hash: short_digest(intent.as_str()),
+                outputs_hash: short_digest(&bundle.context_ref),
+                touched_paths: Vec::new(),
+                governing_anchors: Vec::new(),
+            }),
+            allowed_next_ops: vec![AllowedOp {
+                op: "validate.run".to_string(),
+                reason: "Validate changes against Decapod governance before completion".to_string(),
+                required_params: Vec::new(),
+            }],
+            blocked_by: Vec::new(),
+            interlock: None,
+            advisory: None,
+            attestation: None,
+            error: None,
+            recorded_at: Utc::now(),
+        });
         Ok(ContextEvidence {
             reference,
             resolved: true,
@@ -5030,18 +5266,93 @@ impl DecapodControlPlane for NativeDecapodAdapter {
 
     fn evaluate_interlocks(
         &self,
-        _custody: &CustodyEvidence,
+        custody: &CustodyEvidence,
         _context: &ContextEvidence,
     ) -> std::result::Result<InterlockDecision, DecapodPortError> {
-        Ok(InterlockDecision::Allow { advisory: None })
+        let wt = Path::new(custody.workspace.as_str());
+        let repo_root = self
+            .repo_root
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(custody.repository.as_str()));
+        let store_root = repo_root.join(".decapod").join("data");
+        let input = AssuranceEvaluateInput {
+            op: "validate.run".to_string(),
+            params: serde_json::json!({ "task_id": custody.task.as_str() }),
+            touched_paths: Vec::new(),
+            diff_summary: None,
+            session_id: Some(custody.session.as_str().to_string()),
+            phase: Some(AssurancePhase::Build),
+            time_budget_s: None,
+        };
+        let mut assurance = AssuranceEngine::new(wt).evaluate(&input).map_err(|e| {
+            DecapodPortError::Incomplete {
+                operation: "evaluate_interlocks".to_string(),
+                reason: redact_secrets(&e.to_string()),
+            }
+        })?;
+        // Workaround for Decapod #2236 (v0.178.0+): `AssuranceEngine::evaluate`
+        // queries process-global `DECAPOD_AGENT_ID` via `get_workspace_status`.
+        // Only clear `workspace_required` when process-global env differs from
+        // `self.agent_id` AND structural worktree + explicit `check_authoring`
+        // for `self.agent_id` succeed.
+        if let Some(ref interlock) = assurance.interlock
+            && interlock.code == INTERLOCK_WORKSPACE_REQUIRED
+            && std::env::var("DECAPOD_AGENT_ID").as_deref() != Ok(self.agent_id.as_str())
+            && let Ok(ws_status) = workspace::get_workspace_status(wt)
+            && ws_status.git.in_worktree
+            && !ws_status.git.is_main_repo
+            && !ws_status.git.is_protected
+            && todo::check_authoring(&store_root, wt, &self.agent_id, false).is_ok()
+        {
+            assurance.interlock = None;
+            assurance.attestation.interlock_code = None;
+            assurance.attestation.outcome = "allowed".to_string();
+        }
+        let (decision, audit) =
+            translate_native_assurance_result(custody, &self.kernel_version(), &assurance)?;
+        self.record_envelope(audit);
+        Ok(decision)
     }
 
     fn approval_status(
         &self,
-        _custody: &CustodyEvidence,
+        custody: &CustodyEvidence,
         _context: &ContextEvidence,
     ) -> std::result::Result<ApprovalStatus, DecapodPortError> {
-        Ok(ApprovalStatus::NotRequired)
+        let wt = Path::new(custody.workspace.as_str());
+        let repo_root = self
+            .repo_root
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(custody.repository.as_str()));
+        let store_root = repo_root.join(".decapod").join("data");
+        let mut req = GrantEvaluationRequest::for_operation("validate.run", &self.agent_id);
+        req.task_id = Some(custody.task.as_str().to_string());
+        let grant = evaluate_effective_grant(wt, &store_root, &req);
+        let plan_env = governance_document::read_section(wt, "plan")
+            .map_err(|e| DecapodPortError::Incomplete {
+                operation: "approval_status".to_string(),
+                reason: format!("failed to read workbranch plan section: {e}"),
+            })?
+            .map(|val| {
+                serde_json::from_value::<GovernPlanEnvelope>(val)
+                    .map(|plan| GovernPlanStatusEnvelope {
+                        status: "ok".to_string(),
+                        plan: Some(plan),
+                    })
+                    .map_err(|e| DecapodPortError::Incomplete {
+                        operation: "approval_status".to_string(),
+                        reason: format!("malformed workbranch plan section: {e}"),
+                    })
+            })
+            .transpose()?;
+        let (status, audit) = translate_native_effective_grant(
+            custody,
+            &self.kernel_version(),
+            &grant,
+            plan_env.as_ref(),
+        )?;
+        self.record_envelope(audit);
+        Ok(status)
     }
 
     fn validate(
@@ -5079,6 +5390,47 @@ impl DecapodControlPlane for NativeDecapodAdapter {
                 operation: "validate".to_string(),
                 reason: e.to_string(),
             })?;
+        self.record_envelope(EnvelopeAuditRecord {
+            port_method: "validate".to_string(),
+            operation: "validate.run".to_string(),
+            transport: self.transport().as_str().to_string(),
+            kernel_version: self.kernel_version(),
+            request_id: None,
+            correlation_ref: None,
+            custody_ref: Some(format!(
+                "task:{}:receipt:{}",
+                custody.task.as_str(),
+                custody.receipt.as_str()
+            )),
+            success: outcome.validation.passed,
+            receipt: outcome
+                .validation
+                .kernel_receipt_sha256
+                .as_ref()
+                .map(|hash| KernelRpcReceipt {
+                    op: "validate.run".to_string(),
+                    timestamp: outcome.validation.validated_at.to_rfc3339(),
+                    inputs_hash: outcome.candidate_sha.clone(),
+                    outputs_hash: hash.clone(),
+                    touched_paths: Vec::new(),
+                    governing_anchors: Vec::new(),
+                }),
+            allowed_next_ops: if outcome.validation.passed {
+                Vec::new()
+            } else {
+                vec![AllowedOp {
+                    op: "validate.run".to_string(),
+                    reason: "Repair validation failures and revalidate exact candidate".to_string(),
+                    required_params: Vec::new(),
+                }]
+            },
+            blocked_by: Vec::new(),
+            interlock: None,
+            advisory: None,
+            attestation: None,
+            error: None,
+            recorded_at: Utc::now(),
+        });
         Ok(ValidationEvidence {
             reference,
             passed: outcome.validation.passed,
@@ -5090,14 +5442,23 @@ impl DecapodControlPlane for NativeDecapodAdapter {
         custody: &CustodyEvidence,
         validation: &ValidationEvidence,
     ) -> std::result::Result<ProofEvidence, DecapodPortError> {
-        obtain_canonical_proof_from_worktree(custody, validation)
+        let (proof, audit) = obtain_canonical_proof_from_worktree(
+            custody,
+            validation,
+            self.transport().as_str(),
+            &self.kernel_version(),
+        )?;
+        self.record_envelope(audit);
+        Ok(proof)
     }
 }
 
 fn obtain_canonical_proof_from_worktree(
     custody: &CustodyEvidence,
     validation: &ValidationEvidence,
-) -> std::result::Result<ProofEvidence, DecapodPortError> {
+    transport: &str,
+    kernel_version: &str,
+) -> std::result::Result<(ProofEvidence, EnvelopeAuditRecord), DecapodPortError> {
     let wt = Path::new(custody.workspace.as_str());
     let head = git_rev_parse_head(wt).map_err(|e| DecapodPortError::Incomplete {
         operation: "obtain_proof".to_string(),
@@ -5105,27 +5466,21 @@ fn obtain_canonical_proof_from_worktree(
     })?;
     // Independently read back canonical Decapod ValidationReceipt — never
     // synthesize proof from `validation.passed` alone!
-    let receipt = read_canonical_validation_receipt(wt)
-        .map_err(|e| DecapodPortError::Incomplete {
+    let receipt =
+        read_canonical_validation_receipt(wt).map_err(|e| DecapodPortError::Incomplete {
             operation: "obtain_proof".to_string(),
             reason: redact_secrets(&e.to_string()),
-        })?
-        .ok_or_else(|| DecapodPortError::Incomplete {
-            operation: "obtain_proof".to_string(),
-            reason: "no canonical Decapod validation receipt found".to_string(),
         })?;
-    let exact_match = validation.passed
-        && receipt.git_revision == head
-        && list_dirty_non_governance_files(wt).is_empty();
-    let reference = ProofEvidenceRef::new(format!("decapod:proof:{}", receipt.receipt_hash))
-        .map_err(|e| DecapodPortError::Incomplete {
-            operation: "obtain_proof".to_string(),
-            reason: e.to_string(),
-        })?;
-    Ok(ProofEvidence {
-        reference,
-        backed: exact_match,
-    })
+    let dirty = list_dirty_non_governance_files(wt);
+    translate_proof_readback(
+        custody,
+        validation,
+        transport,
+        kernel_version,
+        receipt.as_ref(),
+        &head,
+        &dirty,
+    )
 }
 
 impl DecapodControlPlane for ProcessDecapodAdapter {
@@ -5133,56 +5488,43 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
         &self,
         binding: &CustodyBinding,
     ) -> std::result::Result<CustodyEvidence, DecapodPortError> {
-        let session = binding
-            .session
-            .clone()
-            .ok_or_else(|| DecapodPortError::CustodyRejected {
-                reason: CustodyFailure::Missing {
-                    fields: vec![crate::governed_run::CustodyField::Session],
-                },
-            })?;
-        let task = binding
-            .task
-            .clone()
-            .ok_or_else(|| DecapodPortError::CustodyRejected {
-                reason: CustodyFailure::Missing {
-                    fields: vec![crate::governed_run::CustodyField::Task],
-                },
-            })?;
-        let work_unit =
-            binding
-                .work_unit
-                .clone()
-                .ok_or_else(|| DecapodPortError::CustodyRejected {
-                    reason: CustodyFailure::Missing {
-                        fields: vec![crate::governed_run::CustodyField::WorkUnit],
-                    },
-                })?;
-        let repository =
-            binding
-                .repository
-                .clone()
-                .ok_or_else(|| DecapodPortError::CustodyRejected {
-                    reason: CustodyFailure::Missing {
-                        fields: vec![crate::governed_run::CustodyField::Repository],
-                    },
-                })?;
-        let workspace_ref =
-            binding
-                .workspace
-                .clone()
-                .ok_or_else(|| DecapodPortError::CustodyRejected {
-                    reason: CustodyFailure::Missing {
-                        fields: vec![crate::governed_run::CustodyField::Workspace],
-                    },
-                })?;
+        let pw = self.current_session_password();
+        let extra: Vec<&str> = pw.as_deref().into_iter().collect();
 
-        self.negotiate_capabilities()
-            .map_err(|e| DecapodPortError::CustodyRejected {
-                reason: CustodyFailure::Rejected {
-                    reason: redact_secrets(&e.to_string()),
-                },
+        let mut missing = Vec::new();
+        if binding.session.is_none() {
+            missing.push(crate::governed_run::CustodyField::Session);
+        }
+        if binding.task.is_none() {
+            missing.push(crate::governed_run::CustodyField::Task);
+        }
+        if binding.work_unit.is_none() {
+            missing.push(crate::governed_run::CustodyField::WorkUnit);
+        }
+        if binding.repository.is_none() {
+            missing.push(crate::governed_run::CustodyField::Repository);
+        }
+        if binding.workspace.is_none() {
+            missing.push(crate::governed_run::CustodyField::Workspace);
+        }
+        if !missing.is_empty() {
+            return Err(DecapodPortError::CustodyRejected {
+                reason: CustodyFailure::Missing { fields: missing },
+            });
+        }
+
+        // Fail closed with typed Incomplete error if external binary is
+        // unavailable or incompatible (NEVER fall back to native).
+        let caps = self
+            .negotiate_capabilities()
+            .map_err(|e| DecapodPortError::Incomplete {
+                operation: "validate_custody".to_string(),
+                reason: redact_secrets_with_extra(&e.to_string(), &extra),
             })?;
+
+        let task = binding.task.as_ref().expect("checked");
+        let repository = binding.repository.as_ref().expect("checked");
+        let workspace_ref = binding.workspace.as_ref().expect("checked");
 
         let repo_root = self
             .repo_root
@@ -5194,93 +5536,46 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
             .base_command(&repo_root)
             .args(["todo", "get", "--id", task.as_str(), "--format", "json"])
             .output()
-            .map_err(|e| DecapodPortError::CustodyRejected {
-                reason: CustodyFailure::Rejected {
-                    reason: format!("failed to spawn decapod todo get: {e}"),
-                },
+            .map_err(|e| DecapodPortError::Incomplete {
+                operation: "validate_custody".to_string(),
+                reason: format!("failed to spawn decapod todo get: {e}"),
             })?;
-        if !todo_out.status.success() {
+        let todo_stdout = String::from_utf8_lossy(&todo_out.stdout).to_string();
+        if !todo_out.status.success() && todo_stdout.trim().is_empty() {
             return Err(DecapodPortError::CustodyRejected {
                 reason: CustodyFailure::Rejected {
-                    reason: redact_secrets(&String::from_utf8_lossy(&todo_out.stderr)),
-                },
-            });
-        }
-        let todo_val: serde_json::Value =
-            serde_json::from_slice(&todo_out.stdout).map_err(|e| {
-                DecapodPortError::CustodyRejected {
-                    reason: CustodyFailure::Rejected {
-                        reason: format!("process todo get returned invalid JSON: {e}"),
-                    },
-                }
-            })?;
-        let task_obj = todo_val
-            .get("item")
-            .or_else(|| todo_val.get("task"))
-            .unwrap_or(&todo_val);
-        let assigned_to = task_obj
-            .get("assigned_to")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if assigned_to.trim() != self.agent_id.trim() {
-            return Err(DecapodPortError::CustodyRejected {
-                reason: CustodyFailure::Rejected {
-                    reason: format!(
-                        "task `{}` is assigned to `{assigned_to}`, not authenticated principal `{}`",
-                        task.as_str(),
-                        self.agent_id
+                    reason: redact_secrets_with_extra(
+                        &String::from_utf8_lossy(&todo_out.stderr),
+                        &extra,
                     ),
                 },
             });
         }
 
         let workspace_path = PathBuf::from(workspace_ref.as_str());
-        let workspace_allowed = if workspace_path.exists() {
-            self.call_rpc_typed(
+        let ws_raw = if workspace_path.exists() {
+            Some(self.call_rpc_raw_json(
                 &workspace_path,
+                "validate_custody",
                 "workspace.status",
                 &WorkspaceStatusParams {},
-            )
-            .map(|resp| {
-                let can_work = resp
-                    .pointer("/result/can_work")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-                let is_protected = resp
-                    .pointer("/result/git_is_protected")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(true);
-                can_work && !is_protected
-            })
-            .unwrap_or(false)
+            )?)
         } else {
-            false
+            None
         };
 
-        let lease_gen = task_obj
-            .get("lease_generation")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0);
-        let receipt = CustodyReceiptRef::new(format!(
-            "decapod_custody_{}_gen{}_{}",
-            task,
-            lease_gen,
-            short_digest(&todo_val.to_string())
-        ))
-        .map_err(|e| DecapodPortError::Incomplete {
-            operation: "validate_custody".to_string(),
-            reason: e.to_string(),
-        })?;
-
-        Ok(CustodyEvidence {
-            session,
-            task,
-            work_unit,
-            repository,
-            workspace: workspace_ref,
-            receipt,
-            workspace_allowed,
-        })
+        let (custody, audit) = translate_custody_envelopes(
+            binding,
+            &self.agent_id,
+            self.transport().as_str(),
+            &caps.version,
+            &todo_stdout,
+            ws_raw.as_deref(),
+            Utc::now(),
+            &extra,
+        )?;
+        self.record_envelope(audit);
+        Ok(custody)
     }
 
     fn resolve_context(
@@ -5288,38 +5583,133 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
         custody: &CustodyEvidence,
         intent: &IntentId,
     ) -> std::result::Result<ContextEvidence, DecapodPortError> {
-        let wt = Path::new(custody.workspace.as_str());
-        let bundle = self
-            .resolve_bounded_context(wt, &self.agent_id, custody.task.as_str(), intent.as_str())
-            .map_err(|e| DecapodPortError::ContextUnavailable {
-                reason: redact_secrets(&e.to_string()),
-            })?;
-        let reference = ContextEvidenceRef::new(bundle.context_ref).map_err(|e| {
-            DecapodPortError::Incomplete {
+        let pw = self.current_session_password();
+        let extra: Vec<&str> = pw.as_deref().into_iter().collect();
+        let caps = self
+            .negotiate_capabilities()
+            .map_err(|e| DecapodPortError::Incomplete {
                 operation: "resolve_context".to_string(),
-                reason: e.to_string(),
-            }
-        })?;
-        Ok(ContextEvidence {
-            reference,
-            resolved: true,
-        })
+                reason: redact_secrets_with_extra(&e.to_string(), &extra),
+            })?;
+        let wt = Path::new(custody.workspace.as_str());
+        let params = ContextResolveParams {
+            task_id: Some(custody.task.as_str().to_string()),
+            op: None,
+            touched_paths: None,
+            intent_tags: None,
+            query: Some(redact_secrets_with_extra(intent.as_str(), &extra)),
+            limit: Some(5),
+        };
+        let raw = self.call_rpc_raw_json(wt, "resolve_context", "context.resolve", &params)?;
+        let (context, audit) = translate_context_envelope(
+            custody,
+            self.transport().as_str(),
+            &caps.version,
+            &raw,
+            &extra,
+        )?;
+        self.record_envelope(audit);
+        Ok(context)
     }
 
     fn evaluate_interlocks(
         &self,
-        _custody: &CustodyEvidence,
+        custody: &CustodyEvidence,
         _context: &ContextEvidence,
     ) -> std::result::Result<InterlockDecision, DecapodPortError> {
-        Ok(InterlockDecision::Allow { advisory: None })
+        let pw = self.current_session_password();
+        let extra: Vec<&str> = pw.as_deref().into_iter().collect();
+        let caps = self
+            .negotiate_capabilities()
+            .map_err(|e| DecapodPortError::Incomplete {
+                operation: "evaluate_interlocks".to_string(),
+                reason: redact_secrets_with_extra(&e.to_string(), &extra),
+            })?;
+        let wt = Path::new(custody.workspace.as_str());
+        let params = AssuranceEvaluateParams {
+            op: Some("validate.run".to_string()),
+            params: Some(serde_json::json!({ "task_id": custody.task.as_str() })),
+            touched_paths: Some(Vec::new()),
+            diff_summary: None,
+            session_id: Some(custody.session.as_str().to_string()),
+            phase: Some(AssurancePhase::Build),
+            time_budget_s: None,
+        };
+        let raw =
+            self.call_rpc_raw_json(wt, "evaluate_interlocks", "assurance.evaluate", &params)?;
+        let (decision, audit) = translate_interlock_envelope(
+            custody,
+            self.transport().as_str(),
+            &caps.version,
+            &raw,
+            &extra,
+        )?;
+        self.record_envelope(audit);
+        Ok(decision)
     }
 
     fn approval_status(
         &self,
-        _custody: &CustodyEvidence,
+        custody: &CustodyEvidence,
         _context: &ContextEvidence,
     ) -> std::result::Result<ApprovalStatus, DecapodPortError> {
-        Ok(ApprovalStatus::NotRequired)
+        let pw = self.current_session_password();
+        let extra: Vec<&str> = pw.as_deref().into_iter().collect();
+        let caps = self
+            .negotiate_capabilities()
+            .map_err(|e| DecapodPortError::Incomplete {
+                operation: "approval_status".to_string(),
+                reason: redact_secrets_with_extra(&e.to_string(), &extra),
+            })?;
+        let wt = Path::new(custody.workspace.as_str());
+        let params = PolicyGrantExplainParams {
+            command: "validate.run".to_string(),
+            path: None,
+            task_id: Some(custody.task.as_str().to_string()),
+            resource: None,
+            recipient: None,
+            budget_units: None,
+            expected_prestate: None,
+            harness_id: None,
+        };
+        let grant_raw =
+            self.call_rpc_raw_json(wt, "approval_status", "policy.grant.explain", &params)?;
+
+        let plan_raw = if wt.join(".decapod/governance.json").exists() {
+            let plan_out = self
+                .base_command(wt)
+                .args(["govern", "plan", "status"])
+                .output()
+                .map_err(|e| DecapodPortError::Incomplete {
+                    operation: "approval_status".to_string(),
+                    reason: format!("failed to spawn decapod govern plan status: {e}"),
+                })?;
+            let stdout = String::from_utf8_lossy(&plan_out.stdout).to_string();
+            if plan_out.status.success() && !stdout.trim().is_empty() {
+                Some(stdout)
+            } else {
+                return Err(DecapodPortError::Incomplete {
+                    operation: "approval_status".to_string(),
+                    reason: redact_secrets_with_extra(
+                        &String::from_utf8_lossy(&plan_out.stderr),
+                        &extra,
+                    ),
+                });
+            }
+        } else {
+            None
+        };
+
+        let (status, audit) = translate_approval_envelopes(
+            custody,
+            self.transport().as_str(),
+            &caps.version,
+            &grant_raw,
+            plan_raw.as_deref(),
+            &extra,
+        )?;
+        self.record_envelope(audit);
+        Ok(status)
     }
 
     fn validate(
@@ -5357,6 +5747,47 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
                 operation: "validate".to_string(),
                 reason: e.to_string(),
             })?;
+        self.record_envelope(EnvelopeAuditRecord {
+            port_method: "validate".to_string(),
+            operation: "validate.run".to_string(),
+            transport: self.transport().as_str().to_string(),
+            kernel_version: self.kernel_version(),
+            request_id: None,
+            correlation_ref: None,
+            custody_ref: Some(format!(
+                "task:{}:receipt:{}",
+                custody.task.as_str(),
+                custody.receipt.as_str()
+            )),
+            success: outcome.validation.passed,
+            receipt: outcome
+                .validation
+                .kernel_receipt_sha256
+                .as_ref()
+                .map(|hash| KernelRpcReceipt {
+                    op: "validate.run".to_string(),
+                    timestamp: outcome.validation.validated_at.to_rfc3339(),
+                    inputs_hash: outcome.candidate_sha.clone(),
+                    outputs_hash: hash.clone(),
+                    touched_paths: Vec::new(),
+                    governing_anchors: Vec::new(),
+                }),
+            allowed_next_ops: if outcome.validation.passed {
+                Vec::new()
+            } else {
+                vec![AllowedOp {
+                    op: "validate.run".to_string(),
+                    reason: "Repair validation failures and revalidate exact candidate".to_string(),
+                    required_params: Vec::new(),
+                }]
+            },
+            blocked_by: Vec::new(),
+            interlock: None,
+            advisory: None,
+            attestation: None,
+            error: None,
+            recorded_at: Utc::now(),
+        });
         Ok(ValidationEvidence {
             reference,
             passed: outcome.validation.passed,
@@ -5368,7 +5799,14 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
         custody: &CustodyEvidence,
         validation: &ValidationEvidence,
     ) -> std::result::Result<ProofEvidence, DecapodPortError> {
-        obtain_canonical_proof_from_worktree(custody, validation)
+        let (proof, audit) = obtain_canonical_proof_from_worktree(
+            custody,
+            validation,
+            self.transport().as_str(),
+            &self.kernel_version(),
+        )?;
+        self.record_envelope(audit);
+        Ok(proof)
     }
 }
 
