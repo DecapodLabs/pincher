@@ -116,6 +116,11 @@
       "id": "ckpt-pincher-0190-refresh",
       "summary": "Refresh Pincher release-bound entrypoints and manifest to Decapod v0.190.0 (#32, #33)",
       "input_digest": "sha256:14f3005ede9d537ef7daa397def509d19be8ce1b63548c99cf9aefbdbe225485"
+    },
+    {
+      "id": "ckpt-pincher-0190-reviews",
+      "summary": "Rebind canonical spec reviews after v0.190.0 refresh (#32, #33)",
+      "input_digest": "sha256:b266b6ec4e9eda4c39f52a014c5379f271dfe048bbe9b0e755df76f10c97ac17"
     }
   ],
   "intents": {
@@ -161,7 +166,7 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Documented #32/#33 mitigations against silent hosted misrouting and duplicate/stale observation replay.",
           "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
-          "reviewed_diff_fingerprint": "c7ebbe718a320fc491f36f77713b08e7afee0f922a9e8d4185a20a6a18450ce6",
+          "reviewed_diff_fingerprint": "e4b8450b78940a84499807582abac7643a5baf59b1574a5dd481a768e6ef1dc1",
           "spec_material_hash": "011acc3fc4e87a0d6c646ae9db58e90cbc4ec44aa71a013c4c493278e985d1bb"
         },
         {
@@ -169,7 +174,7 @@
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Documented #32 typed TOML hosted/local classification and #33 observation publication event/receipt contract.",
           "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
-          "reviewed_diff_fingerprint": "c7ebbe718a320fc491f36f77713b08e7afee0f922a9e8d4185a20a6a18450ce6",
+          "reviewed_diff_fingerprint": "e4b8450b78940a84499807582abac7643a5baf59b1574a5dd481a768e6ef1dc1",
           "spec_material_hash": "9875a46a67330db8d2d5f4a703eef66151213b4164a597dcf19da194bbab9b3d"
         },
         {
@@ -177,7 +182,7 @@
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Local initialization and runtime event store operations unchanged beyond typed classification and additive observation events.",
           "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
-          "reviewed_diff_fingerprint": "c7ebbe718a320fc491f36f77713b08e7afee0f922a9e8d4185a20a6a18450ce6",
+          "reviewed_diff_fingerprint": "e4b8450b78940a84499807582abac7643a5baf59b1574a5dd481a768e6ef1dc1",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
@@ -185,7 +190,7 @@
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Fail-closed TOML config classification and non-mutating refusal preserve Pincher security and local-only egress invariants.",
           "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
-          "reviewed_diff_fingerprint": "c7ebbe718a320fc491f36f77713b08e7afee0f922a9e8d4185a20a6a18450ce6",
+          "reviewed_diff_fingerprint": "e4b8450b78940a84499807582abac7643a5baf59b1574a5dd481a768e6ef1dc1",
           "spec_material_hash": "9712c255da22040b1dd12f071ab31587f1bdc93b7dcfd7e67145b8374ebc8ed9"
         }
       ],
@@ -197,7 +202,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797172783Z"
+      "updated_at": "1797172788Z"
     },
     "trajectory": {
       "active_boundaries": [
