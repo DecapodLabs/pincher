@@ -28,8 +28,8 @@ use crate::governed_run::{
 use crate::host_contract::{
     AuthorityStatus, AutonomousOutcomeState, CommandCheckResult, DecisionOption, DecisionReceipt,
     ExternalAgentHandoff, HostFreshness, HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION,
-    InitRepoReceipt, PendingDecision, ProofApplicability, ProofRecord, RepoDirectoryState,
-    ValidationRecord, redact_secrets, redact_secrets_with_extra,
+    InitRepoReceipt, PendingDecision, ProofApplicability, ProofRecord, RepoBackendClassification,
+    RepoDirectoryState, ValidationRecord, redact_secrets, redact_secrets_with_extra,
 };
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
@@ -7159,6 +7159,22 @@ pub fn init_local_repository(
                 external_agent_handoff: handoff,
             });
         }
+        RepoDirectoryState::InvalidConfig => {
+            return Ok(InitRepoReceipt {
+                schema_version: INIT_REPO_RECEIPT_SCHEMA_VERSION.to_string(),
+                requested_path: redact_secrets(&requested),
+                canonical_path: Some(canonical_str),
+                prior_state,
+                status: "refused".to_string(),
+                initialized: false,
+                local_only: true,
+                config_verified: false,
+                entrypoints_verified: Vec::new(),
+                specs_verified: Vec::new(),
+                message: "INVALID_REPO_CONFIG: .decapod/config.toml is malformed, unreadable, or declares ambiguous backend/mode selectors; refusing local initialization without modifying configuration.".to_string(),
+                external_agent_handoff: handoff,
+            });
+        }
         RepoDirectoryState::Managed => {
             let (config_verified, entrypoints_verified, specs_verified) =
                 verify_decapod_repo_readback(&canonical);
@@ -7422,6 +7438,125 @@ fn is_forbidden_system_root(canonical: &Path) -> bool {
     false
 }
 
+/// Classify a repository's `.decapod/config.toml` backend configuration using typed TOML parsing (#32).
+///
+/// Guarantees:
+/// - Canonical hosted selector (`[repo] backend = "darkmatter"` / `mode = "darkmatter"`) and
+///   legacy hosted selectors (`backend = "cloud"`, `backend='cloud'`, `mode = "cloud"`,
+///   `[cloud_control_plane]` / `[repo.cloud_control_plane]`) are recognized identically as hosted.
+/// - Comments and unrelated TOML tables never affect classification.
+/// - Explicit Local (`backend = "local"` / `mode = "local"` or default local config) remains Local.
+/// - Malformed TOML, non-string selectors, unknown selector values, or conflicting local-vs-hosted
+///   declarations fail closed (`Malformed` / `Ambiguous`).
+pub fn classify_repo_config_toml(raw: &str) -> RepoBackendClassification {
+    let parsed: toml::Table = match raw.parse::<toml::Table>() {
+        Ok(table) => table,
+        Err(_) => return RepoBackendClassification::Malformed,
+    };
+
+    let parse_selector =
+        |val: &toml::Value| -> Result<RepoBackendClassification, RepoBackendClassification> {
+            let Some(s) = val.as_str() else {
+                return Err(RepoBackendClassification::Malformed);
+            };
+            match s.trim().to_ascii_lowercase().as_str() {
+                "darkmatter" => Ok(RepoBackendClassification::HostedCanonical),
+                "cloud" => Ok(RepoBackendClassification::HostedLegacy),
+                "local" => Ok(RepoBackendClassification::Local),
+                _ => Err(RepoBackendClassification::Ambiguous),
+            }
+        };
+
+    let repo_table = match parsed.get("repo") {
+        None => None,
+        Some(toml::Value::Table(t)) => Some(t),
+        Some(_) => return RepoBackendClassification::Malformed,
+    };
+
+    let backend_class = match repo_table.and_then(|t| t.get("backend")) {
+        None => None,
+        Some(v) => match parse_selector(v) {
+            Ok(c) => Some(c),
+            Err(e) => return e,
+        },
+    };
+
+    let mode_class = match repo_table.and_then(|t| t.get("mode")) {
+        None => None,
+        Some(v) => match parse_selector(v) {
+            Ok(c) => Some(c),
+            Err(e) => return e,
+        },
+    };
+
+    let is_hosted = |c: RepoBackendClassification| {
+        matches!(
+            c,
+            RepoBackendClassification::HostedCanonical | RepoBackendClassification::HostedLegacy
+        )
+    };
+
+    // Check for direct conflict between `[repo].backend` and `[repo].mode`.
+    if let (Some(b), Some(m)) = (backend_class, mode_class)
+        && is_hosted(b) != is_hosted(m)
+    {
+        return RepoBackendClassification::Ambiguous;
+    }
+
+    let has_cloud_control_plane = |tbl: &toml::Table| -> Result<bool, RepoBackendClassification> {
+        match tbl.get("cloud_control_plane") {
+            None => Ok(false),
+            Some(toml::Value::Table(ccp)) => {
+                if let Some(enabled) = ccp.get("enabled") {
+                    match enabled.as_bool() {
+                        Some(flag) => Ok(flag),
+                        None => Err(RepoBackendClassification::Malformed),
+                    }
+                } else {
+                    Ok(true)
+                }
+            }
+            Some(toml::Value::String(s)) => Ok(!s.trim().is_empty()),
+            Some(toml::Value::Boolean(b)) => Ok(*b),
+            Some(_) => Err(RepoBackendClassification::Malformed),
+        }
+    };
+
+    let top_ccp = match has_cloud_control_plane(&parsed) {
+        Ok(flag) => flag,
+        Err(e) => return e,
+    };
+    let repo_ccp = match repo_table {
+        Some(t) => match has_cloud_control_plane(t) {
+            Ok(flag) => flag,
+            Err(e) => return e,
+        },
+        None => false,
+    };
+    let any_ccp = top_ccp || repo_ccp;
+
+    let explicit = match (backend_class, mode_class) {
+        (Some(RepoBackendClassification::HostedCanonical), _)
+        | (_, Some(RepoBackendClassification::HostedCanonical)) => {
+            Some(RepoBackendClassification::HostedCanonical)
+        }
+        (Some(RepoBackendClassification::HostedLegacy), _)
+        | (_, Some(RepoBackendClassification::HostedLegacy)) => {
+            Some(RepoBackendClassification::HostedLegacy)
+        }
+        (Some(RepoBackendClassification::Local), _)
+        | (_, Some(RepoBackendClassification::Local)) => Some(RepoBackendClassification::Local),
+        _ => None,
+    };
+
+    match (explicit, any_ccp) {
+        (Some(RepoBackendClassification::Local), true) => RepoBackendClassification::Ambiguous,
+        (Some(c), _) => c,
+        (None, true) => RepoBackendClassification::HostedLegacy,
+        (None, false) => RepoBackendClassification::Local,
+    }
+}
+
 /// Inspect exact local directory state prior to Decapod initialization.
 pub fn inspect_repo_directory_state(canonical: &Path) -> RepoDirectoryState {
     if !canonical.exists() {
@@ -7432,16 +7567,17 @@ pub fn inspect_repo_directory_state(canonical: &Path) -> RepoDirectoryState {
     }
     let config_path = canonical.join(".decapod").join("config.toml");
     if config_path.exists() {
-        if let Ok(raw) = fs::read_to_string(&config_path) {
-            let lower = raw.to_ascii_lowercase();
-            if lower.contains("backend = \"cloud\"")
-                || lower.contains("mode = \"cloud\"")
-                || lower.contains("cloud_control_plane")
-            {
-                return RepoDirectoryState::CloudAssociated;
+        let Ok(raw) = fs::read_to_string(&config_path) else {
+            return RepoDirectoryState::InvalidConfig;
+        };
+        return match classify_repo_config_toml(&raw) {
+            RepoBackendClassification::HostedCanonical
+            | RepoBackendClassification::HostedLegacy => RepoDirectoryState::CloudAssociated,
+            RepoBackendClassification::Local => RepoDirectoryState::Managed,
+            RepoBackendClassification::Ambiguous | RepoBackendClassification::Malformed => {
+                RepoDirectoryState::InvalidConfig
             }
-        }
-        return RepoDirectoryState::Managed;
+        };
     }
     if canonical.join(".git").exists() {
         RepoDirectoryState::UninitializedGit

@@ -67,6 +67,11 @@ pub mod event_types {
     pub const COMMAND_OUTPUT: &str = "command.output";
     pub const REPO_INITIALIZED: &str = "repo.initialized";
     pub const RUN_NO_PROGRESS: &str = "run.no_progress";
+    pub const OBSERVATION_PUBLICATION_PENDING: &str = "observation.publication.pending";
+    pub const OBSERVATION_PUBLICATION_VERIFIED: &str = "observation.publication.verified";
+    pub const OBSERVATION_PUBLICATION_UNKNOWN: &str = "observation.publication.unknown";
+    pub const OBSERVATION_PUBLICATION_FAILED: &str = "observation.publication.failed";
+    pub const OBSERVATION_PUBLICATION_RECOVERED: &str = "observation.publication.recovered";
 
     pub const ALL: &[&str] = &[
         INTENT_CREATED,
@@ -102,6 +107,11 @@ pub mod event_types {
         COMMAND_OUTPUT,
         REPO_INITIALIZED,
         RUN_NO_PROGRESS,
+        OBSERVATION_PUBLICATION_PENDING,
+        OBSERVATION_PUBLICATION_VERIFIED,
+        OBSERVATION_PUBLICATION_UNKNOWN,
+        OBSERVATION_PUBLICATION_FAILED,
+        OBSERVATION_PUBLICATION_RECOVERED,
     ];
 }
 
@@ -248,7 +258,7 @@ pub struct RunInferenceBinding {
     pub config_revision: String,
 }
 
-/// Inspected state of a candidate local repository directory prior to init (#16).
+/// Inspected state of a candidate local repository directory prior to init (#16, #32).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RepoDirectoryState {
@@ -258,6 +268,181 @@ pub enum RepoDirectoryState {
     Absent,
     Inaccessible,
     CloudAssociated,
+    InvalidConfig,
+}
+
+/// Typed classification of `.decapod/config.toml` backend selection (#32).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepoBackendClassification {
+    /// Explicit local backend or managed local repository with no hosted selector.
+    Local,
+    /// Canonical hosted selector (`[repo] backend = "darkmatter"` or `mode = "darkmatter"`).
+    HostedCanonical,
+    /// Legacy hosted selector (`[repo] backend = "cloud"`, `mode = "cloud"`, or `[cloud_control_plane]`).
+    HostedLegacy,
+    /// Conflicting or unrecognized backend/mode selectors — must fail closed before mutation.
+    Ambiguous,
+    /// Malformed TOML syntax or non-string selector value — must fail closed before mutation.
+    Malformed,
+}
+
+/// Canonical disposition for an authorized observation publication obligation (#33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObservationPublicationDisposition {
+    Pending,
+    InFlight,
+    PublishedUnverified,
+    Verified,
+    Unknown,
+    Failed,
+    Recovered,
+}
+
+impl ObservationPublicationDisposition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::InFlight => "in_flight",
+            Self::PublishedUnverified => "published_unverified",
+            Self::Verified => "verified",
+            Self::Unknown => "unknown",
+            Self::Failed => "failed",
+            Self::Recovered => "recovered",
+        }
+    }
+
+    pub fn event_type(self) -> &'static str {
+        match self {
+            Self::Pending | Self::InFlight | Self::PublishedUnverified => {
+                event_types::OBSERVATION_PUBLICATION_PENDING
+            }
+            Self::Verified => event_types::OBSERVATION_PUBLICATION_VERIFIED,
+            Self::Unknown => event_types::OBSERVATION_PUBLICATION_UNKNOWN,
+            Self::Failed => event_types::OBSERVATION_PUBLICATION_FAILED,
+            Self::Recovered => event_types::OBSERVATION_PUBLICATION_RECOVERED,
+        }
+    }
+
+    /// Whether an independent persisted readback confirmed this obligation satisfied.
+    pub fn is_satisfied(self) -> bool {
+        matches!(self, Self::Verified | Self::Recovered)
+    }
+}
+
+/// Truthful coverage status carried alongside observation publication receipts (#33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObservationCoverageStatus {
+    Complete,
+    Partial,
+    Stale,
+    Unsupported,
+    #[default]
+    Unknown,
+}
+
+/// Typed, canonical receipt for an authorized observation publication obligation (#33).
+///
+/// Kept strictly separate from source acceptance, task completion, and proof readiness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObservationPublicationReceipt {
+    pub obligation_id: String,
+    pub repo_id: String,
+    pub commit_sha: String,
+    pub tree_sha: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predecessor_sha: Option<String>,
+    pub disposition: ObservationPublicationDisposition,
+    #[serde(default)]
+    pub coverage: ObservationCoverageStatus,
+    pub readback_verified: bool,
+    pub attempt_count: u32,
+    pub max_attempts: u32,
+    #[serde(default)]
+    pub evidence_refs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_code: Option<String>,
+    pub observed_at: String,
+}
+
+/// Bounded reconciliation decision when resuming or advancing an observation publication obligation (#33).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ObservationPublicationTransition {
+    /// Already verified for this exact `(commit_sha, tree_sha)` — do NOT replay side effects.
+    SkipAlreadyVerified { obligation_id: String },
+    /// Candidate context is stale relative to current accepted head — reject before acting.
+    RejectStaleContext {
+        obligation_id: String,
+        receipt_commit_sha: String,
+        accepted_commit_sha: String,
+    },
+    /// Obligation may be resumed automatically within bounded retries.
+    ResumePublish {
+        obligation_id: String,
+        next_attempt: u32,
+    },
+    /// Obligation was published previously without readback confirmation — run readback verification only.
+    VerifyReadbackOnly { obligation_id: String },
+    /// Bounded retry budget exhausted or terminal blocker encountered — surface honestly without fabricating completion.
+    BoundedStop {
+        obligation_id: String,
+        reason_code: String,
+    },
+}
+
+/// Reconcile a persisted observation publication obligation at a run/resume/handoff/retirement boundary (#33).
+///
+/// Guarantees:
+/// - Never replays an already-verified `(commit_sha, tree_sha)` obligation.
+/// - Never accepts stale context when `accepted_commit_sha` moved past `receipt.commit_sha`.
+/// - Never treats `PublishedUnverified` or `Unknown` as `Verified`.
+/// - Enforces bounded retries and explicit cancellation/retirement stop semantics.
+pub fn reconcile_observation_publication_receipt(
+    receipt: &ObservationPublicationReceipt,
+    accepted_commit_sha: &str,
+    cancelled: bool,
+) -> ObservationPublicationTransition {
+    if cancelled {
+        return ObservationPublicationTransition::BoundedStop {
+            obligation_id: receipt.obligation_id.clone(),
+            reason_code: "OBSERVATION_PUBLICATION_CANCELLED".to_string(),
+        };
+    }
+    if receipt.disposition.is_satisfied() && receipt.readback_verified {
+        return ObservationPublicationTransition::SkipAlreadyVerified {
+            obligation_id: receipt.obligation_id.clone(),
+        };
+    }
+    let accepted = accepted_commit_sha.trim();
+    if !accepted.is_empty() && receipt.commit_sha.trim() != accepted {
+        return ObservationPublicationTransition::RejectStaleContext {
+            obligation_id: receipt.obligation_id.clone(),
+            receipt_commit_sha: receipt.commit_sha.clone(),
+            accepted_commit_sha: accepted.to_string(),
+        };
+    }
+    if receipt.disposition == ObservationPublicationDisposition::PublishedUnverified {
+        return ObservationPublicationTransition::VerifyReadbackOnly {
+            obligation_id: receipt.obligation_id.clone(),
+        };
+    }
+    let max_attempts = receipt.max_attempts.max(1);
+    if receipt.attempt_count >= max_attempts {
+        return ObservationPublicationTransition::BoundedStop {
+            obligation_id: receipt.obligation_id.clone(),
+            reason_code: receipt
+                .reason_code
+                .clone()
+                .unwrap_or_else(|| "OBSERVATION_RETRY_BUDGET_EXHAUSTED".to_string()),
+        };
+    }
+    ObservationPublicationTransition::ResumePublish {
+        obligation_id: receipt.obligation_id.clone(),
+        next_attempt: receipt.attempt_count.saturating_add(1),
+    }
 }
 
 /// Guidance clarifying bundled Decapod inside Pincher vs global `PATH`
