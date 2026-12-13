@@ -111,6 +111,11 @@
       "id": "ckpt-pincher-32-33-reviews",
       "summary": "Bind canonical spec reviews for Pincher #32/#33",
       "input_digest": "sha256:1c1ce70d9eb3949c20cbb634e8efaaaa1bcadb2762a360f2d38ca004d1d710f1"
+    },
+    {
+      "id": "ckpt-pincher-0190-refresh",
+      "summary": "Refresh Pincher release-bound entrypoints and manifest to Decapod v0.190.0 (#32, #33)",
+      "input_digest": "sha256:14f3005ede9d537ef7daa397def509d19be8ce1b63548c99cf9aefbdbe225485"
     }
   ],
   "intents": {
@@ -192,7 +197,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797172753Z"
+      "updated_at": "1797172783Z"
     },
     "trajectory": {
       "active_boundaries": [
