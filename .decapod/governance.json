@@ -106,6 +106,11 @@
       "id": "ckpt-pincher-32-33",
       "summary": "Implement typed hosted/local classification (#32) and observation publication receipts (#33)",
       "input_digest": "sha256:dae995ce872aa544440810ca4c63fde0644dfdc9ba71dfa804f1eace7753dbbd"
+    },
+    {
+      "id": "ckpt-pincher-32-33-reviews",
+      "summary": "Bind canonical spec reviews for Pincher #32/#33",
+      "input_digest": "sha256:1c1ce70d9eb3949c20cbb634e8efaaaa1bcadb2762a360f2d38ca004d1d710f1"
     }
   ],
   "intents": {
@@ -145,6 +150,40 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Documented #32/#33 mitigations against silent hosted misrouting and duplicate/stale observation replay.",
+          "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
+          "reviewed_diff_fingerprint": "c7ebbe718a320fc491f36f77713b08e7afee0f922a9e8d4185a20a6a18450ce6",
+          "spec_material_hash": "011acc3fc4e87a0d6c646ae9db58e90cbc4ec44aa71a013c4c493278e985d1bb"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Documented #32 typed TOML hosted/local classification and #33 observation publication event/receipt contract.",
+          "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
+          "reviewed_diff_fingerprint": "c7ebbe718a320fc491f36f77713b08e7afee0f922a9e8d4185a20a6a18450ce6",
+          "spec_material_hash": "9875a46a67330db8d2d5f4a703eef66151213b4164a597dcf19da194bbab9b3d"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Local initialization and runtime event store operations unchanged beyond typed classification and additive observation events.",
+          "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
+          "reviewed_diff_fingerprint": "c7ebbe718a320fc491f36f77713b08e7afee0f922a9e8d4185a20a6a18450ce6",
+          "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Fail-closed TOML config classification and non-mutating refusal preserve Pincher security and local-only egress invariants.",
+          "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
+          "reviewed_diff_fingerprint": "c7ebbe718a320fc491f36f77713b08e7afee0f922a9e8d4185a20a6a18450ce6",
+          "spec_material_hash": "9712c255da22040b1dd12f071ab31587f1bdc93b7dcfd7e67145b8374ebc8ed9"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Surface observation publication receipts and classify canonical vs legacy hosted config (#32, #33)",
@@ -153,7 +192,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797172748Z"
+      "updated_at": "1797172753Z"
     },
     "trajectory": {
       "active_boundaries": [
