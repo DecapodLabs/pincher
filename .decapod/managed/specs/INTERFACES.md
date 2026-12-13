@@ -24,6 +24,15 @@
 - Unsupported, `unknown_op`, `unsupported_no_recovery`, incompatible-version, or malformed Decapod CLI/RPC envelopes fail closed with `DecapodPortError::Incomplete` (`UNSUPPORTED_OPERATION` / `CONTROL_PLANE_ERROR`), blocking `GovernedRunEngine` before provider inference (`provider_calls == 0`).
 - Validation failures emit `validation.failed` with exact check excerpts and drive bounded autonomous correction; unrecoverable failures terminate cleanly as `Failed` with preserved evidence.
 
+## Typed Hosted/Local Repository Classification (#32)
+- `classify_repo_config_toml` and `inspect_repo_directory_state` (`src/kernel_adapter.rs`) parse `.decapod/config.toml` via typed `toml::Table` inspection rather than substring matching.
+- Canonical (`[repo] backend = "darkmatter"`) and legacy (`[repo] backend = "cloud"`, `backend='cloud'`, `mode = "cloud"`, `[cloud_control_plane]`) hosted selectors produce the identical `RepoDirectoryState::CloudAssociated` refusal (`422 Unprocessable Entity`, `CLOUD_ASSOCIATED_REPO`) across standalone clones and linked git worktrees while leaving `.decapod/config.toml` byte-identical.
+- Explicit Local repositories ignore comments and unrelated TOML tables; malformed TOML or conflicting local-vs-hosted selectors fail closed with `RepoDirectoryState::InvalidConfig` (`INVALID_REPO_CONFIG`) without mutating configuration bytes.
+
+## Observation Publication Obligation Contract (#33)
+- `pincher.host.v1` adds typed observation publication events (`observation.publication.pending`, `observation.publication.verified`, `observation.publication.unknown`, `observation.publication.failed`, `observation.publication.recovered`) and `ObservationPublicationReceipt` / `ObservationPublicationDisposition` / `ObservationCoverageStatus` (`src/host_contract.rs`).
+- `reconcile_observation_publication_receipt` guards resume/handoff boundaries so already-verified `(commit_sha, tree_sha)` receipts never replay side effects, stale receipts are rejected when the accepted head advances, `PublishedUnverified` triggers readback-only verification, and cancellation or retry-budget exhaustion stops honestly without claiming completion.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -54,7 +63,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `c2ef21b730d4b1634f84c2a7107e457df7235761e3817814befe848653860fc6`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (9 files)
+- Repository signal fingerprint: `789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (10 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
