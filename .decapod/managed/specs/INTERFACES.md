@@ -34,9 +34,15 @@
 - Both `NativeDecapodAdapter` and `ProcessDecapodAdapter` implement `create_and_claim_task_with_scope`, `ensure_isolated_worktree_with_scope`, `resolve_accepted_base`, `read_task_scope`, and `verify_admitted_boundary` (`src/kernel_adapter.rs`), establishing bounded Decapod task scope natively and verifying the admitted work unit against the requested base and scope before any inference or repository edit.
 - Precondition failures return typed `BASE_MISMATCH`, `INADMISSIBLE_PATH_SCOPE`, `PRECONDITION_UNVERIFIABLE`, `INTENT_CONFIRMATION_REQUIRED`, or `SCOPE_ESCAPE` denials with zero provider turns and zero repository mutations; legacy callers omitting these fields retain existing contract semantics.
 
-## Observation Publication Obligation Contract (#33)
-- `pincher.host.v1` adds typed observation publication events (`observation.publication.pending`, `observation.publication.verified`, `observation.publication.unknown`, `observation.publication.failed`, `observation.publication.recovered`) and `ObservationPublicationReceipt` / `ObservationPublicationDisposition` / `ObservationCoverageStatus` (`src/host_contract.rs`).
+## Observation Publication, Progress Qualification & Context Renewal Contract (#33)
+- `pincher.host.v1` adds typed observation publication events (`observation.publication.{pending,verified,unknown,failed,recovered}`) plus observational progress/renewal/assessment events (`progress.observed`, `context.renewed`, `assessment.observed`) and `ObservationPublicationReceipt` / `ProgressObservation` / `ContextRenewalSnapshot` / `IndependentAssessment` (`src/host_contract.rs`).
 - `reconcile_observation_publication_receipt` guards resume/handoff boundaries so already-verified `(commit_sha, tree_sha)` receipts never replay side effects, stale receipts are rejected when the accepted head advances, `PublishedUnverified` triggers readback-only verification, and cancellation or retry-budget exhaustion stops honestly without claiming completion.
+- `qualify_progress_delta`, `reconcile_context_renewal`, and `PincherRuntime::record_independent_assessment` (`src/host_contract.rs`, `src/runtime.rs`) distinguish real material progress from unchanged retries (`NoProgressUnchangedRetry`), reject external worktree HEAD / base drift on resume (`STALE_CONTEXT_REJECTED`), report `skipped_completed_effects` without replaying mutating tool calls, and enforce `grants_readiness = false` so neither provider messages nor assessments fabricate `Ready`.
+
+## Paired Comparison Turn & Wire Alignment Contract (#30)
+- **Documented wire alignment:** `SelectionContext` (`src/host_contract.rs`) reconciles the prior disagreement where Amnion serialized `provenance` and `scope` as structured JSON objects and `freshness` as a tagged enum while Pincher expected flat strings; flexible deserializers now accept both Amnion structured payloads and legacy plain strings while failing closed on `grants_authority = true` or `include_raw_source = true`.
+- `comparison.context.v1` (`ComparisonContext`, `ComparisonSubjectRef`, `ComparisonRole::{Before, After}`, `ComparisonCoverage`, `ComparisonVerdictCompleteness`, `ComparisonCitation`, `ComparisonTurnRecord`) is carried across `POST /v1/explain`, `POST /v1/intents` (strictly `RequestMode::ReadOnly`; rejected with `COMPARISON_READ_ONLY_REQUIRED` in `GovernedChange`), `POST /v1/runs/{run_id}/message`, `RunSummary::comparison_context`, `RunDetail::comparisons`, and `comparison.bound`/`comparison.citations` events.
+- Order-sensitive SHA-256 `pair_fingerprint` distinguishes swapped Before/After pairs from retries; mutable `SelectionContext` switches never alter a bound comparison pair; side-bound citations preserve originating side, repo, revision, and limitations even when labels/filenames match; and missing, unavailable, unsupported, or summary-truncated inputs clamp `verdict_completeness` below `Complete`.
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -68,7 +74,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (11 files)
+- Repository signal fingerprint: `ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (13 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

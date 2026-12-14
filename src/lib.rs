@@ -49,18 +49,23 @@ pub use governed_run::{
 };
 
 pub use host_contract::{
-    AdmittedBoundaryVerification, AuthorityStatus, AutonomousOutcomeState, CommandCheckResult,
-    ConversationMessage, DecisionOption, DecisionReceipt, DeniedActionRecord, EgressScope,
-    ExternalAgentHandoff, HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostEvent,
-    HostFreshness, HostRunState, HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION, InboxCategory,
-    InboxItem, InboxResponse, InitRepoReceipt, IntentBoundarySpec, MODEL_CATALOG_SCHEMA_VERSION,
-    ModelAvailability, ModelCatalogSnapshot, ModelDescriptor, ObservationCoverageStatus,
+    AdmittedBoundaryVerification, AuthorityStatus, AutonomousOutcomeState,
+    COMPARISON_CONTEXT_SCHEMA_VERSION, CommandCheckResult, ComparisonCitation, ComparisonContext,
+    ComparisonCoverage, ComparisonRole, ComparisonSubjectRef, ComparisonTurnRecord,
+    ComparisonVerdictCompleteness, ContextRenewalSnapshot, ConversationMessage, DecisionOption,
+    DecisionReceipt, DeniedActionRecord, EgressScope, ExternalAgentHandoff,
+    HOST_CONTRACT_SCHEMA_VERSION, HostContractFixture, HostEvent, HostFreshness, HostRunState,
+    HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION, InboxCategory, InboxItem, InboxResponse,
+    IndependentAssessment, InitRepoReceipt, IntentBoundarySpec, MAX_COMPARISON_ORIENTATION_CHARS,
+    MAX_COMPARISON_SOURCE_REFS_SUMMARY, MODEL_CATALOG_SCHEMA_VERSION, ModelAvailability,
+    ModelCatalogSnapshot, ModelDescriptor, ObservationCoverageStatus,
     ObservationPublicationDisposition, ObservationPublicationReceipt,
-    ObservationPublicationTransition, PendingDecision, ProofApplicability, ProofRecord,
-    ProviderErrorDetail, ProviderErrorKind, ReasoningMode, RepoBackendClassification,
-    RepoDirectoryState, RequestMode, RunDetail, RunEventStore, RunInferenceBinding, RunSummary,
-    SELECTION_CONTEXT_SCHEMA_VERSION, SelectionContext, ValidationRecord, canonical_v1_fixtures,
-    event_types, reconcile_observation_publication_receipt, redact_secrets,
+    ObservationPublicationTransition, PendingDecision, ProgressDeltaKind, ProgressObservation,
+    ProgressObservationKind, ProofApplicability, ProofRecord, ProviderErrorDetail,
+    ProviderErrorKind, ReasoningMode, RepoBackendClassification, RepoDirectoryState, RequestMode,
+    RunDetail, RunEventStore, RunInferenceBinding, RunSummary, SELECTION_CONTEXT_SCHEMA_VERSION,
+    SelectionContext, ValidationRecord, canonical_v1_fixtures, event_types, qualify_progress_delta,
+    reconcile_context_renewal, reconcile_observation_publication_receipt, redact_secrets,
 };
 
 pub use kernel_adapter::{

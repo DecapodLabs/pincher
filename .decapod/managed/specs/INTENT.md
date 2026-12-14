@@ -43,6 +43,8 @@ Pincher (`v0.3.2`, implementing `#28` session-native autonomous engineering with
 - [x] `RequestMode::ReadOnly` refuses all mutating tools (`READ_ONLY_INQUIRY_MUTATION_DENIED`), `SelectionContext` injects read-only orientation only, `GET /v1/inbox` returns a deduplicated portfolio attention inbox, `GET /v1/models` discovers live/local models with honest reasoning capabilities (`#15`), and `POST /v1/init-repo` executes canonical local `decapod init` with verified readback (`#16`).
 - [x] Explicitly bounded governed intents (`#31`): `StartIntentOptions`, `SubmitIntentBody`, `RunSummary`, `NativeDecapodAdapter`, and `ProcessDecapodAdapter` carry optional `expected_base`, canonical repository-relative `path_scope`, and distinct `intent_confirmed` preconditions (`IntentBoundarySpec`, `AdmittedBoundaryVerification`), establishing task scope natively in Decapod, verifying the admitted task and worktree base before inference or edits, denying out-of-scope writes (`SCOPE_ESCAPE`), failing closed before inference on stale bases (`BASE_MISMATCH`), inadmissible paths (`INADMISSIBLE_PATH_SCOPE`), or unconfirmed intents (`INTENT_CONFIRMATION_REQUIRED`), and preserving legacy behavior when omitted (`tests/bounded_governed_intent_31.rs`).
 - [x] Runtime and resumed-session hosted/local backend parity (`#32`): `verify_effective_backend_parity` (`src/kernel_adapter.rs`) compares Pincher's effective backend against typed TOML repository classification across standalone clones, linked git worktrees, and resumed sessions before any mutation, failing closed with `BACKEND_CONFIGURATION_MISMATCH` or `INVALID_REPO_CONFIG` without modifying `.decapod/config.toml` (`tests/hosted_config_and_observation_32_33.rs`).
+- [x] Paired revision comparison turns and side-bound citations (`#30`, coordinated with `amnion#18`): resolved the documented wire disagreement between Amnion's structured `SelectionContext` (`provenance`/`scope` objects + tagged `freshness`) and Pincher's receiver while preserving legacy string clients; added `comparison.context.v1` (`ComparisonContext`, `ComparisonSubjectRef`, `ComparisonCitation`, `ComparisonTurnRecord`), order-sensitive SHA-256 `pair_fingerprint` distinguishing swapped sides from retries, strict `RequestMode::ReadOnly` enforcement (`COMPARISON_READ_ONLY_REQUIRED`), context-switch invariance, truncation/unavailability verdict clamping (`Partial`/`Inconclusive`, never `Complete`), and `comparison.bound`/`comparison.citations` replay events (`tests/comparison_turn_30.rs`).
+- [x] Evidence-directed progress, bounded recovery, and context renewal (`#33`, coordinated with `amnion#19`): added observational `progress.observed`, `context.renewed`, and `assessment.observed` envelopes (`ProgressObservation`, `ContextRenewalSnapshot`, `IndependentAssessment`, `qualify_progress_delta`, `reconcile_context_renewal`), stale worktree HEAD / base rejection on resume (`STALE_CONTEXT_REJECTED`), idempotent tool-effect skip reporting without replay, unchanged-retry qualification (`NoProgressUnchangedRetry`), and strict `grants_readiness = false` enforcement (`tests/evidence_progress_renewal_33.rs`).
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -66,15 +68,15 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 44 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (28), `tests/` (11)
-- Core modules: 10 | Workflows: 1 | Integration targets: 11
+- Tracked significant codebase files: 46 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (28), `tests/` (13)
+- Core modules: 10 | Workflows: 1 | Integration targets: 13
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (11 files)
+- Repository signal fingerprint: `ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (13 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

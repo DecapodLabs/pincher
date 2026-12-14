@@ -1556,6 +1556,7 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
             transport: "native_library".to_string(),
             request_mode: pincher::host_contract::RequestMode::GovernedChange,
             selection_context: None,
+            comparison_context: None,
             inference_binding: None,
             disposition: None,
             outcome_state: Some(pincher::host_contract::AutonomousOutcomeState::ExternalBlocked),
@@ -1575,6 +1576,7 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
         validations: vec![],
         proofs: vec![],
         modified_files: vec![],
+        comparisons: vec![],
         last_assistant_message: None,
     };
 

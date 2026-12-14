@@ -77,7 +77,8 @@ Independent non-native harnesses consume the exact same Decapod process CLI/RPC 
 - **Unbounded loops or runaway commands:** Mitigated by `max_turns` cap, command timeout/output caps, and cooperative cancellation.
 - **Silent hosted-to-local misrouting (#32):** Mitigated by strict `toml::Table` parsing in `classify_repo_config_toml` and pre-mutation `verify_effective_backend_parity` (`src/kernel_adapter.rs`, `src/runtime.rs`) across initialization, governed intent admission, linked git worktrees, and resumed sessions, failing closed on hosted/local mismatches or malformed/conflicting backend declarations without mutating `.decapod/config.toml`.
 - **Stale-base or out-of-scope governed mutations (#31):** Mitigated by pre-admission `validate_and_canonicalize_path_scope` and `verify_expected_base_matches`, scoped task/worktree creation (`create_and_claim_task_with_scope`, `ensure_isolated_worktree_with_scope`), post-admission `verify_admitted_boundary` readback before inference across both `NativeDecapodAdapter` and `ProcessDecapodAdapter`, resume-time boundary re-verification, and per-write `path_within_scope` confinement (`SCOPE_ESCAPE`).
-- **Duplicate or stale observation publication replay (#33):** Mitigated by `reconcile_observation_publication_receipt` (`src/host_contract.rs`), separating observation publication receipts from accepted source, task custody, and proof readiness across restarts, context resets, and workspace retirement.
+- **Duplicate or stale observation publication replay (#33):** Mitigated by `reconcile_observation_publication_receipt`, `reconcile_context_renewal`, and `PersistedLoopState::last_known_head_sha` (`src/host_contract.rs`, `src/runtime.rs`), separating observation publication receipts and observational progress/assessments (`grants_readiness = false`) from accepted source, task custody, and proof readiness while rejecting external worktree HEAD drift (`STALE_CONTEXT_REJECTED`) on resume.
+- **Comparison context drift or partial-summary overclaiming (#30):** Mitigated by snapshotting immutable `ComparisonContext` (`pair_fingerprint`) on read-only runs, rejecting mutating comparison attempts (`COMPARISON_READ_ONLY_REQUIRED`), keeping side-bound citations anchored to originating `(side, repo_id, revision)`, and clamping verdict completeness whenever either side is unavailable, unsupported, or crosses bounded prompt summary limits (`MAX_COMPARISON_SOURCE_REFS_SUMMARY` / `MAX_COMPARISON_ORIENTATION_CHARS`).
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -110,7 +111,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (11 files)
+- Repository signal fingerprint: `ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (13 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
