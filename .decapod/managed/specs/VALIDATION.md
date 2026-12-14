@@ -41,14 +41,14 @@ These declarations select authoring and proof obligations; they do not attest im
 ## Codebase Contract Snapshot
 
 - CI workflows (1): `.github/workflows/decapod-validate.yml`
-- Integration test targets (13): `tests/adapter_envelope_conformance.rs`, `tests/authority_parity.rs`, `tests/bounded_governed_intent_31.rs`, `tests/comparison_turn_30.rs`, `tests/decision_recovery.rs`, `tests/evidence_progress_renewal_33.rs`, `tests/governed_run_contract.rs`, `tests/hosted_config_and_observation_32_33.rs`, `tests/native_decapod_control_plane_12.rs`, `tests/provider_and_init.rs`, `tests/resume_cancel_retry_idempotency.rs`, `tests/runtime_mvp.rs`, `tests/session_native_autonomy.rs`
+- Integration test targets (14): `tests/adapter_envelope_conformance.rs`, `tests/authority_parity.rs`, `tests/bounded_governed_intent_31.rs`, `tests/comparison_turn_30.rs`, `tests/decision_recovery.rs`, `tests/evidence_integrity_audit.rs`, `tests/evidence_progress_renewal_33.rs`, `tests/governed_run_contract.rs`, `tests/hosted_config_and_observation_32_33.rs`, `tests/native_decapod_control_plane_12.rs`, `tests/provider_and_init.rs`, `tests/resume_cancel_retry_idempotency.rs`, `tests/runtime_mvp.rs`, `tests/session_native_autonomy.rs`
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (13 files)
+- Repository signal fingerprint: `16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (14 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

@@ -193,6 +193,7 @@ async fn interrupted_run_context_renewal_stale_rejection_idempotency_and_assessm
                 applicability: "current".to_string(),
                 evidence_refs: vec!["check:unit-1".to_string()],
                 limitations: vec!["Does not replace Decapod validation".to_string()],
+                supersedes_assessment_id: None,
                 grants_readiness: true,
             },
         )

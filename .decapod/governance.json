@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "7c358a5833629c0c326b29f0310d7237b9e61019",
+    "accepted_commit": "bc118360f529f81bd0fbaf50c4aec66ce55bc3a6",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,29 +97,32 @@
     }
   },
   "change": {
-    "id": "change_01M9T18DAJMS9K160TWRN50ETZ",
-    "base_commit": "7c358a5833629c0c326b29f0310d7237b9e61019",
+    "id": "change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
+    "base_commit": "bc118360f529f81bd0fbaf50c4aec66ce55bc3a6",
     "target_base": "origin/main"
+  },
+  "claims": {
+    "claim-pincher-evidence-integrity": {
+      "statement": "Pincher enforces assessment identity uniqueness/dedup/supersession and preserves silent abstentions on RunDetail::assessments with grants_readiness=false at deserialization, enforces fail-closed staleness/coverage/budget checks in reconcile_observation_publication_receipt, clamps stale/unavailable freshness and isolates citation_ids on ComparisonContext, and prevents progress fabrication or resume-with-message stale-HEAD bypass.",
+      "falsifier": "Any test in tests/evidence_integrity_audit.rs, tests/evidence_progress_renewal_33.rs, or tests/comparison_turn_30.rs fails, or decapod validate reports fail>0.",
+      "status": "supported",
+      "proof_refs": [
+        "tests/evidence_integrity_audit.rs"
+      ]
+    }
   },
   "checkpoints": [
     {
-      "id": "ckpt-pincher-30-33",
-      "summary": "Preserve paired comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
-      "input_digest": "sha256:f4ae5668b955b4ffed41530e9e851277f7f458423ac0afa9802701bdbf5d4b86"
-    },
-    {
-      "id": "ckpt-pincher-30-33-clippy",
-      "summary": "Collapse nested if-let checks in runtime.rs for clippy cleanliness (#30, #33)",
-      "input_digest": "sha256:4cf947d8f1caa4ccbf8edbba993a229a5d7b7b5877ed480827432e65017d998e"
-    },
-    {
-      "id": "ckpt-pincher-30-33-resume-order",
-      "summary": "Preserve BASE_MISMATCH before context renewal on resume (#30, #31, #33)",
-      "input_digest": "sha256:2643f3dab8d735b2a850d64a75d03b725c7b1c0fd63042aeec2f5d4fab89c4df"
+      "id": "ckpt-pincher-evidence-integrity",
+      "summary": "Harden assessment identity/abstention, observation publication, comparison citations, and context renewal evidence integrity",
+      "input_digest": "sha256:93e87c5466dc61eb89c2b06ee75d3302d14378fb28d1d74b7a5bc9c1afb45ddc",
+      "proof_refs": [
+        "tests/evidence_integrity_audit.rs"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01M9T18DAJMS9K160TWRN50ETZ": {
+    "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -129,14 +132,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9T18DAJMS9K160TWRN50ETZ",
+      "id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Preserve paired revision comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
-      "refined_intent": "Preserve paired revision comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
+      "raw_intent": "Harden Pincher assessment identity, abstention, comparison citation, observation publication, and context renewal evidence integrity",
+      "refined_intent": "Harden Pincher assessment identity, abstention, comparison citation, observation publication, and context renewal evidence integrity",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -149,7 +152,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Preserve paired revision comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
+      "intent": "Harden Pincher assessment identity, abstention, comparison citation, observation publication, and context renewal evidence integrity",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -159,89 +162,139 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Rebound after ordering verify_admitted_boundary before context renewal on resume (#30, #31, #33).",
-          "reviewed_code_fingerprint": "ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd",
-          "reviewed_diff_fingerprint": "c91c2bdd7e47a9bb37e2304d72889acd316bb9f53d6284bc6fac8a0738048fe9",
-          "spec_material_hash": "e0199924e8e8b6fc79394cb58dd9600296d77fbf2cb177f5f8ad4cf45c337a15"
+          "reason": "Documented Pincher assessment identity/supersession/abstention persistence, observation publication staleness/coverage/budget fencing, comparison freshness clamping, and resume-with-message stale rejection",
+          "reviewed_code_fingerprint": "16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060",
+          "reviewed_diff_fingerprint": "6cee9edaafc56e2504ba729390a872f6efd24eed476588e13d85e36dcfa43b99",
+          "spec_material_hash": "2a5b49748d2c680c98749182d607fa6ccd046b725a0506a5ac58a738a670bc84"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Rebound after ordering verify_admitted_boundary before context renewal on resume (#30, #31, #33).",
-          "reviewed_code_fingerprint": "ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd",
-          "reviewed_diff_fingerprint": "c91c2bdd7e47a9bb37e2304d72889acd316bb9f53d6284bc6fac8a0738048fe9",
-          "spec_material_hash": "c1951d0726e3618878c3e3728514c28a2d6a41dd82854fb08363e0b82a63d9df"
+          "reason": "Documented RunDetail::assessments, IndependentAssessment::supersedes_assessment_id, deserialization grants_readiness guard, reconcile_observation_publication_receipt fail-closed rules, and pair_fingerprint-scoped citation IDs",
+          "reviewed_code_fingerprint": "16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060",
+          "reviewed_diff_fingerprint": "6cee9edaafc56e2504ba729390a872f6efd24eed476588e13d85e36dcfa43b99",
+          "spec_material_hash": "8a3bb06608dd5c843494a99d8f2568ad07d0ed0347d5d51c1ea49daefa911a7d"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Rebound after resume precondition ordering fix; operational runbooks unchanged.",
-          "reviewed_code_fingerprint": "ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd",
-          "reviewed_diff_fingerprint": "c91c2bdd7e47a9bb37e2304d72889acd316bb9f53d6284bc6fac8a0738048fe9",
+          "reason": "CLI/serve operational lifecycle, monitoring, and incident-response topology remain unchanged; hardened invariants enforce existing resume and recovery boundaries",
+          "reviewed_code_fingerprint": "16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060",
+          "reviewed_diff_fingerprint": "6cee9edaafc56e2504ba729390a872f6efd24eed476588e13d85e36dcfa43b99",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Rebound after ordering verify_admitted_boundary before context renewal on resume (#30, #31, #33).",
-          "reviewed_code_fingerprint": "ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd",
-          "reviewed_diff_fingerprint": "c91c2bdd7e47a9bb37e2304d72889acd316bb9f53d6284bc6fac8a0738048fe9",
-          "spec_material_hash": "b6329324a9384fe6fe92c518474874a4b9ef8cc398993072573c21334b68210e"
+          "reason": "Documented fail-closed deserialization on grants_readiness=true, ASSESSMENT_IDENTITY_CONFLICT/CONTRADICTORY_VERDICT/SELF_SUPERSESSION, COMPARISON_ID_CONFLICT, and resume-with-message STALE_CONTEXT_REJECTED",
+          "reviewed_code_fingerprint": "16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060",
+          "reviewed_diff_fingerprint": "6cee9edaafc56e2504ba729390a872f6efd24eed476588e13d85e36dcfa43b99",
+          "spec_material_hash": "455d03ce827263cad4a43afb5ca28f44953ce9af950c9387ab11e268ab0110fa"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Preserve paired revision comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
+      "title": "Harden Pincher assessment identity, abstention, comparison citation, observation publication, and context renewal evidence integrity",
       "todo_ids": [
-        "bugs_01m9t16rqdntgxd2"
+        "cicd_01m9t9mbm93y8h0e"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797246102Z"
+      "updated_at": "1797253553Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:ce8fa6c9e586ee012d907d591c64cee070ea8ed1f36c1e11675c6a7a55e7da77",
-      "checks": [],
+      "artifact_hash": "sha256:fde29095560ebb2f4753bdf49981b4b11f21595871c0241eedf711f5712a3b5c",
+      "checks": [
+        {
+          "name": "cargo-test-evidence-integrity",
+          "status": "passed"
+        }
+      ],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9T18DAJMS9K160TWRN50ETZ",
+            "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9T18DAJMS9K160TWRN50ETZ",
+            "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01M9T9NM3RCHQ9GP5C01KABA5E",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01M9T9NM3RCHQ9GP5C01KABA5E": {
+            "evidence_only": true,
+            "id": "branch_01M9T9NM3RCHQ9GP5C01KABA5E",
+            "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
+            "steps": [
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "src/host_contract.rs",
+                  "src/runtime.rs",
+                  "src/host_contract.rs",
+                  "src/runtime.rs",
+                  "tests/evidence_integrity_audit.rs",
+                  "tests/evidence_progress_renewal_33.rs",
+                  "tests/decision_recovery.rs"
+                ],
+                "proof_refs": [
+                  "cargo-test-evidence-integrity"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [],
-      "inspected_files": [],
-      "intent_id": "intent:change_01M9T18DAJMS9K160TWRN50ETZ",
-      "modified_files": [],
+      "inspected_files": [
+        "src/host_contract.rs",
+        "src/runtime.rs"
+      ],
+      "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
+      "modified_files": [
+        "src/host_contract.rs",
+        "src/runtime.rs",
+        "tests/decision_recovery.rs",
+        "tests/evidence_integrity_audit.rs",
+        "tests/evidence_progress_renewal_33.rs"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9T18DFH2933ESFME1TNM9C8",
+      "run_id": "branch_01M9T9NM3RCHQ9GP5C01KABA5E",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "bugs_01m9t16rqdntgxd2",
+      "task_id": "cicd_01m9t9mbm93y8h0e",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
