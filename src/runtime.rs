@@ -3084,23 +3084,21 @@ impl PincherRuntime {
         // 2a. Hosted vs Local effective backend parity guard (#32).
         // When using the compiled-in NativeLibrary (local-only) adapter or when no
         // external todo_id is bound, enforce local backend parity before mutation.
-        if self.kernel.transport() == GovernanceTransport::NativeLibrary
-            || bound_existing_task.is_none()
-        {
-            if let Err((code, reason)) =
+        if (self.kernel.transport() == GovernanceTransport::NativeLibrary
+            || bound_existing_task.is_none())
+            && let Err((code, reason)) =
                 verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
-            {
-                self.fail_prepare_precondition(
-                    &repo_root,
-                    &mut detail,
-                    &mut loop_state,
-                    "backend_parity",
-                    &code,
-                    &reason,
-                    Some(repo_root.to_string_lossy().to_string()),
-                )?;
-                return Ok((detail, loop_state, repo_root));
-            }
+        {
+            self.fail_prepare_precondition(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "backend_parity",
+                &code,
+                &reason,
+                Some(repo_root.to_string_lossy().to_string()),
+            )?;
+            return Ok((detail, loop_state, repo_root));
         }
 
         // 2b. Canonical bounded path scope validation (#31).
