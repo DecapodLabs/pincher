@@ -10,14 +10,16 @@ use crate::host_contract::{
     AuthorityStatus, AutonomousOutcomeState, ConversationMessage, DecisionOption, DecisionReceipt,
     DeniedActionRecord, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, HostFreshness,
     HostRunState, HostSourceType, InboxCategory, InboxItem, InboxResponse, InitRepoReceipt,
-    PendingDecision, ProofApplicability, ProviderErrorKind, RequestMode, RunDetail, RunEventStore,
-    RunInferenceBinding, RunSummary, SelectionContext, event_types, redact_secrets,
+    PendingDecision, ProofApplicability, ProviderErrorKind, RepoBackendClassification, RequestMode,
+    RunDetail, RunEventStore, RunInferenceBinding, RunSummary, SelectionContext, event_types,
+    redact_secrets,
 };
 use crate::kernel_adapter::{
     ActionAdmissionOutcome, BoundedContextBundle, CheckpointValidationOutcome,
     CloudDecisionEvidence, GovernanceKernel, ProposedAction, git_rev_parse_head,
     git_rev_parse_tree, init_local_repository, is_external_permission_blocker, list_modified_files,
-    verify_validation_outcome_freshness,
+    path_within_scope, validate_and_canonicalize_path_scope, verify_effective_backend_parity,
+    verify_expected_base_matches, verify_validation_outcome_freshness,
 };
 use crate::provider::{
     ChatMessage, CompletionOptions, DeltaCallback, ModelProvider, ModelToolCall, ProviderCallError,
@@ -147,6 +149,13 @@ pub struct StartIntentOptions {
     pub reasoning_effort: Option<String>,
     /// Optional required egress scope (e.g., `Some(EgressScope::LocalOnly)` refuses hosted providers) (#15).
     pub required_egress_scope: Option<EgressScope>,
+    /// Optional immutable expected base commit SHA precondition (#31).
+    pub expected_base: Option<String>,
+    /// Optional bounded repository-relative path scope (#31).
+    pub path_scope: Vec<String>,
+    /// Explicit intent confirmation flag kept distinct from `plan_approved` and Decapod
+    /// mutation authority (#31). Defaults to `true` for backwards-compatible callers.
+    pub intent_confirmed: bool,
 }
 
 impl StartIntentOptions {
@@ -168,6 +177,9 @@ impl StartIntentOptions {
             model: None,
             reasoning_effort: None,
             required_egress_scope: None,
+            expected_base: None,
+            path_scope: Vec::new(),
+            intent_confirmed: true,
         }
     }
 }
@@ -210,6 +222,15 @@ struct PersistedLoopState {
     /// Lease generation bound when this session claimed or renewed the Decapod task (#28).
     #[serde(default)]
     bound_lease_generation: Option<u64>,
+    /// Optional immutable expected base commit bound at intent admission (#31).
+    #[serde(default)]
+    expected_base: Option<String>,
+    /// Canonical bounded repository-relative path scope bound at intent admission (#31).
+    #[serde(default)]
+    path_scope: Vec<String>,
+    /// True once admitted task scope and worktree base were verified before inference (#31).
+    #[serde(default)]
+    boundary_verified: bool,
 }
 
 struct ActiveRunControl {
@@ -1437,7 +1458,34 @@ impl PincherRuntime {
         });
 
         if loop_state.request_mode != RequestMode::ReadOnly {
+            if let Err((code, reason)) =
+                verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
+            {
+                return Err(RuntimeActionError::conflict(code, reason).into());
+            }
             self.ensure_worktree_for_resume(&repo_root, &mut detail)?;
+            if loop_state.expected_base.is_some() || !loop_state.path_scope.is_empty() {
+                if let (Some(wt_str), Some(tid)) = (
+                    detail.summary.worktree_path.as_deref(),
+                    detail.summary.todo_id.as_deref(),
+                ) {
+                    if let Err((code, reason)) = self.kernel.verify_admitted_boundary(
+                        &repo_root,
+                        Path::new(wt_str),
+                        tid,
+                        loop_state.expected_base.as_deref(),
+                        &loop_state.path_scope,
+                    ) {
+                        return Err(RuntimeActionError::conflict(code, reason).into());
+                    }
+                } else {
+                    return Err(RuntimeActionError::conflict(
+                        "PRECONDITION_UNVERIFIABLE",
+                        "PRECONDITION_UNVERIFIABLE: missing worktree or task custody for bounded intent continuation",
+                    )
+                    .into());
+                }
+            }
         }
         self.transition_state(
             &repo_root,
@@ -1662,7 +1710,34 @@ impl PincherRuntime {
         }
 
         if loop_state.request_mode != RequestMode::ReadOnly {
+            if let Err((code, reason)) =
+                verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
+            {
+                return Err(RuntimeActionError::conflict(code, reason).into());
+            }
             self.ensure_worktree_for_resume(&repo_root, &mut detail)?;
+            if loop_state.expected_base.is_some() || !loop_state.path_scope.is_empty() {
+                if let (Some(wt_str), Some(tid)) = (
+                    detail.summary.worktree_path.as_deref(),
+                    detail.summary.todo_id.as_deref(),
+                ) {
+                    if let Err((code, reason)) = self.kernel.verify_admitted_boundary(
+                        &repo_root,
+                        Path::new(wt_str),
+                        tid,
+                        loop_state.expected_base.as_deref(),
+                        &loop_state.path_scope,
+                    ) {
+                        return Err(RuntimeActionError::conflict(code, reason).into());
+                    }
+                } else {
+                    return Err(RuntimeActionError::conflict(
+                        "PRECONDITION_UNVERIFIABLE",
+                        "PRECONDITION_UNVERIFIABLE: missing worktree or task custody for bounded intent continuation",
+                    )
+                    .into());
+                }
+            }
         }
         self.transition_state(
             &repo_root,
@@ -2019,6 +2094,9 @@ impl PincherRuntime {
                 head_sha: None,
                 candidate_tree_sha: None,
                 accepted_base_sha: None,
+                expected_base_sha: opts.expected_base.clone(),
+                path_scope: Vec::new(),
+                boundary_verified: None,
                 agent_id: agent_id.clone(),
                 todo_id: None,
                 work_unit_id: None,
@@ -2074,6 +2152,9 @@ impl PincherRuntime {
             original_error: None,
             poisoned_reason: None,
             bound_lease_generation: None,
+            expected_base: opts.expected_base.clone(),
+            path_scope: Vec::new(),
+            boundary_verified: false,
         };
 
         let intent_payload = serde_json::json!({
@@ -2371,7 +2452,99 @@ impl PincherRuntime {
             return Ok((detail, loop_state, repo_root));
         }
 
-        // 2. Ensure repository is initialized for Decapod governance.
+        // 2. Governed-change admission preconditions (#31, #32) — fail closed BEFORE
+        //    creating tasks, worktrees, running inference, or mutating any file.
+        if !opts.intent_confirmed {
+            self.fail_prepare_precondition(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "intent_admission",
+                "INTENT_CONFIRMATION_REQUIRED",
+                "INTENT_CONFIRMATION_REQUIRED: governed intent requires explicit confirmation before Decapod task admission or edits (distinct from plan approval and mutation authority)",
+                None,
+            )?;
+            return Ok((detail, loop_state, repo_root));
+        }
+
+        // 2a. Hosted vs Local effective backend parity guard (#32).
+        if let Err((code, reason)) =
+            verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
+        {
+            self.fail_prepare_precondition(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "backend_parity",
+                &code,
+                &reason,
+                Some(repo_root.to_string_lossy().to_string()),
+            )?;
+            return Ok((detail, loop_state, repo_root));
+        }
+
+        // 2b. Canonical bounded path scope validation (#31).
+        let canonical_scope = if opts.path_scope.is_empty() {
+            Vec::new()
+        } else {
+            match validate_and_canonicalize_path_scope(&repo_root, &opts.path_scope) {
+                Ok(scope) => scope,
+                Err((code, reason)) => {
+                    self.fail_prepare_precondition(
+                        &repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "intent_boundary",
+                        &code,
+                        &reason,
+                        Some(opts.path_scope.join(",")),
+                    )?;
+                    return Ok((detail, loop_state, repo_root));
+                }
+            }
+        };
+        detail.summary.path_scope = canonical_scope.clone();
+        loop_state.path_scope = canonical_scope.clone();
+
+        // 2c. Pre-admission expected_base verification (#31).
+        if let Some(ref expected_base) = opts.expected_base {
+            let resolved_base = match self.kernel.resolve_accepted_base(&repo_root) {
+                Ok((_, sha)) => sha,
+                Err(e) => {
+                    self.fail_prepare_precondition(
+                        &repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "intent_boundary",
+                        "PRECONDITION_UNVERIFIABLE",
+                        &format!("PRECONDITION_UNVERIFIABLE: {e}"),
+                        Some(expected_base.clone()),
+                    )?;
+                    return Ok((detail, loop_state, repo_root));
+                }
+            };
+            detail.summary.accepted_base_sha = Some(resolved_base.clone());
+            match verify_expected_base_matches(&repo_root, expected_base, &resolved_base) {
+                Ok(canonical_expected_sha) => {
+                    detail.summary.expected_base_sha = Some(canonical_expected_sha.clone());
+                    loop_state.expected_base = Some(canonical_expected_sha);
+                }
+                Err((code, reason)) => {
+                    self.fail_prepare_precondition(
+                        &repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "intent_boundary",
+                        &code,
+                        &reason,
+                        Some(expected_base.clone()),
+                    )?;
+                    return Ok((detail, loop_state, repo_root));
+                }
+            }
+        }
+
+        // 2d. Ensure repository is initialized for Decapod governance.
         self.kernel
             .ensure_local_repo_initialized(&repo_root, opts.auto_init_local)?;
 
@@ -2382,9 +2555,13 @@ impl PincherRuntime {
             .next()
             .unwrap_or("Pincher governed run")
             .trim();
-        let task = self
-            .kernel
-            .create_and_claim_task(&repo_root, &agent_id, title, &opts.intent)?;
+        let task = self.kernel.create_and_claim_task_with_scope(
+            &repo_root,
+            &agent_id,
+            title,
+            &opts.intent,
+            &canonical_scope,
+        )?;
         detail.summary.todo_id = Some(task.task_id.clone());
         detail.summary.work_unit_id = Some(format!("wu_{}", task.task_id));
         loop_state.bound_lease_generation = self
@@ -2392,9 +2569,49 @@ impl PincherRuntime {
             .current_task_lease_generation(&repo_root, &task.task_id);
 
         // 4. Create isolated Decapod worktree branch (main/master is NEVER mutated!).
-        let wt =
-            self.kernel
-                .ensure_isolated_worktree(&repo_root, &agent_id, &task.task_id, title)?;
+        let wt = self.kernel.ensure_isolated_worktree_with_scope(
+            &repo_root,
+            &agent_id,
+            &task.task_id,
+            title,
+            &canonical_scope,
+        )?;
+
+        // 4a. Post-admission boundary verification (#31): verify admitted Decapod task
+        //     scope and worktree base match the requested boundary BEFORE inference or edits.
+        if loop_state.expected_base.is_some() || !canonical_scope.is_empty() {
+            match self.kernel.verify_admitted_boundary(
+                &repo_root,
+                &wt.worktree_path,
+                &task.task_id,
+                loop_state.expected_base.as_deref(),
+                &canonical_scope,
+            ) {
+                Ok(verification) => {
+                    detail.summary.accepted_base_sha = Some(verification.resolved_base_sha);
+                    detail.summary.boundary_verified = Some(true);
+                    loop_state.boundary_verified = true;
+                }
+                Err((code, reason)) => {
+                    detail.summary.worktree_path =
+                        Some(wt.worktree_path.to_string_lossy().to_string());
+                    detail.summary.branch = Some(wt.branch.clone());
+                    detail.summary.head_sha = Some(wt.head_sha.clone());
+                    detail.summary.boundary_verified = Some(false);
+                    loop_state.boundary_verified = false;
+                    self.fail_prepare_precondition(
+                        &repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "intent_boundary",
+                        &code,
+                        &reason,
+                        Some(task.task_id.clone()),
+                    )?;
+                    return Ok((detail, loop_state, repo_root));
+                }
+            }
+        }
         if opts.plan_approved {
             self.kernel.approve_workbranch_plan(&wt.worktree_path)?;
         }
@@ -2406,6 +2623,17 @@ impl PincherRuntime {
         detail.summary.proof_applicability = ProofApplicability::Missing;
         loop_state.base_branch = wt.base_branch.clone();
 
+        let run_started_payload = serde_json::json!({
+            "todo_id": task.task_id,
+            "branch": wt.branch,
+            "base_branch": wt.base_branch,
+            "worktree_path": wt.worktree_path.to_string_lossy(),
+            "head_sha": wt.head_sha,
+            "request_mode": opts.request_mode.as_str(),
+            "expected_base_sha": detail.summary.expected_base_sha,
+            "path_scope": detail.summary.path_scope,
+            "boundary_verified": detail.summary.boundary_verified,
+        });
         self.emit(
             &repo_root,
             &mut detail,
@@ -2413,14 +2641,7 @@ impl PincherRuntime {
             event_types::RUN_STARTED,
             HostSourceType::Decapod,
             HostFreshness::Fresh,
-            serde_json::json!({
-                "todo_id": task.task_id,
-                "branch": wt.branch,
-                "base_branch": wt.base_branch,
-                "worktree_path": wt.worktree_path.to_string_lossy(),
-                "head_sha": wt.head_sha,
-                "request_mode": opts.request_mode.as_str(),
-            }),
+            run_started_payload,
         )?;
 
         // 5. Resolve bounded context before calling the model provider.
@@ -2465,6 +2686,60 @@ impl PincherRuntime {
         self.persist_state(&repo_root, &detail, &loop_state)?;
 
         Ok((detail, loop_state, repo_root))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fail_prepare_precondition(
+        &self,
+        repo_root: &Path,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        tool: &str,
+        code: &str,
+        reason: &str,
+        target: Option<String>,
+    ) -> Result<()> {
+        let clean_reason = redact_secrets(reason);
+        let denial = DeniedActionRecord {
+            denial_id: format!("den_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            tool: tool.to_string(),
+            code: code.to_string(),
+            reason: clean_reason.clone(),
+            target: target.map(|t| redact_secrets(&t)),
+            occurred_at: Utc::now(),
+            source_type: HostSourceType::Decapod,
+        };
+        detail.denied_actions.push(denial.clone());
+        detail.summary.denied_actions = detail.denied_actions.len();
+        detail.summary.error_message = Some(clean_reason.clone());
+        detail.summary.disposition = Some(code.to_ascii_lowercase());
+        detail.summary.authoritative = true;
+        detail.summary.authority_status = AuthorityStatus::Blocked;
+        detail.summary.proof_applicability = ProofApplicability::Denied;
+        detail.summary.outcome_state = Some(AutonomousOutcomeState::Denied);
+        detail.summary.source_type = HostSourceType::Decapod;
+        self.emit(
+            repo_root,
+            detail,
+            loop_state,
+            event_types::ACTION_DENIED,
+            HostSourceType::Decapod,
+            HostFreshness::Fresh,
+            serde_json::json!({
+                "denial": denial,
+                "code": code,
+                "reason": clean_reason,
+            }),
+        )?;
+        self.transition_state(
+            repo_root,
+            detail,
+            loop_state,
+            HostRunState::Blocked,
+            HostSourceType::Decapod,
+        )?;
+        self.persist_state(repo_root, detail, loop_state)?;
+        Ok(())
     }
 
     async fn execute_turns(
@@ -2998,6 +3273,62 @@ impl PincherRuntime {
                 &tc.name,
                 payload.to_string(),
             )));
+        }
+
+        // Enforce bounded governed path_scope BEFORE execution (#31) so mutating
+        // actions can never escape the caller-declared, Decapod-admitted path boundary.
+        if !loop_state.path_scope.is_empty() && is_mutating_action(&proposed) {
+            let scoped_target = match &proposed {
+                ProposedAction::WriteFile { path, .. } | ProposedAction::EditFile { path } => {
+                    Some(path.as_str())
+                }
+                _ => None,
+            };
+            if let Some(target_path) = scoped_target {
+                let norm = target_path.trim().trim_start_matches("./");
+                if !path_within_scope(norm, &loop_state.path_scope) {
+                    let code = "SCOPE_ESCAPE".to_string();
+                    let reason = format!(
+                        "SCOPE_ESCAPE: target path `{norm}` is outside bounded intent path_scope [{}]",
+                        loop_state.path_scope.join(", ")
+                    );
+                    let denial = DeniedActionRecord {
+                        denial_id: format!("den_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                        tool: tc.name.clone(),
+                        code: code.clone(),
+                        reason: reason.clone(),
+                        target: Some(norm.to_string()),
+                        occurred_at: Utc::now(),
+                        source_type: HostSourceType::Decapod,
+                    };
+                    detail.denied_actions.push(denial.clone());
+                    detail.summary.denied_actions = detail.denied_actions.len();
+                    self.emit(
+                        repo_root,
+                        detail,
+                        loop_state,
+                        event_types::ACTION_DENIED,
+                        HostSourceType::Decapod,
+                        HostFreshness::Fresh,
+                        serde_json::json!({
+                            "denial": denial,
+                            "tool_call_id": tc.id,
+                            "path_scope": loop_state.path_scope,
+                        }),
+                    )?;
+                    let payload = serde_json::json!({
+                        "ok": false,
+                        "denied": true,
+                        "code": code,
+                        "reason": reason,
+                    });
+                    return Ok(ToolStepOutcome::Continue(ChatMessage::tool_result(
+                        &tc.id,
+                        &tc.name,
+                        payload.to_string(),
+                    )));
+                }
+            }
         }
 
         let admission =

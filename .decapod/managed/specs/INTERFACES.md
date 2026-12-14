@@ -24,10 +24,15 @@
 - Unsupported, `unknown_op`, `unsupported_no_recovery`, incompatible-version, or malformed Decapod CLI/RPC envelopes fail closed with `DecapodPortError::Incomplete` (`UNSUPPORTED_OPERATION` / `CONTROL_PLANE_ERROR`), blocking `GovernedRunEngine` before provider inference (`provider_calls == 0`).
 - Validation failures emit `validation.failed` with exact check excerpts and drive bounded autonomous correction; unrecoverable failures terminate cleanly as `Failed` with preserved evidence.
 
-## Typed Hosted/Local Repository Classification (#32)
-- `classify_repo_config_toml` and `inspect_repo_directory_state` (`src/kernel_adapter.rs`) parse `.decapod/config.toml` via typed `toml::Table` inspection rather than substring matching.
-- Canonical (`[repo] backend = "darkmatter"`) and legacy (`[repo] backend = "cloud"`, `backend='cloud'`, `mode = "cloud"`, `[cloud_control_plane]`) hosted selectors produce the identical `RepoDirectoryState::CloudAssociated` refusal (`422 Unprocessable Entity`, `CLOUD_ASSOCIATED_REPO`) across standalone clones and linked git worktrees while leaving `.decapod/config.toml` byte-identical.
+## Typed Hosted/Local Repository Classification & Runtime Parity (#32)
+- `classify_repo_config_toml`, `inspect_repo_directory_state`, and `verify_effective_backend_parity` (`src/kernel_adapter.rs`) parse `.decapod/config.toml` via typed `toml::Table` inspection rather than substring matching.
+- Canonical (`[repo] backend = "darkmatter"`) and legacy (`[repo] backend = "cloud"`, `backend='cloud'`, `mode = "cloud"`, `[cloud_control_plane]`) hosted selectors produce the identical `RepoDirectoryState::CloudAssociated` refusal (`422 Unprocessable Entity`, `CLOUD_ASSOCIATED_REPO`) on `POST /v1/init-repo` and `BACKEND_CONFIGURATION_MISMATCH` (`HostRunState::Blocked` / `409 Conflict`) on governed intent admission and session resumption across standalone clones and linked git worktrees while leaving `.decapod/config.toml` byte-identical.
 - Explicit Local repositories ignore comments and unrelated TOML tables; malformed TOML or conflicting local-vs-hosted selectors fail closed with `RepoDirectoryState::InvalidConfig` (`INVALID_REPO_CONFIG`) without mutating configuration bytes.
+
+## Explicitly Bounded Governed Intent Boundary Contract (#31)
+- `POST /v1/intents` (`SubmitIntentBody` in `src/server.rs`), `StartIntentOptions` (`src/runtime.rs`), and `RunSummary` (`src/host_contract.rs`) carry optional backwards-compatible `expected_base` (immutable commit SHA), `path_scope` (canonical repository-relative path list), and `intent_confirmed` (kept distinct from `plan_approved` and Decapod mutation authority), alongside `IntentBoundarySpec` and `AdmittedBoundaryVerification`.
+- Both `NativeDecapodAdapter` and `ProcessDecapodAdapter` implement `create_and_claim_task_with_scope`, `ensure_isolated_worktree_with_scope`, `resolve_accepted_base`, `read_task_scope`, and `verify_admitted_boundary` (`src/kernel_adapter.rs`), establishing bounded Decapod task scope natively and verifying the admitted work unit against the requested base and scope before any inference or repository edit.
+- Precondition failures return typed `BASE_MISMATCH`, `INADMISSIBLE_PATH_SCOPE`, `PRECONDITION_UNVERIFIABLE`, `INTENT_CONFIRMATION_REQUIRED`, or `SCOPE_ESCAPE` denials with zero provider turns and zero repository mutations; legacy callers omitting these fields retain existing contract semantics.
 
 ## Observation Publication Obligation Contract (#33)
 - `pincher.host.v1` adds typed observation publication events (`observation.publication.pending`, `observation.publication.verified`, `observation.publication.unknown`, `observation.publication.failed`, `observation.publication.recovered`) and `ObservationPublicationReceipt` / `ObservationPublicationDisposition` / `ObservationCoverageStatus` (`src/host_contract.rs`).
@@ -63,7 +68,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (10 files)
+- Repository signal fingerprint: `bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (11 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

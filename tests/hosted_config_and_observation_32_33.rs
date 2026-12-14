@@ -1,15 +1,16 @@
 use axum::http::StatusCode;
 use pincher::host_contract::{
-    HostEvent, HostFreshness, HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION, InitRepoReceipt,
-    ObservationCoverageStatus, ObservationPublicationDisposition, ObservationPublicationReceipt,
-    ObservationPublicationTransition, RepoBackendClassification, RepoDirectoryState, RunEventStore,
-    event_types, reconcile_observation_publication_receipt,
+    HostEvent, HostFreshness, HostRunState, HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION,
+    InitRepoReceipt, ObservationCoverageStatus, ObservationPublicationDisposition,
+    ObservationPublicationReceipt, ObservationPublicationTransition, RepoBackendClassification,
+    RepoDirectoryState, RunEventStore, event_types, reconcile_observation_publication_receipt,
 };
 use pincher::kernel_adapter::{
     NativeDecapodAdapter, classify_repo_config_toml, inspect_repo_directory_state,
+    verify_effective_backend_parity,
 };
-use pincher::provider::{ScriptedProvider, SecretString};
-use pincher::runtime::PincherRuntime;
+use pincher::provider::{ScriptedProvider, ScriptedTurn, SecretString};
+use pincher::runtime::{PincherRuntime, StartIntentOptions};
 use pincher::server::{ServerState, serve_on_listener};
 use std::fs;
 use std::path::Path;
@@ -472,4 +473,125 @@ fn observation_publication_reconciliation_enforces_idempotency_freshness_retries
     );
     assert!(event_types::ALL.contains(&event_types::OBSERVATION_PUBLICATION_PENDING));
     assert!(event_types::ALL.contains(&event_types::OBSERVATION_PUBLICATION_RECOVERED));
+}
+
+#[tokio::test]
+async fn runtime_handoff_and_resumed_sessions_enforce_backend_parity_before_mutation_32() {
+    let canonical_hosted =
+        make_git_repo_with_config("schema_version = \"1.0.0\"\n[repo]\nbackend = \"darkmatter\"\n");
+    let legacy_hosted = make_git_repo_with_config("[repo]\nbackend='cloud'\n");
+    let local_repo = make_git_repo_with_config("[repo]\nbackend = \"local\"\n");
+
+    // Linked git worktree of canonical hosted repo must also refuse local backend routing.
+    let wt_parent = TempDir::new().unwrap();
+    let hosted_wt = wt_parent.path().join("hosted-wt-runtime");
+    assert!(
+        Command::new("git")
+            .current_dir(canonical_hosted.path())
+            .args([
+                "worktree",
+                "add",
+                "-b",
+                "agent/test/hosted-wt-runtime",
+                hosted_wt.to_str().unwrap(),
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // Direct parity checks: hosted -> local rejected, local -> hosted rejected, local -> local ok.
+    let err_canon =
+        verify_effective_backend_parity(canonical_hosted.path(), RepoBackendClassification::Local)
+            .expect_err("hosted canonical must reject local backend");
+    assert_eq!(err_canon.0, "BACKEND_CONFIGURATION_MISMATCH");
+
+    let err_wt = verify_effective_backend_parity(&hosted_wt, RepoBackendClassification::Local)
+        .expect_err("hosted worktree must reject local backend");
+    assert_eq!(err_wt.0, "BACKEND_CONFIGURATION_MISMATCH");
+
+    let err_legacy =
+        verify_effective_backend_parity(legacy_hosted.path(), RepoBackendClassification::Local)
+            .expect_err("hosted legacy must reject local backend");
+    assert_eq!(err_legacy.0, "BACKEND_CONFIGURATION_MISMATCH");
+
+    let err_local_to_hosted = verify_effective_backend_parity(
+        local_repo.path(),
+        RepoBackendClassification::HostedCanonical,
+    )
+    .expect_err("explicit local must reject hosted override");
+    assert_eq!(err_local_to_hosted.0, "BACKEND_CONFIGURATION_MISMATCH");
+
+    let ok_local =
+        verify_effective_backend_parity(local_repo.path(), RepoBackendClassification::Local)
+            .expect("explicit local matches local");
+    assert_eq!(
+        ok_local.configured_backend,
+        RepoBackendClassification::Local
+    );
+
+    // Governed runtime refuses canonical hosted, legacy hosted, and hosted worktree BEFORE mutation.
+    let cache = TempDir::new().unwrap();
+    let kernel = Arc::new(NativeDecapodAdapter::new("pincher-32-runtime"));
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        ScriptedTurn::Response {
+            deltas: vec!["Local run succeeded".to_string()],
+            tool_calls: vec![],
+        },
+        ScriptedTurn::Response {
+            deltas: vec!["Should not run after config changed to hosted".to_string()],
+            tool_calls: vec![],
+        },
+    ]));
+    let runtime = PincherRuntime::new(
+        kernel,
+        provider,
+        RunEventStore::new(cache.path()),
+        "pincher-32-runtime",
+    );
+
+    for repo_path in [canonical_hosted.path(), legacy_hosted.path(), &hosted_wt] {
+        let cfg_path = repo_path.join(".decapod").join("config.toml");
+        let before = fs::read(&cfg_path).unwrap();
+        let mut opts = StartIntentOptions::new(repo_path, "Attempt governed work on hosted repo");
+        opts.run_project_tests = false;
+        let detail = runtime.run_intent(opts).await.unwrap();
+        assert_eq!(detail.summary.state, HostRunState::Blocked);
+        assert!(detail.summary.todo_id.is_none());
+        assert!(detail.summary.worktree_path.is_none());
+        assert_eq!(
+            detail.denied_actions[0].code,
+            "BACKEND_CONFIGURATION_MISMATCH"
+        );
+        let after = fs::read(&cfg_path).unwrap();
+        assert_eq!(before, after, "hosted config.toml must stay byte-identical");
+    }
+
+    // Resumed session: start cleanly on explicit Local, then switch config to canonical hosted ->
+    // resume_run MUST fail closed with BACKEND_CONFIGURATION_MISMATCH before mutation!
+    let mut local_opts = StartIntentOptions::new(local_repo.path(), "Start local session");
+    local_opts.run_project_tests = false;
+    let local_detail = runtime.run_intent(local_opts).await.unwrap();
+    assert!(local_detail.summary.todo_id.is_some());
+
+    let hosted_cfg = "schema_version = \"1.0.0\"\n[repo]\nbackend = \"darkmatter\"\n";
+    fs::write(
+        local_repo.path().join(".decapod").join("config.toml"),
+        hosted_cfg,
+    )
+    .unwrap();
+    let resume_err = runtime
+        .resume_run(local_repo.path(), &local_detail.summary.run_id, None)
+        .await
+        .expect_err("resumed session must refuse hosted backend mismatch before mutation");
+    assert!(
+        resume_err
+            .to_string()
+            .contains("BACKEND_CONFIGURATION_MISMATCH"),
+        "unexpected resume error: {resume_err}"
+    );
+    assert_eq!(
+        fs::read_to_string(local_repo.path().join(".decapod").join("config.toml")).unwrap(),
+        hosted_cfg
+    );
 }

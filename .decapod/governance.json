@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "fc4e497d02cd9075252e28b433e65d6bd51528e2",
+    "accepted_commit": "e6dd050a3322709d9cc62a3e968d5eb86371e381",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,34 +97,19 @@
     }
   },
   "change": {
-    "id": "change_01M9QWQBFGDK5MBWRS9E1MKQD7",
-    "base_commit": "fc4e497d02cd9075252e28b433e65d6bd51528e2",
+    "id": "change_01M9SWETX3N4FE7BF2CA76DKCA",
+    "base_commit": "e6dd050a3322709d9cc62a3e968d5eb86371e381",
     "target_base": "origin/main"
   },
   "checkpoints": [
     {
-      "id": "ckpt-pincher-32-33",
-      "summary": "Implement typed hosted/local classification (#32) and observation publication receipts (#33)",
-      "input_digest": "sha256:dae995ce872aa544440810ca4c63fde0644dfdc9ba71dfa804f1eace7753dbbd"
-    },
-    {
-      "id": "ckpt-pincher-32-33-reviews",
-      "summary": "Bind canonical spec reviews for Pincher #32/#33",
-      "input_digest": "sha256:1c1ce70d9eb3949c20cbb634e8efaaaa1bcadb2762a360f2d38ca004d1d710f1"
-    },
-    {
-      "id": "ckpt-pincher-0190-refresh",
-      "summary": "Refresh Pincher release-bound entrypoints and manifest to Decapod v0.190.0 (#32, #33)",
-      "input_digest": "sha256:14f3005ede9d537ef7daa397def509d19be8ce1b63548c99cf9aefbdbe225485"
-    },
-    {
-      "id": "ckpt-pincher-0190-reviews",
-      "summary": "Rebind canonical spec reviews after v0.190.0 refresh (#32, #33)",
-      "input_digest": "sha256:b266b6ec4e9eda4c39f52a014c5379f271dfe048bbe9b0e755df76f10c97ac17"
+      "id": "ckpt-pincher-31-32",
+      "summary": "Bind governed intents to expected base and canonical path scope (#31) and enforce runtime/resumed hosted backend parity (#32)",
+      "input_digest": "sha256:86e72d2f71a39075a45baf4bd0f9822826e3ae2db7b7d24427412b0f60116b34"
     }
   ],
   "intents": {
-    "intent:change_01M9QWQBFGDK5MBWRS9E1MKQD7": {
+    "intent:change_01M9SWETX3N4FE7BF2CA76DKCA": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -134,14 +119,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9QWQBFGDK5MBWRS9E1MKQD7",
+      "id": "intent:change_01M9SWETX3N4FE7BF2CA76DKCA",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Surface observation publication receipts and classify canonical vs legacy hosted config (#32, #33)",
-      "refined_intent": "Surface observation publication receipts and classify canonical vs legacy hosted config (#32, #33)",
+      "raw_intent": "Bind governed intents to expected base and path scope (#31) and guard runtime hosted backend parity (#32)",
+      "refined_intent": "Bind governed intents to expected base and path scope (#31) and guard runtime hosted backend parity (#32)",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -154,7 +139,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Surface observation publication receipts and classify canonical vs legacy hosted config (#32, #33)",
+      "intent": "Bind governed intents to expected base and path scope (#31) and guard runtime hosted backend parity (#32)",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -164,64 +149,64 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #32/#33 mitigations against silent hosted misrouting and duplicate/stale observation replay.",
-          "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
-          "reviewed_diff_fingerprint": "e4b8450b78940a84499807582abac7643a5baf59b1574a5dd481a768e6ef1dc1",
-          "spec_material_hash": "011acc3fc4e87a0d6c646ae9db58e90cbc4ec44aa71a013c4c493278e985d1bb"
+          "reason": "Documented pre-admission expected_base and path_scope boundary verification (#31) and pre-mutation effective backend parity guard (#32).",
+          "reviewed_code_fingerprint": "bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad",
+          "reviewed_diff_fingerprint": "539f266e9245c87bdefea056989b70d09fd59201c939d70e28dd7747cb063924",
+          "spec_material_hash": "636918e31da33e2ee4cd9db522142b4e43d13e154db065da06490c608fd5ff60"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #32 typed TOML hosted/local classification and #33 observation publication event/receipt contract.",
-          "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
-          "reviewed_diff_fingerprint": "e4b8450b78940a84499807582abac7643a5baf59b1574a5dd481a768e6ef1dc1",
-          "spec_material_hash": "9875a46a67330db8d2d5f4a703eef66151213b4164a597dcf19da194bbab9b3d"
+          "reason": "Documented bounded governed intent fields (expected_base, path_scope, intent_confirmed), GovernanceKernel boundary methods (#31), and verify_effective_backend_parity (#32).",
+          "reviewed_code_fingerprint": "bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad",
+          "reviewed_diff_fingerprint": "539f266e9245c87bdefea056989b70d09fd59201c939d70e28dd7747cb063924",
+          "spec_material_hash": "39766cc47928d589c0c9d5277a0184d54b25b97df0c6f44d4fd840ed7ac2fbd8"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Local initialization and runtime event store operations unchanged beyond typed classification and additive observation events.",
-          "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
-          "reviewed_diff_fingerprint": "e4b8450b78940a84499807582abac7643a5baf59b1574a5dd481a768e6ef1dc1",
+          "reason": "Operational runbooks and deployment topology are unchanged by additive boundary preconditions and backend parity checks.",
+          "reviewed_code_fingerprint": "bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad",
+          "reviewed_diff_fingerprint": "539f266e9245c87bdefea056989b70d09fd59201c939d70e28dd7747cb063924",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Fail-closed TOML config classification and non-mutating refusal preserve Pincher security and local-only egress invariants.",
-          "reviewed_code_fingerprint": "789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8",
-          "reviewed_diff_fingerprint": "e4b8450b78940a84499807582abac7643a5baf59b1574a5dd481a768e6ef1dc1",
-          "spec_material_hash": "9712c255da22040b1dd12f071ab31587f1bdc93b7dcfd7e67145b8374ebc8ed9"
+          "reason": "Documented path-scope confinement, base mismatch fail-closed rejection (#31), and hosted-vs-local runtime parity enforcement (#32).",
+          "reviewed_code_fingerprint": "bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad",
+          "reviewed_diff_fingerprint": "539f266e9245c87bdefea056989b70d09fd59201c939d70e28dd7747cb063924",
+          "spec_material_hash": "edbca2f63a8d0309c6488f90ec1f4bca2fb594bbfc76060fb15e1939495debb2"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Surface observation publication receipts and classify canonical vs legacy hosted config (#32, #33)",
+      "title": "Bind governed intents to expected base and path scope (#31) and guard runtime hosted backend parity (#32)",
       "todo_ids": [
-        "code_01m9qsc27gkvfgfn"
+        "bugs_01m9swdvr8yhsght"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797172788Z"
+      "updated_at": "1797240210Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:736b5174de0150312d23e7a7dd5e95937c52f1c862676c212bae4a6cbf4f53fe",
+      "artifact_hash": "sha256:7c508648fb016469ec29b3c13aa20f0d5c7d184e0e6836ebbb6b0eada03ef76d",
       "checks": [],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9QWQBFGDK5MBWRS9E1MKQD7",
+            "intent_id": "intent:change_01M9SWETX3N4FE7BF2CA76DKCA",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9QWQBFGDK5MBWRS9E1MKQD7",
+            "intent_id": "intent:change_01M9SWETX3N4FE7BF2CA76DKCA",
             "kind": "refined",
             "sequence": 3
           }
@@ -235,7 +220,7 @@
       "destination": "pull request",
       "evidence": [],
       "inspected_files": [],
-      "intent_id": "intent:change_01M9QWQBFGDK5MBWRS9E1MKQD7",
+      "intent_id": "intent:change_01M9SWETX3N4FE7BF2CA76DKCA",
       "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -243,10 +228,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9QWQBKA98W94YG92765BZ63",
+      "run_id": "branch_01M9SWEV0CFBA3DE6NVR3M93SX",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01m9qsc27gkvfgfn",
+      "task_id": "bugs_01m9swdvr8yhsght",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

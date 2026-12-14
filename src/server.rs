@@ -248,6 +248,12 @@ struct SubmitIntentBody {
     reasoning_effort: Option<String>,
     #[serde(default)]
     egress_scope: Option<EgressScope>,
+    #[serde(default)]
+    expected_base: Option<String>,
+    #[serde(default)]
+    path_scope: Vec<String>,
+    #[serde(default = "default_true")]
+    intent_confirmed: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -550,19 +556,22 @@ async fn handle_submit_intent(
         model: body.model,
         reasoning_effort: body.reasoning_effort,
         required_egress_scope: body.egress_scope,
+        expected_base: body.expected_base,
+        path_scope: body.path_scope,
+        intent_confirmed: body.intent_confirmed,
     };
     let detail = if body.synchronous {
         state
             .runtime
             .run_intent(opts)
             .await
-            .map_err(ApiError::internal)?
+            .map_err(ApiError::from_runtime)?
     } else {
         state
             .runtime
             .start_intent_background(opts)
             .await
-            .map_err(ApiError::internal)?
+            .map_err(ApiError::from_runtime)?
     };
     Ok((
         StatusCode::CREATED,

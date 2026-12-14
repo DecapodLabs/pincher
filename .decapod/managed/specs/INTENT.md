@@ -41,6 +41,8 @@ Pincher (`v0.3.2`, implementing `#28` session-native autonomous engineering with
 - [x] Concrete Decapod adapter envelope conformance (`#7`): all six `DecapodControlPlane` methods (`validate_custody`, `resolve_context`, `evaluate_interlocks`, `approval_status`, `validate`, `obtain_proof`) are proven against versioned positive/negative fixtures (`fixtures/decapod_envelopes_v0_180_4/`) and live released external `decapod` vs compiled-in `decapod_kernel` parity tests (`tests/adapter_envelope_conformance.rs`), replacing stubbed interlock/approval returns with live `assurance.evaluate`/`AssuranceEngine` and `policy.grant.explain`/`evaluate_effective_grant` + `govern plan status` translation, returning typed `DecapodPortError::Incomplete` on unsupported/malformed envelopes, and proving `provider_calls == 0` on every custody, context, interlock, or approval failure.
 - [x] Compiled-in Decapod library seam through the governed-run port (`#12`, `#2273`): `NativeDecapodControlPlane` and `pincher probe --transport native` pass full binary-free E2E lifecycle (discovery -> authorized Local init -> session -> custody -> scoped context -> real failed check -> repair & checkpoint -> fresh exact-candidate validation & `obtain_proof` -> `RunOutcome::Ready`), negative controls (denied custody, stale dirty/moved-HEAD evidence, competing claims, incompatible kernel version `=99.0.0`, cooperative cancellation, cold resume), documented per-run / per-consequential-action / per-exact-candidate operation sequencing (`governed_run_operation_sequence`), and Native-vs-Process parity (`ProcessDecapodControlPlane`) against the same canonical `.decapod/` state (`tests/native_decapod_control_plane_12.rs`).
 - [x] `RequestMode::ReadOnly` refuses all mutating tools (`READ_ONLY_INQUIRY_MUTATION_DENIED`), `SelectionContext` injects read-only orientation only, `GET /v1/inbox` returns a deduplicated portfolio attention inbox, `GET /v1/models` discovers live/local models with honest reasoning capabilities (`#15`), and `POST /v1/init-repo` executes canonical local `decapod init` with verified readback (`#16`).
+- [x] Explicitly bounded governed intents (`#31`): `StartIntentOptions`, `SubmitIntentBody`, `RunSummary`, `NativeDecapodAdapter`, and `ProcessDecapodAdapter` carry optional `expected_base`, canonical repository-relative `path_scope`, and distinct `intent_confirmed` preconditions (`IntentBoundarySpec`, `AdmittedBoundaryVerification`), establishing task scope natively in Decapod, verifying the admitted task and worktree base before inference or edits, denying out-of-scope writes (`SCOPE_ESCAPE`), failing closed before inference on stale bases (`BASE_MISMATCH`), inadmissible paths (`INADMISSIBLE_PATH_SCOPE`), or unconfirmed intents (`INTENT_CONFIRMATION_REQUIRED`), and preserving legacy behavior when omitted (`tests/bounded_governed_intent_31.rs`).
+- [x] Runtime and resumed-session hosted/local backend parity (`#32`): `verify_effective_backend_parity` (`src/kernel_adapter.rs`) compares Pincher's effective backend against typed TOML repository classification across standalone clones, linked git worktrees, and resumed sessions before any mutation, failing closed with `BACKEND_CONFIGURATION_MISMATCH` or `INVALID_REPO_CONFIG` without modifying `.decapod/config.toml` (`tests/hosted_config_and_observation_32_33.rs`).
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -64,15 +66,15 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 43 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (28), `tests/` (10)
-- Core modules: 10 | Workflows: 1 | Integration targets: 10
+- Tracked significant codebase files: 44 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (28), `tests/` (11)
+- Core modules: 10 | Workflows: 1 | Integration targets: 11
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `789cc1b8d06e6eb23b608e74c911a9074ae65a7628a582905da99845a68c85c8`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (10 files)
+- Repository signal fingerprint: `bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (11 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
