@@ -442,24 +442,33 @@ pub fn reconcile_observation_publication_receipt(
             reason_code: "OBSERVATION_PUBLICATION_CANCELLED".to_string(),
         };
     }
-    if receipt.disposition.is_satisfied() && receipt.readback_verified {
-        return ObservationPublicationTransition::SkipAlreadyVerified {
+    let accepted = accepted_commit_sha.trim();
+    let receipt_commit = receipt.commit_sha.trim();
+    if accepted.is_empty() || receipt_commit.is_empty() {
+        return ObservationPublicationTransition::BoundedStop {
             obligation_id: receipt.obligation_id.clone(),
+            reason_code: "OBSERVATION_COMMIT_MISSING".to_string(),
         };
     }
-    let accepted = accepted_commit_sha.trim();
-    if !accepted.is_empty() && receipt.commit_sha.trim() != accepted {
+    // Check staleness BEFORE SkipAlreadyVerified so a verified receipt for an older
+    // commit NEVER suppresses publication or readback for a newer accepted commit.
+    if !receipt_commit.eq_ignore_ascii_case(accepted) {
         return ObservationPublicationTransition::RejectStaleContext {
             obligation_id: receipt.obligation_id.clone(),
             receipt_commit_sha: receipt.commit_sha.clone(),
             accepted_commit_sha: accepted.to_string(),
         };
     }
-    if receipt.disposition == ObservationPublicationDisposition::PublishedUnverified {
-        return ObservationPublicationTransition::VerifyReadbackOnly {
+    if receipt.disposition.is_satisfied()
+        && receipt.readback_verified
+        && receipt.coverage == ObservationCoverageStatus::Complete
+    {
+        return ObservationPublicationTransition::SkipAlreadyVerified {
             obligation_id: receipt.obligation_id.clone(),
         };
     }
+    // Enforce bounded retry budget BEFORE readback/publish branches so
+    // PublishedUnverified cannot spin indefinitely.
     let max_attempts = receipt.max_attempts.max(1);
     if receipt.attempt_count >= max_attempts {
         return ObservationPublicationTransition::BoundedStop {
@@ -468,6 +477,17 @@ pub fn reconcile_observation_publication_receipt(
                 .reason_code
                 .clone()
                 .unwrap_or_else(|| "OBSERVATION_RETRY_BUDGET_EXHAUSTED".to_string()),
+        };
+    }
+    if matches!(
+        receipt.disposition,
+        ObservationPublicationDisposition::PublishedUnverified
+            | ObservationPublicationDisposition::InFlight
+            | ObservationPublicationDisposition::Unknown
+    ) || (receipt.disposition.is_satisfied() && !receipt.readback_verified)
+    {
+        return ObservationPublicationTransition::VerifyReadbackOnly {
+            obligation_id: receipt.obligation_id.clone(),
         };
     }
     ObservationPublicationTransition::ResumePublish {
@@ -796,7 +816,8 @@ where
 {
     let val: Option<serde_json::Value> = Option::deserialize(deserializer)?;
     let Some(v) = val else {
-        return Ok(HostFreshness::Fresh);
+        // Explicit JSON null freshness must NEVER coerce to Fresh.
+        return Ok(HostFreshness::Unavailable);
     };
     match v {
         serde_json::Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
@@ -1095,11 +1116,22 @@ impl ComparisonContext {
             ));
         }
         for (side_name, side) in [("before", &mut self.before), ("after", &mut self.after)] {
-            if side.repo_id.trim().is_empty() || side.entity_id.trim().is_empty() {
+            if side.repo_id.trim().is_empty()
+                || side.entity_id.trim().is_empty()
+                || side.entity_kind.trim().is_empty()
+            {
                 return Err((
                     "INVALID_COMPARISON_CONTEXT".to_string(),
                     format!(
-                        "INVALID_COMPARISON_CONTEXT: {side_name} side requires non-empty repo_id and entity_id"
+                        "INVALID_COMPARISON_CONTEXT: {side_name} side requires non-empty repo_id, entity_kind, and entity_id"
+                    ),
+                ));
+            }
+            if side.source_refs.iter().any(|r| r.trim().is_empty()) {
+                return Err((
+                    "INVALID_COMPARISON_CONTEXT".to_string(),
+                    format!(
+                        "INVALID_COMPARISON_CONTEXT: {side_name} side source_refs must not contain empty or whitespace-only references"
                     ),
                 ));
             }
@@ -1143,7 +1175,11 @@ impl ComparisonContext {
 
     /// Strict upper bound on verdict completeness permitted by bound inputs (#30).
     pub fn max_verdict_completeness(&self) -> ComparisonVerdictCompleteness {
-        if !self.before.available || !self.after.available {
+        if !self.before.available
+            || !self.after.available
+            || self.before.freshness == HostFreshness::Unavailable
+            || self.after.freshness == HostFreshness::Unavailable
+        {
             return ComparisonVerdictCompleteness::Inconclusive;
         }
         if self.before.coverage == ComparisonCoverage::Unsupported
@@ -1160,6 +1196,8 @@ impl ComparisonContext {
             || self.after.is_truncated()
             || self.before.coverage != ComparisonCoverage::Complete
             || self.after.coverage != ComparisonCoverage::Complete
+            || self.before.freshness == HostFreshness::Stale
+            || self.after.freshness == HostFreshness::Stale
         {
             return ComparisonVerdictCompleteness::Partial;
         }
@@ -1239,11 +1277,46 @@ impl ComparisonContext {
     /// when both sides share identical labels or filenames (#30).
     pub fn build_side_bound_citations(&self) -> Vec<ComparisonCitation> {
         let mut out = Vec::new();
+        let fp_prefix: String = self.pair_fingerprint.chars().take(12).collect();
         for side in [&self.before, &self.after] {
             let role_prefix = side.role.as_str();
+            let side_resolvable =
+                side.available && !matches!(side.freshness, HostFreshness::Unavailable);
+            let side_limitation = |include_trunc: bool| -> Option<String> {
+                if !side.available {
+                    side.unavailable_reason
+                        .clone()
+                        .or_else(|| Some("side unavailable".to_string()))
+                } else if matches!(side.freshness, HostFreshness::Unavailable) {
+                    side.unavailable_reason
+                        .clone()
+                        .or_else(|| Some("side freshness unavailable".to_string()))
+                } else if matches!(side.freshness, HostFreshness::Stale) {
+                    Some("side evidence is stale relative to current revision".to_string())
+                } else if side.coverage == ComparisonCoverage::Unsupported {
+                    Some("source-led evidence unsupported; read-only fallback used".to_string())
+                } else if side.coverage == ComparisonCoverage::Missing {
+                    Some("side evidence coverage is missing".to_string())
+                } else if include_trunc && side.is_truncated() {
+                    Some(format!(
+                        "reference list truncated ({}/{})",
+                        side.source_refs
+                            .len()
+                            .min(MAX_COMPARISON_SOURCE_REFS_SUMMARY),
+                        side.total_source_refs.max(side.source_refs.len())
+                    ))
+                } else if side.coverage == ComparisonCoverage::Partial {
+                    Some("side evidence coverage is partial".to_string())
+                } else {
+                    None
+                }
+            };
             if side.source_refs.is_empty() {
                 out.push(ComparisonCitation {
-                    citation_id: format!("cit_{}_{}_0", self.comparison_id, role_prefix),
+                    citation_id: format!(
+                        "cit_{}_{}_{}_0",
+                        self.comparison_id, fp_prefix, role_prefix
+                    ),
                     side: side.role,
                     repo_id: side.repo_id.clone(),
                     revision: side.revision.clone(),
@@ -1251,23 +1324,18 @@ impl ComparisonContext {
                     entity_id: side.entity_id.clone(),
                     label: side.label.clone(),
                     path_or_ref: format!("{}:{}", side.entity_kind, side.entity_id),
-                    resolvable: side.available,
+                    resolvable: side_resolvable,
                     superseded: matches!(side.freshness, HostFreshness::Stale),
-                    limitation: if !side.available {
-                        side.unavailable_reason
-                            .clone()
-                            .or_else(|| Some("side unavailable".to_string()))
-                    } else if side.coverage == ComparisonCoverage::Unsupported {
-                        Some("source-led evidence unsupported; read-only fallback used".to_string())
-                    } else {
-                        None
-                    },
+                    limitation: side_limitation(false),
                     source_type: HostSourceType::Pincher,
                 });
             } else {
                 for (idx, path_ref) in side.source_refs.iter().enumerate() {
                     out.push(ComparisonCitation {
-                        citation_id: format!("cit_{}_{}_{idx}", self.comparison_id, role_prefix),
+                        citation_id: format!(
+                            "cit_{}_{}_{}_{idx}",
+                            self.comparison_id, fp_prefix, role_prefix
+                        ),
                         side: side.role,
                         repo_id: side.repo_id.clone(),
                         revision: side.revision.clone(),
@@ -1275,23 +1343,9 @@ impl ComparisonContext {
                         entity_id: side.entity_id.clone(),
                         label: side.label.clone(),
                         path_or_ref: redact_secrets(path_ref),
-                        resolvable: side.available,
+                        resolvable: side_resolvable,
                         superseded: matches!(side.freshness, HostFreshness::Stale),
-                        limitation: if !side.available {
-                            side.unavailable_reason
-                                .clone()
-                                .or_else(|| Some("side unavailable".to_string()))
-                        } else if side.is_truncated() {
-                            Some(format!(
-                                "reference list truncated ({}/{})",
-                                side.source_refs
-                                    .len()
-                                    .min(MAX_COMPARISON_SOURCE_REFS_SUMMARY),
-                                side.total_source_refs.max(side.source_refs.len())
-                            ))
-                        } else {
-                            None
-                        },
+                        limitation: side_limitation(true),
                         source_type: HostSourceType::Pincher,
                     });
                 }
@@ -1395,6 +1449,19 @@ pub enum ProgressDeltaKind {
     NoProgressUnchangedRetry,
 }
 
+fn deserialize_non_readiness_flag<'de, D>(deserializer: D) -> std::result::Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = bool::deserialize(deserializer)?;
+    if val {
+        return Err(serde::de::Error::custom(
+            "READINESS_ESCALATION_DENIED: observational records and independent assessments never grant readiness",
+        ));
+    }
+    Ok(false)
+}
+
 /// Typed progress observation envelope emitted via `progress.observed` (#33).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressObservation {
@@ -1409,6 +1476,7 @@ pub struct ProgressObservation {
     #[serde(default)]
     pub limitations: Vec<String>,
     /// Observational records NEVER grant readiness.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
     pub grants_readiness: bool,
 }
 
@@ -1451,40 +1519,38 @@ pub struct IndependentAssessment {
     pub evidence_refs: Vec<String>,
     #[serde(default)]
     pub limitations: Vec<String>,
+    /// Optional canonical supersession target when replacing an earlier assessment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersedes_assessment_id: Option<String>,
     /// Assessments NEVER self-grant readiness; Decapod alone supplies proof truth.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
     pub grants_readiness: bool,
 }
 
 /// Qualify whether a turn/attempt produced real material progress vs an unchanged retry (#33).
 pub fn qualify_progress_delta(
-    previous_fingerprint: Option<&str>,
-    current_fingerprint: &str,
+    _previous_fingerprint: Option<&str>,
+    _current_fingerprint: &str,
     has_new_verified_fact: bool,
     closed_criterion: bool,
     revised_decision: bool,
     new_blocker: bool,
 ) -> ProgressDeltaKind {
-    if previous_fingerprint == Some(current_fingerprint)
-        && !has_new_verified_fact
-        && !closed_criterion
-        && !revised_decision
-        && !new_blocker
-    {
-        return ProgressDeltaKind::NoProgressUnchangedRetry;
-    }
     if closed_criterion {
         ProgressDeltaKind::CriterionClosed
     } else if revised_decision {
         ProgressDeltaKind::AuthorizedDecisionRevised
     } else if new_blocker {
         ProgressDeltaKind::ConcreteNewBlocker
-    } else {
+    } else if has_new_verified_fact {
         ProgressDeltaKind::NewVerifiedFact
+    } else {
+        ProgressDeltaKind::NoProgressUnchangedRetry
     }
 }
 
 /// Reconcile bounded context renewal against live canonical custody & revisions (#33).
-/// Rejects outdated context when worktree HEAD or accepted base drifted unexpectedly.
+/// Rejects outdated or unverifiable context when worktree HEAD or accepted base drifted or disappeared.
 #[allow(clippy::too_many_arguments)]
 pub fn reconcile_context_renewal(
     renewal_id: impl Into<String>,
@@ -1500,29 +1566,53 @@ pub fn reconcile_context_renewal(
     skipped_completed_effects: usize,
 ) -> ContextRenewalSnapshot {
     let mut stale_reason = None;
-    if let (Some(exp), Some(live)) = (expected_base_sha, live_accepted_base_sha)
-        && !exp.trim().is_empty()
-        && !live.trim().is_empty()
-        && !exp.eq_ignore_ascii_case(live)
+    let exp_base = expected_base_sha.map(str::trim).filter(|s| !s.is_empty());
+    let live_base = live_accepted_base_sha
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let rec_head = recorded_head_sha.map(str::trim).filter(|s| !s.is_empty());
+    let live_head = live_worktree_head_sha
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if let Some(exp) = exp_base {
+        match live_base {
+            None => {
+                stale_reason = Some(format!(
+                    "STALE_CONTEXT_REJECTED: live accepted base unavailable to verify expected base `{exp}`"
+                ));
+            }
+            Some(live) if !exp.eq_ignore_ascii_case(live) => {
+                stale_reason = Some(format!(
+                    "STALE_CONTEXT_REJECTED: accepted base moved from `{exp}` to `{live}`"
+                ));
+            }
+            _ => {}
+        }
+    }
+    if stale_reason.is_none()
+        && let Some(rec) = rec_head
     {
-        stale_reason = Some(format!(
-            "STALE_CONTEXT_REJECTED: accepted base moved from `{exp}` to `{live}`"
-        ));
-    } else if let (Some(rec), Some(live)) = (recorded_head_sha, live_worktree_head_sha)
-        && !rec.trim().is_empty()
-        && !live.trim().is_empty()
-        && !rec.eq_ignore_ascii_case(live)
-    {
-        stale_reason = Some(format!(
-            "STALE_CONTEXT_REJECTED: worktree HEAD moved externally from `{rec}` to `{live}`"
-        ));
+        match live_head {
+            None => {
+                stale_reason = Some(format!(
+                    "STALE_CONTEXT_REJECTED: live worktree HEAD unavailable to verify recorded HEAD `{rec}`"
+                ));
+            }
+            Some(live) if !rec.eq_ignore_ascii_case(live) => {
+                stale_reason = Some(format!(
+                    "STALE_CONTEXT_REJECTED: worktree HEAD moved externally from `{rec}` to `{live}`"
+                ));
+            }
+            _ => {}
+        }
     }
     ContextRenewalSnapshot {
         renewal_id: renewal_id.into(),
         reason: reason.into(),
         custody_task_id,
-        accepted_base_sha: live_accepted_base_sha.map(str::to_string),
-        worktree_head_sha: live_worktree_head_sha.map(str::to_string),
+        accepted_base_sha: live_base.map(str::to_string),
+        worktree_head_sha: live_head.map(str::to_string),
         path_scope,
         outstanding_criteria,
         verified_evidence_refs,
@@ -2098,6 +2188,8 @@ pub struct RunDetail {
     pub modified_files: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comparisons: Vec<ComparisonTurnRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assessments: Vec<IndependentAssessment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_message: Option<String>,
 }

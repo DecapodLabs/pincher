@@ -1577,6 +1577,7 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
         proofs: vec![],
         modified_files: vec![],
         comparisons: vec![],
+        assessments: vec![],
         last_assistant_message: None,
     };
 

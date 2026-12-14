@@ -1413,6 +1413,11 @@ impl PincherRuntime {
 
     /// Record an independently observed assessment/check without letting the
     /// provider or host grant readiness (#33).
+    ///
+    /// Enforces assessment identity uniqueness, exact-duplicate idempotency,
+    /// canonical supersession (`supersedes_assessment_id`), stale-subject
+    /// applicability downgrade, and `RunDetail::assessments` persistence (so
+    /// explicit abstentions without free-form limitations survive compaction).
     pub fn record_independent_assessment(
         &self,
         repo_path: &Path,
@@ -1420,6 +1425,71 @@ impl PincherRuntime {
         mut assessment: IndependentAssessment,
     ) -> Result<RunDetail> {
         assessment.grants_readiness = false;
+        assessment.assessment_id = assessment.assessment_id.trim().to_string();
+        assessment.kind = assessment.kind.trim().to_string();
+        assessment.result = assessment.result.trim().to_string();
+        assessment.applicability = assessment.applicability.trim().to_string();
+        assessment.subject_sha = assessment
+            .subject_sha
+            .take()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        assessment.criterion = assessment
+            .criterion
+            .take()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        assessment.supersedes_assessment_id = assessment
+            .supersedes_assessment_id
+            .take()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        if assessment.assessment_id.is_empty()
+            || assessment.kind.is_empty()
+            || assessment.result.is_empty()
+        {
+            return Err(RuntimeActionError::bad_request(
+                "INVALID_ASSESSMENT",
+                "INVALID_ASSESSMENT: assessment_id, kind, and result must be non-empty",
+            )
+            .into());
+        }
+        if assessment.evidence_refs.iter().any(|r| r.trim().is_empty()) {
+            return Err(RuntimeActionError::bad_request(
+                "INVALID_ASSESSMENT",
+                "INVALID_ASSESSMENT: evidence_refs must not contain empty or whitespace-only references",
+            )
+            .into());
+        }
+        assessment.evidence_refs = assessment
+            .evidence_refs
+            .into_iter()
+            .map(|r| r.trim().to_string())
+            .collect();
+        assessment.evidence_refs.sort();
+        assessment.evidence_refs.dedup();
+        assessment.limitations = assessment
+            .limitations
+            .into_iter()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        assessment.limitations.sort();
+        assessment.limitations.dedup();
+
+        if assessment.supersedes_assessment_id.as_deref() == Some(assessment.assessment_id.as_str())
+        {
+            return Err(RuntimeActionError::conflict(
+                "ASSESSMENT_SELF_SUPERSESSION",
+                format!(
+                    "ASSESSMENT_SELF_SUPERSESSION: assessment `{}` cannot supersede itself",
+                    assessment.assessment_id
+                ),
+            )
+            .into());
+        }
+
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
@@ -1430,14 +1500,90 @@ impl PincherRuntime {
                 ))
             })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+
+        // Never stamp an assessment for a non-HEAD subject as "current" / Fresh.
+        let mut event_freshness = HostFreshness::Fresh;
+        if let (Some(subj), Some(head)) = (
+            assessment.subject_sha.as_deref(),
+            detail.summary.head_sha.as_deref(),
+        ) && !subj.eq_ignore_ascii_case(head)
+            && assessment.applicability.eq_ignore_ascii_case("current")
+        {
+            assessment.applicability = "historical".to_string();
+            event_freshness = HostFreshness::Stale;
+        }
+
+        // Exact duplicate retry is idempotent: return current detail without emitting a duplicate event.
+        if detail.assessments.iter().any(|existing| {
+            existing.assessment_id == assessment.assessment_id
+                && existing.subject_sha == assessment.subject_sha
+                && existing.criterion == assessment.criterion
+                && existing.kind == assessment.kind
+                && existing.result.eq_ignore_ascii_case(&assessment.result)
+                && existing
+                    .applicability
+                    .eq_ignore_ascii_case(&assessment.applicability)
+                && existing.supersedes_assessment_id == assessment.supersedes_assessment_id
+                && existing.evidence_refs == assessment.evidence_refs
+                && existing.limitations == assessment.limitations
+        }) {
+            return Ok(detail);
+        }
+
+        // Reject reusing the same assessment_id across distinct subjects, criteria, or outcomes.
+        if let Some(existing) = detail
+            .assessments
+            .iter()
+            .find(|a| a.assessment_id == assessment.assessment_id)
+        {
+            return Err(RuntimeActionError::conflict(
+                "ASSESSMENT_IDENTITY_CONFLICT",
+                format!(
+                    "ASSESSMENT_IDENTITY_CONFLICT: assessment_id `{}` already recorded for subject={:?} criterion={:?} result=`{}`",
+                    existing.assessment_id, existing.subject_sha, existing.criterion, existing.result
+                ),
+            )
+            .into());
+        }
+
+        // Reject contradictory active verdicts on the same (subject_sha, criterion) without
+        // an explicit canonical `supersedes_assessment_id` link.
+        let superseded_ids: std::collections::BTreeSet<&str> = detail
+            .assessments
+            .iter()
+            .filter_map(|a| a.supersedes_assessment_id.as_deref())
+            .chain(assessment.supersedes_assessment_id.as_deref())
+            .collect();
+        if assessment.subject_sha.is_some()
+            && assessment.criterion.is_some()
+            && assessment.applicability.eq_ignore_ascii_case("current")
+            && let Some(conflict) = detail.assessments.iter().find(|existing| {
+                !superseded_ids.contains(existing.assessment_id.as_str())
+                    && existing.subject_sha == assessment.subject_sha
+                    && existing.criterion == assessment.criterion
+                    && existing.applicability.eq_ignore_ascii_case("current")
+                    && !existing.result.eq_ignore_ascii_case(&assessment.result)
+            })
+        {
+            return Err(RuntimeActionError::conflict(
+                "ASSESSMENT_CONTRADICTORY_VERDICT",
+                format!(
+                    "ASSESSMENT_CONTRADICTORY_VERDICT: active assessment `{}` already recorded result=`{}` for subject={:?} criterion={:?}; provide supersedes_assessment_id to supersede canonically",
+                    conflict.assessment_id, conflict.result, conflict.subject_sha, conflict.criterion
+                ),
+            )
+            .into());
+        }
+
         let payload = serde_json::to_value(&assessment)?;
+        detail.assessments.push(assessment);
         self.emit(
             &repo_root,
             &mut detail,
             &mut loop_state,
             event_types::ASSESSMENT_OBSERVED,
             HostSourceType::Pincher,
-            HostFreshness::Fresh,
+            event_freshness,
             payload,
         )?;
         self.persist_state(&repo_root, &detail, &loop_state)?;
@@ -1491,8 +1637,16 @@ impl PincherRuntime {
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
 
         // Never silently escalate a read_only run into governed_change unless
-        // the caller explicitly requested governed_change AND Decapod custody exists.
+        // the caller explicitly requested governed_change AND Decapod custody exists,
+        // and never allow governed_change mutations while a read-only comparison is active.
         if let Some(mode) = request_mode {
+            if mode == RequestMode::GovernedChange && loop_state.comparison_context.is_some() {
+                return Err(RuntimeActionError::bad_request(
+                    "COMPARISON_READ_ONLY_REQUIRED",
+                    "COMPARISON_READ_ONLY_REQUIRED: cannot switch a comparison-bound run into governed_change",
+                )
+                .into());
+            }
             if mode == RequestMode::GovernedChange
                 && detail.summary.request_mode == RequestMode::ReadOnly
                 && detail.summary.todo_id.is_none()
@@ -1524,6 +1678,21 @@ impl PincherRuntime {
             let normalized = raw_cmp
                 .normalize_and_validate()
                 .map_err(|(c, m)| RuntimeActionError::bad_request(c, m))?;
+            if let Some(existing_diff) = detail.comparisons.iter().find(|c| {
+                c.comparison_id == normalized.comparison_id
+                    && c.context.pair_fingerprint != normalized.pair_fingerprint
+            }) {
+                return Err(RuntimeActionError::conflict(
+                    "COMPARISON_ID_CONFLICT",
+                    format!(
+                        "COMPARISON_ID_CONFLICT: comparison_id `{}` is already bound to pair_fingerprint `{}` (incoming `{}`)",
+                        normalized.comparison_id,
+                        existing_diff.context.pair_fingerprint,
+                        normalized.pair_fingerprint
+                    ),
+                )
+                .into());
+            }
             let (orientation, truncated) = normalized.to_bounded_orientation_text();
             let verdict = ComparisonTurnRecord::clamp_verdict_completeness(
                 &normalized,
@@ -1727,12 +1896,6 @@ impl PincherRuntime {
         request_mode: Option<RequestMode>,
         selection_context: Option<SelectionContext>,
     ) -> Result<RunDetail> {
-        if let Some(msg) = optional_message {
-            return self
-                .send_message_with_options(repo_path, run_id, msg, request_mode, selection_context)
-                .await;
-        }
-
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
@@ -1754,6 +1917,80 @@ impl PincherRuntime {
                 ),
             )
             .into());
+        }
+
+        // When resuming with an explicit follow-up message on a governed run, still enforce
+        // context renewal / stale worktree HEAD rejection before delegating to send_message!
+        if let Some(msg) = optional_message {
+            let effective_mode = request_mode.unwrap_or(loop_state.request_mode);
+            if effective_mode == RequestMode::GovernedChange
+                && let Some(wt) = detail.summary.worktree_path.as_deref()
+            {
+                let live_base_sha = self
+                    .kernel
+                    .resolve_accepted_base(&repo_root)
+                    .ok()
+                    .map(|(_, sha)| sha);
+                let live_wt_head = git_rev_parse_head(Path::new(wt)).ok();
+                let verified_refs: Vec<String> = detail
+                    .proofs
+                    .iter()
+                    .filter(|p| {
+                        p.verified
+                            && p.proof_applicability == ProofApplicability::Current
+                            && live_wt_head
+                                .as_deref()
+                                .is_some_and(|h| p.candidate_sha.eq_ignore_ascii_case(h))
+                    })
+                    .flat_map(|p| p.evidence_refs.iter().cloned())
+                    .collect();
+                let renewal = reconcile_context_renewal(
+                    format!("ren_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                    "resume_with_message_reconciliation",
+                    detail.summary.todo_id.clone(),
+                    loop_state.expected_base.as_deref(),
+                    live_base_sha.as_deref(),
+                    loop_state
+                        .last_known_head_sha
+                        .as_deref()
+                        .or(detail.summary.head_sha.as_deref()),
+                    live_wt_head.as_deref(),
+                    loop_state.path_scope.clone(),
+                    Vec::new(),
+                    verified_refs,
+                    loop_state.completed_tool_calls.len(),
+                );
+                let renewal_freshness = if renewal.stale_context_rejected {
+                    HostFreshness::Stale
+                } else {
+                    HostFreshness::Fresh
+                };
+                let renewal_payload = serde_json::to_value(&renewal).unwrap_or_default();
+                self.emit(
+                    &repo_root,
+                    &mut detail,
+                    &mut loop_state,
+                    event_types::CONTEXT_RENEWED,
+                    HostSourceType::Decapod,
+                    renewal_freshness,
+                    renewal_payload,
+                )?;
+                if renewal.stale_context_rejected {
+                    let stale_msg = renewal.stale_reason.unwrap_or_else(|| {
+                        "STALE_CONTEXT_REJECTED: worktree or base revision drifted".to_string()
+                    });
+                    detail.summary.freshness = HostFreshness::Stale;
+                    detail.summary.error_message = Some(stale_msg.clone());
+                    let _ = self.persist_state(&repo_root, &detail, &loop_state);
+                    return Err(
+                        RuntimeActionError::conflict("STALE_CONTEXT_REJECTED", stale_msg).into(),
+                    );
+                }
+                self.persist_state(&repo_root, &detail, &loop_state)?;
+            }
+            return self
+                .send_message_with_options(repo_path, run_id, msg, request_mode, selection_context)
+                .await;
         }
 
         // Fail closed: blocked approval can resume ONLY after Decapod/decision consumption records the required approval (#8).
@@ -1884,7 +2121,12 @@ impl PincherRuntime {
                 .and_then(|p| git_rev_parse_head(Path::new(p)).ok());
             let mut verified_refs = Vec::new();
             for p in &detail.proofs {
-                if p.verified {
+                if p.verified
+                    && p.proof_applicability == ProofApplicability::Current
+                    && live_wt_head
+                        .as_deref()
+                        .is_some_and(|h| p.candidate_sha.eq_ignore_ascii_case(h))
+                {
                     verified_refs.extend(p.evidence_refs.iter().cloned());
                 }
             }
@@ -1904,6 +2146,11 @@ impl PincherRuntime {
                 verified_refs,
                 loop_state.completed_tool_calls.len(),
             );
+            let renewal_freshness = if renewal.stale_context_rejected {
+                HostFreshness::Stale
+            } else {
+                HostFreshness::Fresh
+            };
             let renewal_payload = serde_json::to_value(&renewal).unwrap_or_default();
             self.emit(
                 &repo_root,
@@ -1911,13 +2158,14 @@ impl PincherRuntime {
                 &mut loop_state,
                 event_types::CONTEXT_RENEWED,
                 HostSourceType::Decapod,
-                HostFreshness::Fresh,
+                renewal_freshness,
                 renewal_payload,
             )?;
             if renewal.stale_context_rejected {
                 let stale_msg = renewal.stale_reason.unwrap_or_else(|| {
                     "STALE_CONTEXT_REJECTED: worktree or base revision drifted".to_string()
                 });
+                detail.summary.freshness = HostFreshness::Stale;
                 detail.summary.error_message = Some(stale_msg.clone());
                 let _ = self.persist_state(&repo_root, &detail, &loop_state);
                 return Err(
@@ -2317,6 +2565,7 @@ impl PincherRuntime {
             proofs: Vec::new(),
             modified_files: Vec::new(),
             comparisons: Vec::new(),
+            assessments: Vec::new(),
             last_assistant_message: None,
         };
 
