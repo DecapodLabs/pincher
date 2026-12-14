@@ -111,6 +111,11 @@
       "id": "ckpt-pincher-30-33-clippy",
       "summary": "Collapse nested if-let checks in runtime.rs for clippy cleanliness (#30, #33)",
       "input_digest": "sha256:4cf947d8f1caa4ccbf8edbba993a229a5d7b7b5877ed480827432e65017d998e"
+    },
+    {
+      "id": "ckpt-pincher-30-33-resume-order",
+      "summary": "Preserve BASE_MISMATCH before context renewal on resume (#30, #31, #33)",
+      "input_digest": "sha256:2643f3dab8d735b2a850d64a75d03b725c7b1c0fd63042aeec2f5d4fab89c4df"
     }
   ],
   "intents": {
@@ -154,33 +159,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Rebound after collapsible_if clippy fix in src/runtime.rs (#30, #33).",
-          "reviewed_code_fingerprint": "f4b76e3403392c27f5af46468d40c2b032af2f923e6c0f55e27ccb6f7252e1b6",
-          "reviewed_diff_fingerprint": "800789aa89ce88bf8f9aae64104b2b9fa5e2fe0c758041eb061e48dc29f1b8df",
+          "reason": "Rebound after ordering verify_admitted_boundary before context renewal on resume (#30, #31, #33).",
+          "reviewed_code_fingerprint": "ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd",
+          "reviewed_diff_fingerprint": "c91c2bdd7e47a9bb37e2304d72889acd316bb9f53d6284bc6fac8a0738048fe9",
           "spec_material_hash": "e0199924e8e8b6fc79394cb58dd9600296d77fbf2cb177f5f8ad4cf45c337a15"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Rebound after collapsible_if clippy fix in src/runtime.rs (#30, #33).",
-          "reviewed_code_fingerprint": "f4b76e3403392c27f5af46468d40c2b032af2f923e6c0f55e27ccb6f7252e1b6",
-          "reviewed_diff_fingerprint": "800789aa89ce88bf8f9aae64104b2b9fa5e2fe0c758041eb061e48dc29f1b8df",
+          "reason": "Rebound after ordering verify_admitted_boundary before context renewal on resume (#30, #31, #33).",
+          "reviewed_code_fingerprint": "ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd",
+          "reviewed_diff_fingerprint": "c91c2bdd7e47a9bb37e2304d72889acd316bb9f53d6284bc6fac8a0738048fe9",
           "spec_material_hash": "c1951d0726e3618878c3e3728514c28a2d6a41dd82854fb08363e0b82a63d9df"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Rebound after clippy fix; operational runbooks unchanged.",
-          "reviewed_code_fingerprint": "f4b76e3403392c27f5af46468d40c2b032af2f923e6c0f55e27ccb6f7252e1b6",
-          "reviewed_diff_fingerprint": "800789aa89ce88bf8f9aae64104b2b9fa5e2fe0c758041eb061e48dc29f1b8df",
+          "reason": "Rebound after resume precondition ordering fix; operational runbooks unchanged.",
+          "reviewed_code_fingerprint": "ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd",
+          "reviewed_diff_fingerprint": "c91c2bdd7e47a9bb37e2304d72889acd316bb9f53d6284bc6fac8a0738048fe9",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Rebound after collapsible_if clippy fix in src/runtime.rs (#30, #33).",
-          "reviewed_code_fingerprint": "f4b76e3403392c27f5af46468d40c2b032af2f923e6c0f55e27ccb6f7252e1b6",
-          "reviewed_diff_fingerprint": "800789aa89ce88bf8f9aae64104b2b9fa5e2fe0c758041eb061e48dc29f1b8df",
+          "reason": "Rebound after ordering verify_admitted_boundary before context renewal on resume (#30, #31, #33).",
+          "reviewed_code_fingerprint": "ff2eeded029147d0b17966e603867fd7804d6fb344689cd916cde3ef43a04bfd",
+          "reviewed_diff_fingerprint": "c91c2bdd7e47a9bb37e2304d72889acd316bb9f53d6284bc6fac8a0738048fe9",
           "spec_material_hash": "b6329324a9384fe6fe92c518474874a4b9ef8cc398993072573c21334b68210e"
         }
       ],
@@ -192,7 +197,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797244605Z"
+      "updated_at": "1797246102Z"
     },
     "trajectory": {
       "active_boundaries": [

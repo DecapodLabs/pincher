@@ -1846,6 +1846,31 @@ impl PincherRuntime {
             }
             self.ensure_worktree_for_resume(&repo_root, &mut detail)?;
 
+            // Verify explicit bounded intent preconditions (#31) first so BASE_MISMATCH
+            // is preserved when accepted base advanced past expected_base.
+            if loop_state.expected_base.is_some() || !loop_state.path_scope.is_empty() {
+                if let (Some(wt_str), Some(tid)) = (
+                    detail.summary.worktree_path.as_deref(),
+                    detail.summary.todo_id.as_deref(),
+                ) {
+                    if let Err((code, reason)) = self.kernel.verify_admitted_boundary(
+                        &repo_root,
+                        Path::new(wt_str),
+                        tid,
+                        loop_state.expected_base.as_deref(),
+                        &loop_state.path_scope,
+                    ) {
+                        return Err(RuntimeActionError::conflict(code, reason).into());
+                    }
+                } else {
+                    return Err(RuntimeActionError::conflict(
+                        "PRECONDITION_UNVERIFIABLE",
+                        "PRECONDITION_UNVERIFIABLE: missing worktree or task custody for bounded intent continuation",
+                    )
+                    .into());
+                }
+            }
+
             // Reconcile bounded context renewal against live custody and revisions (#33).
             let live_base_sha = self
                 .kernel
@@ -1898,29 +1923,6 @@ impl PincherRuntime {
                 return Err(
                     RuntimeActionError::conflict("STALE_CONTEXT_REJECTED", stale_msg).into(),
                 );
-            }
-
-            if loop_state.expected_base.is_some() || !loop_state.path_scope.is_empty() {
-                if let (Some(wt_str), Some(tid)) = (
-                    detail.summary.worktree_path.as_deref(),
-                    detail.summary.todo_id.as_deref(),
-                ) {
-                    if let Err((code, reason)) = self.kernel.verify_admitted_boundary(
-                        &repo_root,
-                        Path::new(wt_str),
-                        tid,
-                        loop_state.expected_base.as_deref(),
-                        &loop_state.path_scope,
-                    ) {
-                        return Err(RuntimeActionError::conflict(code, reason).into());
-                    }
-                } else {
-                    return Err(RuntimeActionError::conflict(
-                        "PRECONDITION_UNVERIFIABLE",
-                        "PRECONDITION_UNVERIFIABLE: missing worktree or task custody for bounded intent continuation",
-                    )
-                    .into());
-                }
             }
         }
         self.transition_state(
