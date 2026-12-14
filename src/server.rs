@@ -11,7 +11,7 @@ use crate::host_contract::{
     ComparisonContext, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt,
     ModelCatalogSnapshot, RequestMode, SelectionContext, redact_secrets,
 };
-use crate::kernel_adapter::CloudDecisionEvidence;
+use crate::kernel_adapter::{CloudDecisionEvidence, validate_decapod_todo_id};
 use crate::provider::{
     OpenAiCompatibleProvider, ProviderStatus, ProviderUpdateRequest, SecretString,
 };
@@ -169,6 +169,7 @@ impl ApiError {
                 RuntimeActionErrorKind::BadRequest => StatusCode::BAD_REQUEST,
                 RuntimeActionErrorKind::Conflict => StatusCode::CONFLICT,
                 RuntimeActionErrorKind::Forbidden => StatusCode::FORBIDDEN,
+                RuntimeActionErrorKind::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             };
             return Self {
                 status,
@@ -256,6 +257,8 @@ struct SubmitIntentBody {
     path_scope: Vec<String>,
     #[serde(default = "default_true")]
     intent_confirmed: bool,
+    #[serde(default)]
+    todo_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -547,6 +550,12 @@ async fn handle_submit_intent(
     if body.intent.trim().is_empty() {
         return Err(ApiError::bad_request("intent must not be empty"));
     }
+    let validated_todo_id = match body.todo_id.as_deref() {
+        Some(raw) => Some(validate_decapod_todo_id(raw).map_err(|e| {
+            ApiError::from_runtime(RuntimeActionError::from_todo_binding(&e).into())
+        })?),
+        None => None,
+    };
     let opts = StartIntentOptions {
         repo_path: repo,
         intent: body.intent,
@@ -564,6 +573,7 @@ async fn handle_submit_intent(
         expected_base: body.expected_base,
         path_scope: body.path_scope,
         intent_confirmed: body.intent_confirmed,
+        todo_id: validated_todo_id,
     };
     let detail = if body.synchronous {
         state

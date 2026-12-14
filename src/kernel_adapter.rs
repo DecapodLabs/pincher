@@ -324,6 +324,139 @@ pub type CloudDecisionVerifier = Arc<
         + Sync,
 >;
 
+/// Typed fail-closed error returned when validating or binding an intent run
+/// to an existing Decapod todo ID (#37).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TodoBindingError {
+    InvalidFormat(String),
+    NotFound {
+        todo_id: String,
+        reason: String,
+    },
+    NotOpen {
+        todo_id: String,
+        status: String,
+    },
+    AlreadyClaimed {
+        todo_id: String,
+        owner: String,
+    },
+    BackendMismatch {
+        code: String,
+        reason: String,
+    },
+    BackendUnavailable {
+        reason: String,
+        operation_id: Option<String>,
+    },
+}
+
+impl fmt::Display for TodoBindingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidFormat(msg) => write!(f, "INVALID_TODO_ID: {msg}"),
+            Self::NotFound { reason, .. } => write!(f, "TODO_NOT_FOUND: {reason}"),
+            Self::NotOpen { todo_id, status } => write!(
+                f,
+                "TODO_NOT_OPEN: Decapod todo `{todo_id}` has status `{status}` and cannot be bound to a new governed run"
+            ),
+            Self::AlreadyClaimed { todo_id, owner } => write!(
+                f,
+                "TODO_ALREADY_CLAIMED: Decapod todo `{todo_id}` is already exclusively claimed by `{owner}`"
+            ),
+            Self::BackendMismatch { code, reason } => write!(f, "{code}: {reason}"),
+            Self::BackendUnavailable {
+                reason,
+                operation_id: Some(op),
+            } => write!(f, "TODO_BACKEND_UNAVAILABLE: {reason} [operation_id={op}]"),
+            Self::BackendUnavailable {
+                reason,
+                operation_id: None,
+            } => write!(f, "TODO_BACKEND_UNAVAILABLE: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for TodoBindingError {}
+
+/// Strictly validate a caller-supplied Decapod todo ID before any backend lookup (#37).
+///
+/// Rejects empty, whitespace-containing, control-character, flag-like (`-...`),
+/// path-traversal, or malformed identifiers fail-closed.
+pub fn validate_decapod_todo_id(raw: &str) -> std::result::Result<String, TodoBindingError> {
+    if raw.is_empty() {
+        return Err(TodoBindingError::InvalidFormat(
+            "todo_id must not be empty".to_string(),
+        ));
+    }
+    if raw.len() < 3 || raw.len() > 128 {
+        return Err(TodoBindingError::InvalidFormat(
+            "todo_id length must be between 3 and 128 characters".to_string(),
+        ));
+    }
+    if raw.starts_with('-') || raw.starts_with('.') || raw.starts_with('_') {
+        return Err(TodoBindingError::InvalidFormat(
+            "todo_id must start with an ASCII letter or digit (flag-like or leading-punctuation IDs are rejected)".to_string(),
+        ));
+    }
+    if raw.contains("..") {
+        return Err(TodoBindingError::InvalidFormat(
+            "todo_id must not contain path traversal sequences".to_string(),
+        ));
+    }
+    if raw.chars().any(|ch| {
+        ch.is_whitespace()
+            || ch.is_control()
+            || !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+    }) {
+        return Err(TodoBindingError::InvalidFormat(
+            "todo_id may contain only ASCII letters, digits, `_`, and `-` without whitespace"
+                .to_string(),
+        ));
+    }
+    Ok(raw.to_string())
+}
+
+fn is_closed_todo_status(status: &str) -> bool {
+    matches!(
+        status.trim().to_ascii_lowercase().as_str(),
+        "done" | "completed" | "closed" | "archived"
+    )
+}
+
+fn extract_operation_id_from_text(text: &str) -> Option<String> {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(text.trim()) {
+        for ptr in [
+            "/operation_id",
+            "/error/operation_id",
+            "/result/operation_id",
+            "/data/operation_id",
+        ] {
+            if let Some(op) = val
+                .pointer(ptr)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return Some(op.to_string());
+            }
+        }
+    }
+    for prefix in ["--operation-id ", "operation_id=", "operation_id: "] {
+        if let Some(idx) = text.find(prefix) {
+            let rest = text[idx + prefix.len()..].trim_start();
+            let op: String = rest
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.'))
+                .collect();
+            if !op.is_empty() {
+                return Some(op);
+            }
+        }
+    }
+    None
+}
+
 /// Core governance kernel interface consumed by Pincher's autonomous runtime.
 pub trait GovernanceKernel: Send + Sync {
     fn transport(&self) -> GovernanceTransport;
@@ -456,6 +589,36 @@ pub trait GovernanceKernel: Send + Sync {
     ) -> Result<TaskHandle> {
         let _ = path_scope;
         self.create_and_claim_task(repo_root, agent_id, title, intent)
+    }
+
+    /// Verify that an externally authored Decapod todo exists in the repository's
+    /// elected backend without creating a duplicate task or falling back silently
+    /// to local SQLite (#37).
+    fn verify_existing_task(&self, _repo_root: &Path, task_id: &str) -> Result<TaskHandle> {
+        validate_decapod_todo_id(task_id)?;
+        Err(TodoBindingError::BackendUnavailable {
+            reason: format!(
+                "verify_existing_task for `{task_id}` is not supported by this kernel adapter"
+            ),
+            operation_id: None,
+        }
+        .into())
+    }
+
+    /// Verify and exclusively claim an existing Decapod todo in the repository's
+    /// elected backend instead of creating a duplicate task (#37).
+    fn bind_existing_task(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        _intent: &str,
+    ) -> Result<TaskHandle> {
+        let existing = self.verify_existing_task(repo_root, task_id)?;
+        Ok(TaskHandle {
+            owner: agent_id.to_string(),
+            ..existing
+        })
     }
 
     /// Ensure an isolated Decapod worktree whose governance scope reflects any
@@ -1058,6 +1221,100 @@ impl GovernanceKernel for NativeDecapodAdapter {
             title: title.to_string(),
             owner: agent_id.to_string(),
             status: "open".to_string(),
+        })
+    }
+
+    fn verify_existing_task(&self, repo_root: &Path, task_id: &str) -> Result<TaskHandle> {
+        let valid_id = validate_decapod_todo_id(task_id)?;
+        // Enforce elected backend parity BEFORE touching local SQLite (#32, #37).
+        if let Err((code, reason)) =
+            verify_effective_backend_parity(repo_root, RepoBackendClassification::Local)
+        {
+            return Err(TodoBindingError::BackendMismatch { code, reason }.into());
+        }
+        let store_root = repo_root.join(".decapod").join("data");
+        if !store_root.join("decapod.db").is_file() {
+            return Err(TodoBindingError::NotFound {
+                todo_id: valid_id.clone(),
+                reason: format!(
+                    "Decapod todo `{valid_id}` not found (local Decapod task store is not initialized)"
+                ),
+            }
+            .into());
+        }
+        let task = todo::get_task(&store_root, &valid_id)
+            .map_err(|e| TodoBindingError::BackendUnavailable {
+                reason: format!("native todo.get failed for `{valid_id}`: {e}"),
+                operation_id: None,
+            })?
+            .ok_or_else(|| TodoBindingError::NotFound {
+                todo_id: valid_id.clone(),
+                reason: format!("Decapod todo `{valid_id}` not found in repository"),
+            })?;
+        Ok(TaskHandle {
+            task_id: task.id,
+            title: task.title,
+            owner: task.assigned_to,
+            status: task.status,
+        })
+    }
+
+    fn bind_existing_task(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        intent: &str,
+    ) -> Result<TaskHandle> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        let existing = self.verify_existing_task(repo_root, task_id)?;
+        if is_closed_todo_status(&existing.status) {
+            return Err(TodoBindingError::NotOpen {
+                todo_id: existing.task_id,
+                status: existing.status,
+            }
+            .into());
+        }
+        let current_owner = existing.owner.trim();
+        if !current_owner.is_empty() && current_owner != agent_id.trim() {
+            return Err(TodoBindingError::AlreadyClaimed {
+                todo_id: existing.task_id,
+                owner: current_owner.to_string(),
+            }
+            .into());
+        }
+        let store_root = repo_root.join(".decapod").join("data");
+        todo::claim_task_with_lease(
+            &store_root,
+            &existing.task_id,
+            agent_id,
+            ClaimMode::Exclusive,
+            Some(3600),
+            Some(format!("intent:{}", short_digest(intent))),
+        )
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.to_ascii_lowercase().contains("already claimed")
+                || msg.to_ascii_lowercase().contains("lease")
+            {
+                anyhow::Error::new(TodoBindingError::AlreadyClaimed {
+                    todo_id: existing.task_id.clone(),
+                    owner: if current_owner.is_empty() {
+                        "another agent".to_string()
+                    } else {
+                        current_owner.to_string()
+                    },
+                })
+            } else {
+                anyhow!("native todo.claim failed for `{}`: {msg}", existing.task_id)
+            }
+        })?;
+
+        Ok(TaskHandle {
+            task_id: existing.task_id,
+            title: existing.title,
+            owner: agent_id.to_string(),
+            status: existing.status,
         })
     }
 
@@ -2699,6 +2956,207 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             title: title.to_string(),
             owner: self.agent_id.clone(),
             status: "open".to_string(),
+        })
+    }
+
+    fn verify_existing_task(&self, repo_root: &Path, task_id: &str) -> Result<TaskHandle> {
+        let valid_id = validate_decapod_todo_id(task_id)?;
+        let out = self
+            .base_command(repo_root)
+            .args([
+                "todo",
+                "get",
+                "--format",
+                "json",
+                "--headless",
+                "--id",
+                &valid_id,
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| TodoBindingError::BackendUnavailable {
+                reason: format!("failed to run `decapod todo get --id {valid_id}`: {e}"),
+                operation_id: None,
+            })?;
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if !out.status.success() {
+            let combined = redact_secrets(&format!("{stdout}\n{stderr}"));
+            let lower = combined.to_ascii_lowercase();
+            let op_id = extract_operation_id_from_text(&combined);
+            if lower.contains("not found")
+                || lower.contains("no such task")
+                || lower.contains("does not exist")
+                || lower.contains("todo_not_found")
+            {
+                return Err(TodoBindingError::NotFound {
+                    todo_id: valid_id,
+                    reason: combined.trim().to_string(),
+                }
+                .into());
+            }
+            return Err(TodoBindingError::BackendUnavailable {
+                reason: if combined.trim().is_empty() {
+                    format!(
+                        "process todo.get failed for `{valid_id}` (exit {:?})",
+                        out.status.code()
+                    )
+                } else {
+                    combined.trim().to_string()
+                },
+                operation_id: op_id,
+            }
+            .into());
+        }
+        let val: serde_json::Value =
+            serde_json::from_str(&stdout).map_err(|e| TodoBindingError::BackendUnavailable {
+                reason: format!("invalid JSON from `decapod todo get --id {valid_id}`: {e}"),
+                operation_id: extract_operation_id_from_text(&stdout),
+            })?;
+        if val.get("status").and_then(|v| v.as_str()) == Some("not_found") {
+            return Err(TodoBindingError::NotFound {
+                todo_id: valid_id.clone(),
+                reason: format!("Decapod todo `{valid_id}` not found in repository"),
+            }
+            .into());
+        }
+        if val.get("status").and_then(|v| v.as_str()) == Some("error")
+            || val.get("success").and_then(|v| v.as_bool()) == Some(false)
+        {
+            let msg = val
+                .pointer("/error/message")
+                .or_else(|| val.get("message"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("decapod todo get returned error");
+            let op_id = extract_operation_id_from_text(&stdout);
+            if msg.to_ascii_lowercase().contains("not found") {
+                return Err(TodoBindingError::NotFound {
+                    todo_id: valid_id,
+                    reason: redact_secrets(msg),
+                }
+                .into());
+            }
+            return Err(TodoBindingError::BackendUnavailable {
+                reason: redact_secrets(msg),
+                operation_id: op_id,
+            }
+            .into());
+        }
+        let task_obj = val.get("item").or_else(|| val.get("task")).unwrap_or(&val);
+        let returned_id = task_obj
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| TodoBindingError::NotFound {
+                todo_id: valid_id.clone(),
+                reason: format!(
+                    "`decapod todo get` response missing task payload for `{valid_id}`"
+                ),
+            })?;
+        if returned_id != valid_id {
+            return Err(TodoBindingError::BackendUnavailable {
+                reason: format!(
+                    "`decapod todo get` returned mismatched task id `{returned_id}` for requested `{valid_id}`"
+                ),
+                operation_id: None,
+            }
+            .into());
+        }
+        let title = task_obj
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let owner = task_obj
+            .get("assigned_to")
+            .or_else(|| task_obj.get("owner"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let status = task_obj
+            .get("status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("open")
+            .to_string();
+        Ok(TaskHandle {
+            task_id: returned_id.to_string(),
+            title,
+            owner,
+            status,
+        })
+    }
+
+    fn bind_existing_task(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        intent: &str,
+    ) -> Result<TaskHandle> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        let existing = self.verify_existing_task(repo_root, task_id)?;
+        if is_closed_todo_status(&existing.status) {
+            return Err(TodoBindingError::NotOpen {
+                todo_id: existing.task_id,
+                status: existing.status,
+            }
+            .into());
+        }
+        let current_owner = existing.owner.trim();
+        if !current_owner.is_empty() && current_owner != self.agent_id.trim() {
+            return Err(TodoBindingError::AlreadyClaimed {
+                todo_id: existing.task_id,
+                owner: current_owner.to_string(),
+            }
+            .into());
+        }
+        let claim_params = TodoClaimParams {
+            id: existing.task_id.clone(),
+            lease_seconds: Some(3600),
+            intent_anchor: Some(format!("intent:{}", short_digest(intent))),
+        };
+        let claim_resp = self
+            .call_rpc_typed(repo_root, "todo.claim", &claim_params)
+            .map_err(|e| {
+                let msg = redact_secrets(&e.to_string());
+                let lower = msg.to_ascii_lowercase();
+                if lower.contains("already claimed") || lower.contains("lease") {
+                    anyhow::Error::new(TodoBindingError::AlreadyClaimed {
+                        todo_id: existing.task_id.clone(),
+                        owner: if current_owner.is_empty() {
+                            "another agent".to_string()
+                        } else {
+                            current_owner.to_string()
+                        },
+                    })
+                } else {
+                    anyhow::Error::new(TodoBindingError::BackendUnavailable {
+                        operation_id: extract_operation_id_from_text(&msg),
+                        reason: format!(
+                            "process todo.claim failed for `{}`: {msg}",
+                            existing.task_id
+                        ),
+                    })
+                }
+            })?;
+        if let Some(assigned) = claim_resp
+            .pointer("/result/result/assigned_to")
+            .or_else(|| claim_resp.pointer("/result/assigned_to"))
+            .and_then(|v| v.as_str())
+            && assigned.trim() != self.agent_id.trim()
+        {
+            return Err(TodoBindingError::AlreadyClaimed {
+                todo_id: existing.task_id,
+                owner: assigned.trim().to_string(),
+            }
+            .into());
+        }
+        Ok(TaskHandle {
+            task_id: existing.task_id,
+            title: existing.title,
+            owner: self.agent_id.clone(),
+            status: existing.status,
         })
     }
 
