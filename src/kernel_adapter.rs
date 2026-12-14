@@ -26,10 +26,11 @@ use crate::governed_run::{
     InterlockDecision, ProofEvidence, ProviderProposal, ValidationEvidence, ValidationEvidenceRef,
 };
 use crate::host_contract::{
-    AuthorityStatus, AutonomousOutcomeState, CommandCheckResult, DecisionOption, DecisionReceipt,
-    ExternalAgentHandoff, HostFreshness, HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION,
-    InitRepoReceipt, PendingDecision, ProofApplicability, ProofRecord, RepoBackendClassification,
-    RepoDirectoryState, ValidationRecord, redact_secrets, redact_secrets_with_extra,
+    AdmittedBoundaryVerification, AuthorityStatus, AutonomousOutcomeState, CommandCheckResult,
+    DecisionOption, DecisionReceipt, ExternalAgentHandoff, HostFreshness, HostSourceType,
+    INIT_REPO_RECEIPT_SCHEMA_VERSION, InitRepoReceipt, PendingDecision, ProofApplicability,
+    ProofRecord, RepoBackendClassification, RepoDirectoryState, ValidationRecord, redact_secrets,
+    redact_secrets_with_extra,
 };
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
@@ -441,6 +442,148 @@ pub trait GovernanceKernel: Send + Sync {
         Err(anyhow!(
             "record_spec_review is not supported by this kernel adapter"
         ))
+    }
+
+    /// Create and claim a Decapod task with an explicit canonical repository-relative
+    /// path scope (#31). When `path_scope` is empty, retains the legacy default scope.
+    fn create_and_claim_task_with_scope(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        title: &str,
+        intent: &str,
+        path_scope: &[String],
+    ) -> Result<TaskHandle> {
+        let _ = path_scope;
+        self.create_and_claim_task(repo_root, agent_id, title, intent)
+    }
+
+    /// Ensure an isolated Decapod worktree whose governance scope reflects any
+    /// caller-supplied bounded path scope (#31).
+    fn ensure_isolated_worktree_with_scope(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        branch_hint: &str,
+        path_scope: &[String],
+    ) -> Result<WorktreeHandle> {
+        let _ = path_scope;
+        self.ensure_isolated_worktree(repo_root, agent_id, task_id, branch_hint)
+    }
+
+    /// Resolve the repository's accepted base branch and its current HEAD commit
+    /// SHA via supported Decapod/git interfaces (#31).
+    fn resolve_accepted_base(&self, repo_root: &Path) -> Result<(String, String)> {
+        let canonical = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+        let base_branch = workspace::resolve_base_branch(&canonical, None);
+        let base_sha = git_rev_parse_ref(&canonical, &base_branch)
+            .or_else(|_| git_rev_parse_head(&canonical))
+            .with_context(|| {
+                format!(
+                    "PRECONDITION_UNVERIFIABLE: unable to resolve accepted base `{base_branch}`"
+                )
+            })?;
+        Ok((base_branch, base_sha))
+    }
+
+    /// Read back the authoritative Decapod task `scope` field for boundary verification (#31).
+    fn read_task_scope(&self, _repo_root: &Path, _task_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// Verify that the admitted work unit (task scope + worktree base + accepted base)
+    /// matches the caller's requested boundary before any inference or edits (#31).
+    fn verify_admitted_boundary(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        task_id: &str,
+        expected_base: Option<&str>,
+        canonical_scope: &[String],
+    ) -> std::result::Result<AdmittedBoundaryVerification, (String, String)> {
+        let (base_branch, resolved_base_sha) =
+            self.resolve_accepted_base(repo_root).map_err(|e| {
+                (
+                    "PRECONDITION_UNVERIFIABLE".to_string(),
+                    format!("PRECONDITION_UNVERIFIABLE: {e}"),
+                )
+            })?;
+
+        if let Some(expected_raw) = expected_base {
+            verify_expected_base_matches(repo_root, expected_raw, &resolved_base_sha)?;
+        }
+
+        let worktree_head = git_rev_parse_head(worktree_root).map_err(|e| {
+            (
+                "PRECONDITION_UNVERIFIABLE".to_string(),
+                format!("PRECONDITION_UNVERIFIABLE: failed to read worktree HEAD: {e}"),
+            )
+        })?;
+
+        // Ensure worktree history actually descends from (or equals) the resolved base commit.
+        let worktree_base_sha = git_merge_base(worktree_root, &worktree_head, &resolved_base_sha)
+            .map_err(|e| {
+            (
+                "PRECONDITION_UNVERIFIABLE".to_string(),
+                format!("PRECONDITION_UNVERIFIABLE: failed to verify worktree base: {e}"),
+            )
+        })?;
+
+        if let Some(expected_raw) = expected_base {
+            let expected_sha = resolve_expected_base_sha(repo_root, expected_raw)?;
+            if worktree_base_sha != expected_sha {
+                return Err((
+                    "BASE_MISMATCH".to_string(),
+                    format!(
+                        "BASE_MISMATCH: admitted worktree base `{worktree_base_sha}` does not match expected base `{expected_sha}`"
+                    ),
+                ));
+            }
+        }
+
+        let admitted_task_scope = self.read_task_scope(repo_root, task_id).map_err(|e| {
+            (
+                "PRECONDITION_UNVERIFIABLE".to_string(),
+                format!(
+                    "PRECONDITION_UNVERIFIABLE: unable to read back task `{task_id}` scope: {e}"
+                ),
+            )
+        })?;
+
+        if !canonical_scope.is_empty() {
+            let expected_csv = canonical_scope.join(",");
+            match admitted_task_scope.as_deref() {
+                Some(actual) if actual == expected_csv => {}
+                Some(actual) => {
+                    return Err((
+                        "PRECONDITION_UNVERIFIABLE".to_string(),
+                        format!(
+                            "PRECONDITION_UNVERIFIABLE: admitted Decapod task `{task_id}` scope `{actual}` does not match requested canonical scope `{expected_csv}`"
+                        ),
+                    ));
+                }
+                None => {
+                    return Err((
+                        "PRECONDITION_UNVERIFIABLE".to_string(),
+                        format!(
+                            "PRECONDITION_UNVERIFIABLE: control plane could not read back scope for task `{task_id}`"
+                        ),
+                    ));
+                }
+            }
+        }
+
+        Ok(AdmittedBoundaryVerification {
+            verified: true,
+            resolved_base_branch: base_branch,
+            resolved_base_sha,
+            expected_base: expected_base.map(str::to_string),
+            canonical_path_scope: canonical_scope.to_vec(),
+            admitted_task_scope,
+            worktree_base_sha,
+            transport: self.transport().as_str().to_string(),
+        })
     }
 }
 
@@ -860,6 +1003,17 @@ impl GovernanceKernel for NativeDecapodAdapter {
         title: &str,
         intent: &str,
     ) -> Result<TaskHandle> {
+        self.create_and_claim_task_with_scope(repo_root, agent_id, title, intent, &[])
+    }
+
+    fn create_and_claim_task_with_scope(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        title: &str,
+        intent: &str,
+        path_scope: &[String],
+    ) -> Result<TaskHandle> {
         validate_actor_principal(&self.agent_id, agent_id)?;
         let store_root = repo_root.join(".decapod").join("data");
         fs::create_dir_all(&store_root)?;
@@ -874,7 +1028,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
             owner: String::new(),
             due: None,
             r#ref: String::new(),
-            scope: String::new(),
+            scope: path_scope.join(","),
             dir: None,
             depends_on: String::new(),
             blocks: String::new(),
@@ -914,6 +1068,17 @@ impl GovernanceKernel for NativeDecapodAdapter {
         task_id: &str,
         branch_hint: &str,
     ) -> Result<WorktreeHandle> {
+        self.ensure_isolated_worktree_with_scope(repo_root, agent_id, task_id, branch_hint, &[])
+    }
+
+    fn ensure_isolated_worktree_with_scope(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        branch_hint: &str,
+        path_scope: &[String],
+    ) -> Result<WorktreeHandle> {
         validate_actor_principal(&self.agent_id, agent_id)?;
         let canonical_repo =
             fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
@@ -952,6 +1117,12 @@ impl GovernanceKernel for NativeDecapodAdapter {
             .or_else(|| workspace::find_workspace_for_task(&canonical_repo, task_id))
             .ok_or_else(|| anyhow!("workspace.ensure succeeded but returned no worktree path"))?;
 
+        let governance_scope = if path_scope.is_empty() {
+            vec![".".to_string()]
+        } else {
+            path_scope.to_vec()
+        };
+
         // Ensure workbranch governance document is initialized in the isolated worktree;
         // surface any initialization error truthfully instead of ignoring it.
         governance_document::initialize_workbranch(
@@ -961,7 +1132,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
                 title: format!("Pincher governed run ({task_id})"),
                 intent: branch_hint.to_string(),
                 todo_ids: vec![task_id.to_string()],
-                scope: vec![".".to_string()],
+                scope: governance_scope,
             }),
         )
         .map_err(|e| anyhow!("workbranch governance initialization failed: {e}"))?;
@@ -1572,6 +1743,13 @@ impl GovernanceKernel for NativeDecapodAdapter {
         todo::capture_execution_custody(&store_root, task_id, &self.agent_id)
             .ok()
             .and_then(|val| val.get("lease_generation").and_then(|v| v.as_u64()))
+    }
+
+    fn read_task_scope(&self, repo_root: &Path, task_id: &str) -> Result<Option<String>> {
+        let store_root = repo_root.join(".decapod").join("data");
+        let task = todo::get_task(&store_root, task_id)
+            .map_err(|e| anyhow!("native todo.get failed for `{task_id}`: {e}"))?;
+        Ok(task.map(|t| t.scope))
     }
 
     fn record_spec_review(
@@ -2462,6 +2640,17 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         title: &str,
         intent: &str,
     ) -> Result<TaskHandle> {
+        self.create_and_claim_task_with_scope(repo_root, agent_id, title, intent, &[])
+    }
+
+    fn create_and_claim_task_with_scope(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        title: &str,
+        intent: &str,
+        path_scope: &[String],
+    ) -> Result<TaskHandle> {
         validate_actor_principal(&self.agent_id, agent_id)?;
         let add_params = TodoAddParams {
             title: title.chars().take(120).collect(),
@@ -2471,7 +2660,7 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             owner: String::new(),
             due: None,
             ref_id: String::new(),
-            scope: String::new(),
+            scope: path_scope.join(","),
             dir: None,
             depends_on: String::new(),
             blocks: String::new(),
@@ -2519,6 +2708,17 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         agent_id: &str,
         task_id: &str,
         branch_hint: &str,
+    ) -> Result<WorktreeHandle> {
+        self.ensure_isolated_worktree_with_scope(repo_root, agent_id, task_id, branch_hint, &[])
+    }
+
+    fn ensure_isolated_worktree_with_scope(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        branch_hint: &str,
+        path_scope: &[String],
     ) -> Result<WorktreeHandle> {
         validate_actor_principal(&self.agent_id, agent_id)?;
         let canonical_repo =
@@ -2574,6 +2774,20 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or(branch_name);
+
+        if !path_scope.is_empty() {
+            let _ = governance_document::initialize_workbranch(
+                &wt_path,
+                &base_branch,
+                Some(&BranchWorkContext {
+                    title: format!("Pincher governed run ({task_id})"),
+                    intent: branch_hint.to_string(),
+                    todo_ids: vec![task_id.to_string()],
+                    scope: path_scope.to_vec(),
+                }),
+            );
+        }
+
         let head_sha = git_rev_parse_head(&wt_path)?;
         Ok(WorktreeHandle {
             repo_root: canonical_repo,
@@ -3340,6 +3554,28 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
         let task_obj = val.get("item").or_else(|| val.get("task")).unwrap_or(&val);
         task_obj.get("lease_generation").and_then(|v| v.as_u64())
+    }
+
+    fn read_task_scope(&self, repo_root: &Path, task_id: &str) -> Result<Option<String>> {
+        let out = self
+            .base_command(repo_root)
+            .args(["todo", "get", "--id", task_id, "--format", "json"])
+            .stdin(Stdio::null())
+            .output()
+            .with_context(|| format!("failed to run `decapod todo get --id {task_id}`"))?;
+        if !out.status.success() {
+            return Err(anyhow!(
+                "process todo.get failed for `{task_id}`: {}",
+                redact_secrets(&String::from_utf8_lossy(&out.stderr))
+            ));
+        }
+        let val: serde_json::Value = serde_json::from_slice(&out.stdout)
+            .with_context(|| format!("failed to parse `decapod todo get` JSON for `{task_id}`"))?;
+        let task_obj = val.get("item").or_else(|| val.get("task")).unwrap_or(&val);
+        Ok(task_obj
+            .get("scope")
+            .and_then(|v| v.as_str())
+            .map(str::to_string))
     }
 
     fn record_spec_review(
@@ -7555,6 +7791,285 @@ pub fn classify_repo_config_toml(raw: &str) -> RepoBackendClassification {
         (None, true) => RepoBackendClassification::HostedLegacy,
         (None, false) => RepoBackendClassification::Local,
     }
+}
+
+/// Result of comparing the runtime's effective backend against `.decapod/config.toml` (#32).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffectiveBackendCheck {
+    pub effective_backend: RepoBackendClassification,
+    pub configured_backend: RepoBackendClassification,
+    pub config_path: PathBuf,
+}
+
+/// Compare the runtime's effective backend against the repository's accepted
+/// `.decapod/config.toml` BEFORE any mutation or session resumption (#32).
+///
+/// - Never silently routes a canonical (`backend = "darkmatter"`) or legacy
+///   (`backend = "cloud"`, `mode = "cloud"`, `[cloud_control_plane]`) hosted
+///   repository to Local.
+/// - Never silently changes an explicit Local repository to Hosted.
+/// - Fails closed on malformed or conflicting configuration while keeping
+///   `.decapod/config.toml` byte-identical.
+pub fn verify_effective_backend_parity(
+    repo_root: &Path,
+    effective_backend: RepoBackendClassification,
+) -> std::result::Result<EffectiveBackendCheck, (String, String)> {
+    let config_path = repo_root.join(".decapod").join("config.toml");
+    if !config_path.exists() {
+        return Ok(EffectiveBackendCheck {
+            effective_backend,
+            configured_backend: RepoBackendClassification::Local,
+            config_path,
+        });
+    }
+    let raw = fs::read_to_string(&config_path).map_err(|e| {
+        (
+            "INVALID_REPO_CONFIG".to_string(),
+            format!(
+                "INVALID_REPO_CONFIG: unable to read `{}`: {e}",
+                config_path.display()
+            ),
+        )
+    })?;
+    let configured = classify_repo_config_toml(&raw);
+    let effective_is_hosted = matches!(
+        effective_backend,
+        RepoBackendClassification::HostedCanonical | RepoBackendClassification::HostedLegacy
+    );
+    match configured {
+        RepoBackendClassification::HostedCanonical | RepoBackendClassification::HostedLegacy => {
+            if !effective_is_hosted {
+                return Err((
+                    "BACKEND_CONFIGURATION_MISMATCH".to_string(),
+                    format!(
+                        "BACKEND_CONFIGURATION_MISMATCH: repository `{}` is configured for hosted backend (`{}`) in `{}` and cannot be routed to effective backend `local`",
+                        repo_root.display(),
+                        configured.as_str(),
+                        config_path.display()
+                    ),
+                ));
+            }
+        }
+        RepoBackendClassification::Local => {
+            if effective_is_hosted {
+                return Err((
+                    "BACKEND_CONFIGURATION_MISMATCH".to_string(),
+                    format!(
+                        "BACKEND_CONFIGURATION_MISMATCH: repository `{}` is explicitly configured for `local` in `{}` and cannot be routed to effective hosted backend `{}`",
+                        repo_root.display(),
+                        config_path.display(),
+                        effective_backend.as_str()
+                    ),
+                ));
+            }
+        }
+        RepoBackendClassification::Ambiguous | RepoBackendClassification::Malformed => {
+            return Err((
+                "INVALID_REPO_CONFIG".to_string(),
+                format!(
+                    "INVALID_REPO_CONFIG: `{}` has {} backend configuration; refusing mutation fail-closed",
+                    config_path.display(),
+                    configured.as_str()
+                ),
+            ));
+        }
+    }
+    Ok(EffectiveBackendCheck {
+        effective_backend,
+        configured_backend: configured,
+        config_path,
+    })
+}
+
+/// Validate and canonicalize a bounded repository-relative path scope (#31).
+///
+/// Rejects empty paths, NUL/control characters, absolute paths, `..` traversal,
+/// `.git` / `.decapod` control-plane paths, and symlinks resolving outside the
+/// repository root.
+pub fn validate_and_canonicalize_path_scope(
+    repo_root: &Path,
+    raw_paths: &[String],
+) -> std::result::Result<Vec<String>, (String, String)> {
+    use std::collections::BTreeSet;
+    use std::path::Component;
+
+    let canonical_repo = fs::canonicalize(repo_root).map_err(|e| {
+        (
+            "PRECONDITION_UNVERIFIABLE".to_string(),
+            format!(
+                "PRECONDITION_UNVERIFIABLE: repository root `{}` is inaccessible: {e}",
+                repo_root.display()
+            ),
+        )
+    })?;
+
+    let mut canonical_set = BTreeSet::new();
+    for raw in raw_paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err((
+                "INADMISSIBLE_PATH_SCOPE".to_string(),
+                "INADMISSIBLE_PATH_SCOPE: path scope contains an empty entry".to_string(),
+            ));
+        }
+        if trimmed.contains('\0') || trimmed.chars().any(|c| c.is_control()) {
+            return Err((
+                "INADMISSIBLE_PATH_SCOPE".to_string(),
+                format!("INADMISSIBLE_PATH_SCOPE: path `{trimmed}` contains control characters"),
+            ));
+        }
+        if trimmed.contains('\\') || trimmed.starts_with('/') || trimmed.contains(':') {
+            return Err((
+                "INADMISSIBLE_PATH_SCOPE".to_string(),
+                format!(
+                    "INADMISSIBLE_PATH_SCOPE: path `{trimmed}` must be a POSIX repository-relative path"
+                ),
+            ));
+        }
+
+        let mut parts: Vec<String> = Vec::new();
+        for comp in Path::new(trimmed).components() {
+            match comp {
+                Component::Normal(seg) => {
+                    let s = seg.to_string_lossy().to_string();
+                    parts.push(s);
+                }
+                Component::CurDir => {}
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                    return Err((
+                        "INADMISSIBLE_PATH_SCOPE".to_string(),
+                        format!(
+                            "INADMISSIBLE_PATH_SCOPE: path `{trimmed}` escapes repository boundary"
+                        ),
+                    ));
+                }
+            }
+        }
+
+        if parts.is_empty() {
+            return Err((
+                "INADMISSIBLE_PATH_SCOPE".to_string(),
+                format!(
+                    "INADMISSIBLE_PATH_SCOPE: path `{trimmed}` resolves to repository root; supply explicit bounded relative paths"
+                ),
+            ));
+        }
+
+        if matches!(parts[0].as_str(), ".git" | ".decapod") {
+            return Err((
+                "INADMISSIBLE_PATH_SCOPE".to_string(),
+                format!(
+                    "INADMISSIBLE_PATH_SCOPE: path `{trimmed}` targets protected control-plane directory `{}`",
+                    parts[0]
+                ),
+            ));
+        }
+
+        let normalized = parts.join("/");
+
+        // Check every existing ancestor inside `repo_root` against symlink escape.
+        let mut probe = canonical_repo.clone();
+        for part in &parts {
+            probe.push(part);
+            if probe.exists() || probe.symlink_metadata().is_ok() {
+                if let Ok(resolved) = fs::canonicalize(&probe) {
+                    if !resolved.starts_with(&canonical_repo) {
+                        return Err((
+                            "INADMISSIBLE_PATH_SCOPE".to_string(),
+                            format!(
+                                "INADMISSIBLE_PATH_SCOPE: path `{normalized}` resolves via symlink outside repository root"
+                            ),
+                        ));
+                    }
+                } else if probe
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.file_type().is_symlink())
+                {
+                    return Err((
+                        "INADMISSIBLE_PATH_SCOPE".to_string(),
+                        format!(
+                            "INADMISSIBLE_PATH_SCOPE: path `{normalized}` traverses a dangling symlink"
+                        ),
+                    ));
+                }
+            }
+        }
+
+        canonical_set.insert(normalized);
+    }
+
+    Ok(canonical_set.into_iter().collect())
+}
+
+/// Check whether a normalized repository-relative path falls within a canonical
+/// bounded `path_scope`. Empty `canonical_scope` retains unconstrained legacy behavior.
+pub fn path_within_scope(rel_path: &str, canonical_scope: &[String]) -> bool {
+    if canonical_scope.is_empty() {
+        return true;
+    }
+    let normalized = rel_path
+        .trim()
+        .trim_start_matches("./")
+        .trim_end_matches('/');
+    canonical_scope
+        .iter()
+        .any(|entry| normalized == entry.as_str() || normalized.starts_with(&format!("{entry}/")))
+}
+
+pub(crate) fn resolve_expected_base_sha(
+    repo_root: &Path,
+    expected_base: &str,
+) -> std::result::Result<String, (String, String)> {
+    let trimmed = expected_base.trim();
+    if trimmed.len() < 7 || trimmed.len() > 40 || !trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err((
+            "PRECONDITION_UNVERIFIABLE".to_string(),
+            format!(
+                "PRECONDITION_UNVERIFIABLE: expected_base `{trimmed}` must be a 7-40 character hexadecimal commit SHA"
+            ),
+        ));
+    }
+    git_rev_parse_ref(repo_root, &format!("{trimmed}^{{commit}}")).map_err(|_| {
+        (
+            "BASE_MISMATCH".to_string(),
+            format!(
+                "BASE_MISMATCH: expected_base `{trimmed}` does not resolve to a commit in repository `{}`",
+                repo_root.display()
+            ),
+        )
+    })
+}
+
+pub(crate) fn verify_expected_base_matches(
+    repo_root: &Path,
+    expected_base: &str,
+    resolved_base_sha: &str,
+) -> std::result::Result<String, (String, String)> {
+    let expected_sha = resolve_expected_base_sha(repo_root, expected_base)?;
+    if !expected_sha.eq_ignore_ascii_case(resolved_base_sha) {
+        return Err((
+            "BASE_MISMATCH".to_string(),
+            format!(
+                "BASE_MISMATCH: repository accepted base is `{resolved_base_sha}`, expected `{expected_sha}` (requested `{expected_base}`)"
+            ),
+        ));
+    }
+    Ok(expected_sha)
+}
+
+fn git_merge_base(dir: &Path, a: &str, b: &str) -> Result<String> {
+    let output = Command::new("git")
+        .current_dir(dir)
+        .args(["merge-base", a, b])
+        .output()
+        .with_context(|| format!("failed to run git merge-base in {}", dir.display()))?;
+    if !output.status.success() {
+        return Err(anyhow!(
+            "git merge-base failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 /// Inspect exact local directory state prior to Decapod initialization.

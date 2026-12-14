@@ -287,6 +287,18 @@ pub enum RepoBackendClassification {
     Malformed,
 }
 
+impl RepoBackendClassification {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::HostedCanonical => "darkmatter",
+            Self::HostedLegacy => "cloud",
+            Self::Ambiguous => "ambiguous",
+            Self::Malformed => "malformed",
+        }
+    }
+}
+
 /// Canonical disposition for an authorized observation publication obligation (#33).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1120,6 +1132,45 @@ pub struct ProofRecord {
     pub verified_at: DateTime<Utc>,
 }
 
+/// Optional explicit boundary precondition attached to a governed intent (#31).
+///
+/// Conveys the caller's requested base commit and bounded repository-relative
+/// path scope. Decapod remains sole authority over task admission, custody,
+/// scope enforcement, and proof.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct IntentBoundarySpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_base: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path_scope: Vec<String>,
+}
+
+impl IntentBoundarySpec {
+    pub fn is_empty(&self) -> bool {
+        self.expected_base.is_none() && self.path_scope.is_empty()
+    }
+
+    pub fn canonical_scope_csv(&self) -> String {
+        self.path_scope.join(",")
+    }
+}
+
+/// Readback-verified boundary confirmation established before inference or edits (#31).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdmittedBoundaryVerification {
+    pub verified: bool,
+    pub resolved_base_branch: String,
+    pub resolved_base_sha: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_base: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub canonical_path_scope: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admitted_task_scope: Option<String>,
+    pub worktree_base_sha: String,
+    pub transport: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunSummary {
     pub schema_version: String,
@@ -1150,6 +1201,12 @@ pub struct RunSummary {
     pub candidate_tree_sha: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_base_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_base_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path_scope: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boundary_verified: Option<bool>,
     pub agent_id: String,
     pub todo_id: Option<String>,
     pub work_unit_id: Option<String>,
@@ -1650,6 +1707,9 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
         head_sha: Some("1111111111111111111111111111111111111111".to_string()),
         candidate_tree_sha: Some("2222222222222222222222222222222222222222".to_string()),
         accepted_base_sha: Some("0000000000000000000000000000000000000000".to_string()),
+        expected_base_sha: None,
+        path_scope: Vec::new(),
+        boundary_verified: None,
         agent_id: "pincher-fixture".to_string(),
         todo_id: Some(format!("code_{run_id}")),
         work_unit_id: Some(format!("wu_{run_id}")),
