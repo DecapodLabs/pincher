@@ -20,6 +20,15 @@ pub const HOST_CONTRACT_SCHEMA_VERSION: &str = "pincher.host.v1";
 /// Canonical schema version for contextual selection payloads attached to intents/messages.
 pub const SELECTION_CONTEXT_SCHEMA_VERSION: &str = "selection.context.v1";
 
+/// Canonical schema version for paired revision comparison payloads (#30 / amnion#18).
+pub const COMPARISON_CONTEXT_SCHEMA_VERSION: &str = "comparison.context.v1";
+
+/// Maximum bounded source references rendered into a prompt orientation summary (#30).
+pub const MAX_COMPARISON_SOURCE_REFS_SUMMARY: usize = 16;
+
+/// Maximum bounded characters rendered into a prompt orientation summary (#30).
+pub const MAX_COMPARISON_ORIENTATION_CHARS: usize = 2048;
+
 /// Canonical schema version for capability-driven model catalog snapshots (#15).
 pub const MODEL_CATALOG_SCHEMA_VERSION: &str = "pincher.model_catalog.v1";
 
@@ -72,6 +81,11 @@ pub mod event_types {
     pub const OBSERVATION_PUBLICATION_UNKNOWN: &str = "observation.publication.unknown";
     pub const OBSERVATION_PUBLICATION_FAILED: &str = "observation.publication.failed";
     pub const OBSERVATION_PUBLICATION_RECOVERED: &str = "observation.publication.recovered";
+    pub const COMPARISON_BOUND: &str = "comparison.bound";
+    pub const COMPARISON_CITATIONS: &str = "comparison.citations";
+    pub const PROGRESS_OBSERVED: &str = "progress.observed";
+    pub const CONTEXT_RENEWED: &str = "context.renewed";
+    pub const ASSESSMENT_OBSERVED: &str = "assessment.observed";
 
     pub const ALL: &[&str] = &[
         INTENT_CREATED,
@@ -112,6 +126,11 @@ pub mod event_types {
         OBSERVATION_PUBLICATION_UNKNOWN,
         OBSERVATION_PUBLICATION_FAILED,
         OBSERVATION_PUBLICATION_RECOVERED,
+        COMPARISON_BOUND,
+        COMPARISON_CITATIONS,
+        PROGRESS_OBSERVED,
+        CONTEXT_RENEWED,
+        ASSESSMENT_OBSERVED,
     ];
 }
 
@@ -648,6 +667,161 @@ fn default_selection_context_schema_version() -> String {
     SELECTION_CONTEXT_SCHEMA_VERSION.to_string()
 }
 
+fn default_comparison_context_schema_version() -> String {
+    COMPARISON_CONTEXT_SCHEMA_VERSION.to_string()
+}
+
+fn default_true_bool() -> bool {
+    true
+}
+
+/// Backwards-compatible deserializer for `provenance`: accepts both legacy plain
+/// string values and Amnion's structured `SelectionProvenance` JSON object
+/// `{ source, transport, observed_at, authoritative }` (#30).
+fn deserialize_flexible_provenance<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<serde_json::Value> = Option::deserialize(deserializer)?;
+    let Some(v) = val else {
+        return Ok(None);
+    };
+    match v {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::String(s) => {
+            let t = s.trim().to_string();
+            Ok(if t.is_empty() { None } else { Some(t) })
+        }
+        serde_json::Value::Object(map) => {
+            let source = map
+                .get("source")
+                .and_then(|x| x.as_str())
+                .unwrap_or("unknown");
+            let transport = map.get("transport").and_then(|x| x.as_str());
+            let observed_at = map.get("observed_at").and_then(|x| x.as_str());
+            let authoritative = map
+                .get("authoritative")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false);
+            let mut parts = vec![format!("source={source}")];
+            if let Some(tr) = transport {
+                parts.push(format!("transport={tr}"));
+            }
+            if let Some(ts) = observed_at {
+                parts.push(format!("observed_at={ts}"));
+            }
+            parts.push(format!("authoritative={authoritative}"));
+            Ok(Some(parts.join(" ")))
+        }
+        other => Err(serde::de::Error::custom(format!(
+            "expected string or provenance object, got {other}"
+        ))),
+    }
+}
+
+/// Backwards-compatible deserializer for `scope`: accepts both legacy plain
+/// string values and Amnion's structured `SelectionScope` JSON object
+/// `{ paths, notes, grants_authority, include_raw_source }` (#30).
+/// Fails closed if `grants_authority == true` or `include_raw_source == true`.
+fn deserialize_flexible_scope<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<serde_json::Value> = Option::deserialize(deserializer)?;
+    let Some(v) = val else {
+        return Ok(None);
+    };
+    match v {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::String(s) => {
+            let t = s.trim().to_string();
+            Ok(if t.is_empty() { None } else { Some(t) })
+        }
+        serde_json::Value::Object(map) => {
+            if map
+                .get("grants_authority")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false)
+            {
+                return Err(serde::de::Error::custom(
+                    "SELECTION_AUTHORITY_ESCALATION_DENIED: selection scope cannot set grants_authority=true",
+                ));
+            }
+            if map
+                .get("include_raw_source")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false)
+            {
+                return Err(serde::de::Error::custom(
+                    "SELECTION_RAW_SOURCE_DENIED: selection scope cannot set include_raw_source=true",
+                ));
+            }
+            let mut parts = Vec::new();
+            if let Some(paths) = map.get("paths").and_then(|x| x.as_array()) {
+                let path_strs: Vec<&str> = paths.iter().filter_map(|p| p.as_str()).collect();
+                if !path_strs.is_empty() {
+                    parts.push(format!("paths={}", path_strs.join(",")));
+                }
+            }
+            if let Some(notes) = map.get("notes").and_then(|x| x.as_str())
+                && !notes.trim().is_empty()
+            {
+                parts.push(format!("notes={}", notes.trim()));
+            }
+            Ok(if parts.is_empty() {
+                None
+            } else {
+                Some(parts.join(" "))
+            })
+        }
+        other => Err(serde::de::Error::custom(format!(
+            "expected string or scope object, got {other}"
+        ))),
+    }
+}
+
+/// Backwards-compatible deserializer for `freshness`: accepts both Pincher's
+/// flat `HostFreshness` strings (`"fresh"`, `"stale"`, `"unavailable"`) and
+/// Amnion's tagged `SourceFreshness` JSON (`"fresh"`, `"unknown"`,
+/// `{"stale":{"age_seconds":N}}`, `{"unavailable":{"reason":"..."}}`) (#30).
+fn deserialize_flexible_freshness<'de, D>(
+    deserializer: D,
+) -> std::result::Result<HostFreshness, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<serde_json::Value> = Option::deserialize(deserializer)?;
+    let Some(v) = val else {
+        return Ok(HostFreshness::Fresh);
+    };
+    match v {
+        serde_json::Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "fresh" => Ok(HostFreshness::Fresh),
+            "stale" => Ok(HostFreshness::Stale),
+            "unavailable" | "unknown" => Ok(HostFreshness::Unavailable),
+            other => Err(serde::de::Error::custom(format!(
+                "unsupported freshness value `{other}`"
+            ))),
+        },
+        serde_json::Value::Object(map) => {
+            if map.contains_key("stale") {
+                Ok(HostFreshness::Stale)
+            } else if map.contains_key("unavailable") {
+                Ok(HostFreshness::Unavailable)
+            } else if map.contains_key("fresh") {
+                Ok(HostFreshness::Fresh)
+            } else {
+                Ok(HostFreshness::Unavailable)
+            }
+        }
+        _ => Ok(HostFreshness::Unavailable),
+    }
+}
+
 /// Versioned contextual selection attached by Amnion / UI clients when asking
 /// questions or initiating work about a selected entity.
 ///
@@ -666,11 +840,19 @@ pub struct SelectionContext {
     pub entity_kind: String,
     pub entity_id: String,
     pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_flexible_provenance"
+    )]
     pub provenance: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_flexible_freshness")]
     pub freshness: HostFreshness,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_flexible_scope"
+    )]
     pub scope: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_refs: Vec<String>,
@@ -718,6 +900,635 @@ impl SelectionContext {
             lines.push(format!("Source Refs: {}", bounded_refs.join(", ")));
         }
         lines.join("\n").chars().take(2048).collect()
+    }
+}
+
+/// Explicit ordered role for a subject in a paired read-only comparison (#30 / amnion#18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComparisonRole {
+    Before,
+    After,
+}
+
+impl ComparisonRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Before => "before",
+            Self::After => "after",
+        }
+    }
+}
+
+/// Coverage reported for a single side of a paired comparison (#30 / amnion#18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComparisonCoverage {
+    Complete,
+    Partial,
+    Truncated,
+    Missing,
+    #[default]
+    Unsupported,
+}
+
+impl ComparisonCoverage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Partial => "partial",
+            Self::Truncated => "truncated",
+            Self::Missing => "missing",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+/// Verdict completeness for a paired comparison turn (#30 / amnion#18).
+/// Partial, truncated, missing, unavailable, or unsupported input can NEVER
+/// produce `Complete`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComparisonVerdictCompleteness {
+    Complete,
+    Partial,
+    #[default]
+    Inconclusive,
+    Unsupported,
+}
+
+impl ComparisonVerdictCompleteness {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Partial => "partial",
+            Self::Inconclusive => "inconclusive",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+/// Typed subject reference for one side (`Before` or `After`) of a bounded
+/// paired comparison (`comparison.context.v1`, #30 / amnion#18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComparisonSubjectRef {
+    pub role: ComparisonRole,
+    pub repo_id: String,
+    pub revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_id: Option<String>,
+    pub entity_kind: String,
+    pub entity_id: String,
+    pub label: String,
+    #[serde(default)]
+    pub coverage: ComparisonCoverage,
+    #[serde(default, deserialize_with = "deserialize_flexible_freshness")]
+    pub freshness: HostFreshness,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_flexible_provenance"
+    )]
+    pub provenance: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_flexible_scope"
+    )]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_refs: Vec<String>,
+    #[serde(default)]
+    pub total_source_refs: usize,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default = "default_true_bool")]
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+}
+
+impl ComparisonSubjectRef {
+    pub fn is_truncated(&self) -> bool {
+        self.truncated
+            || self.total_source_refs > self.source_refs.len()
+            || self.source_refs.len() > MAX_COMPARISON_SOURCE_REFS_SUMMARY
+            || self.coverage == ComparisonCoverage::Truncated
+    }
+}
+
+/// Ordered, immutable pair of typed subject references carried through
+/// dispatch, interrupt, resume, and replay (`comparison.context.v1`, #30 / amnion#18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComparisonContext {
+    #[serde(default = "default_comparison_context_schema_version")]
+    pub schema_version: String,
+    pub comparison_id: String,
+    pub before: ComparisonSubjectRef,
+    pub after: ComparisonSubjectRef,
+    #[serde(default)]
+    pub pair_fingerprint: String,
+}
+
+impl ComparisonContext {
+    /// Deterministic order-sensitive SHA-256 fingerprint matching Amnion #18.
+    /// Swapping `before` and `after` yields a distinct fingerprint vs retrying
+    /// the same ordered pair.
+    pub fn compute_pair_fingerprint(
+        before: &ComparisonSubjectRef,
+        after: &ComparisonSubjectRef,
+    ) -> String {
+        let canonical = format!(
+            "v1|before|{}|{}|{}|{}|after|{}|{}|{}|{}",
+            before.repo_id.trim(),
+            before.revision.trim(),
+            before.observation_id.as_deref().unwrap_or("").trim(),
+            before.entity_id.trim(),
+            after.repo_id.trim(),
+            after.revision.trim(),
+            after.observation_id.as_deref().unwrap_or("").trim(),
+            after.entity_id.trim(),
+        );
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.as_bytes());
+        format!("{:x}", hasher.finalize())
+    }
+
+    pub fn new(
+        comparison_id: impl Into<String>,
+        mut before: ComparisonSubjectRef,
+        mut after: ComparisonSubjectRef,
+    ) -> Self {
+        before.role = ComparisonRole::Before;
+        after.role = ComparisonRole::After;
+        let pair_fingerprint = Self::compute_pair_fingerprint(&before, &after);
+        Self {
+            schema_version: COMPARISON_CONTEXT_SCHEMA_VERSION.to_string(),
+            comparison_id: comparison_id.into(),
+            before,
+            after,
+            pair_fingerprint,
+        }
+    }
+
+    pub fn normalize_and_validate(mut self) -> std::result::Result<Self, (String, String)> {
+        if self.schema_version != COMPARISON_CONTEXT_SCHEMA_VERSION {
+            return Err((
+                "UNSUPPORTED_COMPARISON_SCHEMA".to_string(),
+                format!(
+                    "UNSUPPORTED_COMPARISON_SCHEMA: unsupported comparison schema `{}`",
+                    self.schema_version
+                ),
+            ));
+        }
+        if self.comparison_id.trim().is_empty() {
+            return Err((
+                "INVALID_COMPARISON_CONTEXT".to_string(),
+                "INVALID_COMPARISON_CONTEXT: comparison_id must not be empty".to_string(),
+            ));
+        }
+        if self.before.role != ComparisonRole::Before || self.after.role != ComparisonRole::After {
+            return Err((
+                "INVALID_COMPARISON_CONTEXT".to_string(),
+                "INVALID_COMPARISON_CONTEXT: before must have role `before` and after must have role `after`"
+                    .to_string(),
+            ));
+        }
+        for (side_name, side) in [("before", &mut self.before), ("after", &mut self.after)] {
+            if side.repo_id.trim().is_empty() || side.entity_id.trim().is_empty() {
+                return Err((
+                    "INVALID_COMPARISON_CONTEXT".to_string(),
+                    format!(
+                        "INVALID_COMPARISON_CONTEXT: {side_name} side requires non-empty repo_id and entity_id"
+                    ),
+                ));
+            }
+            if side.revision.trim().is_empty()
+                && side
+                    .observation_id
+                    .as_deref()
+                    .is_none_or(|o| o.trim().is_empty())
+            {
+                return Err((
+                    "INVALID_COMPARISON_CONTEXT".to_string(),
+                    format!(
+                        "INVALID_COMPARISON_CONTEXT: {side_name} side requires revision or observation_id"
+                    ),
+                ));
+            }
+            if side.total_source_refs < side.source_refs.len() {
+                side.total_source_refs = side.source_refs.len();
+            }
+            if side.is_truncated() {
+                side.truncated = true;
+                if side.coverage == ComparisonCoverage::Complete {
+                    side.coverage = ComparisonCoverage::Truncated;
+                }
+            }
+        }
+        let expected_fp = Self::compute_pair_fingerprint(&self.before, &self.after);
+        if self.pair_fingerprint.trim().is_empty() {
+            self.pair_fingerprint = expected_fp;
+        } else if self.pair_fingerprint != expected_fp {
+            return Err((
+                "INVALID_COMPARISON_CONTEXT".to_string(),
+                format!(
+                    "INVALID_COMPARISON_CONTEXT: pair_fingerprint `{}` does not match ordered pair `{expected_fp}`",
+                    self.pair_fingerprint
+                ),
+            ));
+        }
+        Ok(self)
+    }
+
+    /// Strict upper bound on verdict completeness permitted by bound inputs (#30).
+    pub fn max_verdict_completeness(&self) -> ComparisonVerdictCompleteness {
+        if !self.before.available || !self.after.available {
+            return ComparisonVerdictCompleteness::Inconclusive;
+        }
+        if self.before.coverage == ComparisonCoverage::Unsupported
+            && self.after.coverage == ComparisonCoverage::Unsupported
+        {
+            return ComparisonVerdictCompleteness::Unsupported;
+        }
+        if self.before.coverage == ComparisonCoverage::Missing
+            || self.after.coverage == ComparisonCoverage::Missing
+        {
+            return ComparisonVerdictCompleteness::Inconclusive;
+        }
+        if self.before.is_truncated()
+            || self.after.is_truncated()
+            || self.before.coverage != ComparisonCoverage::Complete
+            || self.after.coverage != ComparisonCoverage::Complete
+        {
+            return ComparisonVerdictCompleteness::Partial;
+        }
+        ComparisonVerdictCompleteness::Complete
+    }
+
+    /// Render bounded orientation text and report whether prompt summary
+    /// truncation occurred so a shortened summary NEVER masquerades as complete evidence (#30).
+    pub fn to_bounded_orientation_text(&self) -> (String, bool) {
+        let mut truncated = self.before.is_truncated() || self.after.is_truncated();
+        let mut lines = vec![format!(
+            "Paired Comparison (read-only orientation — NOT authorization): id={} pair_fp={}",
+            redact_secrets(&self.comparison_id),
+            self.pair_fingerprint
+        )];
+        for side in [&self.before, &self.after] {
+            let role_tag = match side.role {
+                ComparisonRole::Before => "BEFORE",
+                ComparisonRole::After => "AFTER",
+            };
+            lines.push(format!(
+                "[{role_tag}] repo={} rev={} obs={} entity={}:{} label={} cov={} fresh={:?} avail={}",
+                redact_secrets(&side.repo_id),
+                redact_secrets(&side.revision),
+                redact_secrets(side.observation_id.as_deref().unwrap_or("-")),
+                redact_secrets(&side.entity_kind),
+                redact_secrets(&side.entity_id),
+                redact_secrets(&side.label),
+                side.coverage.as_str(),
+                side.freshness,
+                side.available,
+            ));
+            if let Some(ref reason) = side.unavailable_reason {
+                lines.push(format!("  unavailable_reason: {}", redact_secrets(reason)));
+            }
+            if let Some(ref prov) = side.provenance {
+                lines.push(format!("  provenance: {}", redact_secrets(prov)));
+            }
+            if let Some(ref scope) = side.scope {
+                lines.push(format!("  scope: {}", redact_secrets(scope)));
+            }
+            if !side.source_refs.is_empty() {
+                let total = side.total_source_refs.max(side.source_refs.len());
+                let shown: Vec<String> = side
+                    .source_refs
+                    .iter()
+                    .take(MAX_COMPARISON_SOURCE_REFS_SUMMARY)
+                    .map(|r| redact_secrets(r))
+                    .collect();
+                if total > shown.len() {
+                    truncated = true;
+                    lines.push(format!(
+                        "  source_refs ({}/{} TRUNCATED): {}",
+                        shown.len(),
+                        total,
+                        shown.join(", ")
+                    ));
+                } else {
+                    lines.push(format!("  source_refs ({total}): {}", shown.join(", ")));
+                }
+            }
+        }
+        let full = lines.join("\n");
+        if full.chars().count() > MAX_COMPARISON_ORIENTATION_CHARS {
+            let clipped: String = full
+                .chars()
+                .take(MAX_COMPARISON_ORIENTATION_CHARS)
+                .collect();
+            (clipped, true)
+        } else {
+            (full, truncated)
+        }
+    }
+
+    /// Build side-bound citations preserving originating `side`, `repo_id`,
+    /// `revision`, `observation_id`, `entity_id`, and explicit limitations even
+    /// when both sides share identical labels or filenames (#30).
+    pub fn build_side_bound_citations(&self) -> Vec<ComparisonCitation> {
+        let mut out = Vec::new();
+        for side in [&self.before, &self.after] {
+            let role_prefix = side.role.as_str();
+            if side.source_refs.is_empty() {
+                out.push(ComparisonCitation {
+                    citation_id: format!("cit_{}_{}_0", self.comparison_id, role_prefix),
+                    side: side.role,
+                    repo_id: side.repo_id.clone(),
+                    revision: side.revision.clone(),
+                    observation_id: side.observation_id.clone(),
+                    entity_id: side.entity_id.clone(),
+                    label: side.label.clone(),
+                    path_or_ref: format!("{}:{}", side.entity_kind, side.entity_id),
+                    resolvable: side.available,
+                    superseded: matches!(side.freshness, HostFreshness::Stale),
+                    limitation: if !side.available {
+                        side.unavailable_reason
+                            .clone()
+                            .or_else(|| Some("side unavailable".to_string()))
+                    } else if side.coverage == ComparisonCoverage::Unsupported {
+                        Some("source-led evidence unsupported; read-only fallback used".to_string())
+                    } else {
+                        None
+                    },
+                    source_type: HostSourceType::Pincher,
+                });
+            } else {
+                for (idx, path_ref) in side.source_refs.iter().enumerate() {
+                    out.push(ComparisonCitation {
+                        citation_id: format!("cit_{}_{}_{idx}", self.comparison_id, role_prefix),
+                        side: side.role,
+                        repo_id: side.repo_id.clone(),
+                        revision: side.revision.clone(),
+                        observation_id: side.observation_id.clone(),
+                        entity_id: side.entity_id.clone(),
+                        label: side.label.clone(),
+                        path_or_ref: redact_secrets(path_ref),
+                        resolvable: side.available,
+                        superseded: matches!(side.freshness, HostFreshness::Stale),
+                        limitation: if !side.available {
+                            side.unavailable_reason
+                                .clone()
+                                .or_else(|| Some("side unavailable".to_string()))
+                        } else if side.is_truncated() {
+                            Some(format!(
+                                "reference list truncated ({}/{})",
+                                side.source_refs
+                                    .len()
+                                    .min(MAX_COMPARISON_SOURCE_REFS_SUMMARY),
+                                side.total_source_refs.max(side.source_refs.len())
+                            ))
+                        } else {
+                            None
+                        },
+                        source_type: HostSourceType::Pincher,
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Side-bound citation associating evidence back to its exact originating side (#30).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComparisonCitation {
+    pub citation_id: String,
+    pub side: ComparisonRole,
+    pub repo_id: String,
+    pub revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_id: Option<String>,
+    pub entity_id: String,
+    pub label: String,
+    pub path_or_ref: String,
+    #[serde(default = "default_true_bool")]
+    pub resolvable: bool,
+    #[serde(default)]
+    pub superseded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limitation: Option<String>,
+    pub source_type: HostSourceType,
+}
+
+/// Durable comparison turn bound to its original ordered pair and citations (#30).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComparisonTurnRecord {
+    pub comparison_id: String,
+    pub question: String,
+    pub context: ComparisonContext,
+    pub verdict_completeness: ComparisonVerdictCompleteness,
+    #[serde(default)]
+    pub coverage_notes: Vec<String>,
+    #[serde(default)]
+    pub citations: Vec<ComparisonCitation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+    #[serde(default)]
+    pub in_flight: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+}
+
+impl ComparisonTurnRecord {
+    pub fn clamp_verdict_completeness(
+        context: &ComparisonContext,
+        claimed: ComparisonVerdictCompleteness,
+        summary_truncated: bool,
+    ) -> ComparisonVerdictCompleteness {
+        let mut max_allowed = context.max_verdict_completeness();
+        if summary_truncated && max_allowed == ComparisonVerdictCompleteness::Complete {
+            max_allowed = ComparisonVerdictCompleteness::Partial;
+        }
+        match (max_allowed, claimed) {
+            (ComparisonVerdictCompleteness::Complete, other) => other,
+            (ComparisonVerdictCompleteness::Partial, ComparisonVerdictCompleteness::Complete) => {
+                ComparisonVerdictCompleteness::Partial
+            }
+            (ComparisonVerdictCompleteness::Partial, other) => other,
+            (
+                ComparisonVerdictCompleteness::Inconclusive,
+                ComparisonVerdictCompleteness::Complete | ComparisonVerdictCompleteness::Partial,
+            ) => ComparisonVerdictCompleteness::Inconclusive,
+            (ComparisonVerdictCompleteness::Inconclusive, other) => other,
+            (ComparisonVerdictCompleteness::Unsupported, _) => {
+                ComparisonVerdictCompleteness::Unsupported
+            }
+        }
+    }
+}
+
+/// Observational progress classification emitted on `progress.observed` (#33 / amnion#19).
+/// Explicitly observational — never new authoritative phases or mandatory linear steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressObservationKind {
+    RiskFirstExperiment,
+    Implementation,
+    ObservedCheck,
+    CorrectiveIteration,
+    ContextRenewal,
+    ProofPending,
+    TerminalBlocker,
+    VerifiedResult,
+}
+
+/// Qualified progress delta distinguishing real progress from unchanged retries (#33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressDeltaKind {
+    NewVerifiedFact,
+    CriterionClosed,
+    AuthorizedDecisionRevised,
+    ConcreteNewBlocker,
+    NoProgressUnchangedRetry,
+}
+
+/// Typed progress observation envelope emitted via `progress.observed` (#33).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressObservation {
+    pub kind: ProgressObservationKind,
+    pub delta: ProgressDeltaKind,
+    pub attempt: u32,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_sha: Option<String>,
+    #[serde(default)]
+    pub evidence_refs: Vec<String>,
+    #[serde(default)]
+    pub limitations: Vec<String>,
+    /// Observational records NEVER grant readiness.
+    pub grants_readiness: bool,
+}
+
+/// Bounded context renewal snapshot emitted via `context.renewed` on resume (#33).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextRenewalSnapshot {
+    pub renewal_id: String,
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody_task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_base_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_head_sha: Option<String>,
+    #[serde(default)]
+    pub path_scope: Vec<String>,
+    #[serde(default)]
+    pub outstanding_criteria: Vec<String>,
+    #[serde(default)]
+    pub verified_evidence_refs: Vec<String>,
+    pub skipped_completed_effects: usize,
+    pub stale_context_rejected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_reason: Option<String>,
+}
+
+/// Typed independently observed assessment or check finding (`assessment.observed`, #33).
+/// Exposes results and limitations without letting the provider or host grant readiness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndependentAssessment {
+    pub assessment_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub criterion: Option<String>,
+    pub kind: String,
+    pub result: String,
+    pub applicability: String,
+    #[serde(default)]
+    pub evidence_refs: Vec<String>,
+    #[serde(default)]
+    pub limitations: Vec<String>,
+    /// Assessments NEVER self-grant readiness; Decapod alone supplies proof truth.
+    pub grants_readiness: bool,
+}
+
+/// Qualify whether a turn/attempt produced real material progress vs an unchanged retry (#33).
+pub fn qualify_progress_delta(
+    previous_fingerprint: Option<&str>,
+    current_fingerprint: &str,
+    has_new_verified_fact: bool,
+    closed_criterion: bool,
+    revised_decision: bool,
+    new_blocker: bool,
+) -> ProgressDeltaKind {
+    if previous_fingerprint == Some(current_fingerprint)
+        && !has_new_verified_fact
+        && !closed_criterion
+        && !revised_decision
+        && !new_blocker
+    {
+        return ProgressDeltaKind::NoProgressUnchangedRetry;
+    }
+    if closed_criterion {
+        ProgressDeltaKind::CriterionClosed
+    } else if revised_decision {
+        ProgressDeltaKind::AuthorizedDecisionRevised
+    } else if new_blocker {
+        ProgressDeltaKind::ConcreteNewBlocker
+    } else {
+        ProgressDeltaKind::NewVerifiedFact
+    }
+}
+
+/// Reconcile bounded context renewal against live canonical custody & revisions (#33).
+/// Rejects outdated context when worktree HEAD or accepted base drifted unexpectedly.
+#[allow(clippy::too_many_arguments)]
+pub fn reconcile_context_renewal(
+    renewal_id: impl Into<String>,
+    reason: impl Into<String>,
+    custody_task_id: Option<String>,
+    expected_base_sha: Option<&str>,
+    live_accepted_base_sha: Option<&str>,
+    recorded_head_sha: Option<&str>,
+    live_worktree_head_sha: Option<&str>,
+    path_scope: Vec<String>,
+    outstanding_criteria: Vec<String>,
+    verified_evidence_refs: Vec<String>,
+    skipped_completed_effects: usize,
+) -> ContextRenewalSnapshot {
+    let mut stale_reason = None;
+    if let (Some(exp), Some(live)) = (expected_base_sha, live_accepted_base_sha)
+        && !exp.trim().is_empty()
+        && !live.trim().is_empty()
+        && !exp.eq_ignore_ascii_case(live)
+    {
+        stale_reason = Some(format!(
+            "STALE_CONTEXT_REJECTED: accepted base moved from `{exp}` to `{live}`"
+        ));
+    } else if let (Some(rec), Some(live)) = (recorded_head_sha, live_worktree_head_sha)
+        && !rec.trim().is_empty()
+        && !live.trim().is_empty()
+        && !rec.eq_ignore_ascii_case(live)
+    {
+        stale_reason = Some(format!(
+            "STALE_CONTEXT_REJECTED: worktree HEAD moved externally from `{rec}` to `{live}`"
+        ));
+    }
+    ContextRenewalSnapshot {
+        renewal_id: renewal_id.into(),
+        reason: reason.into(),
+        custody_task_id,
+        accepted_base_sha: live_accepted_base_sha.map(str::to_string),
+        worktree_head_sha: live_worktree_head_sha.map(str::to_string),
+        path_scope,
+        outstanding_criteria,
+        verified_evidence_refs,
+        skipped_completed_effects,
+        stale_context_rejected: stale_reason.is_some(),
+        stale_reason,
     }
 }
 
@@ -1216,6 +2027,8 @@ pub struct RunSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection_context: Option<SelectionContext>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison_context: Option<ComparisonContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference_binding: Option<RunInferenceBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disposition: Option<String>,
@@ -1283,6 +2096,8 @@ pub struct RunDetail {
     pub validations: Vec<ValidationRecord>,
     pub proofs: Vec<ProofRecord>,
     pub modified_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comparisons: Vec<ComparisonTurnRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_message: Option<String>,
 }
@@ -1716,6 +2531,7 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
         transport: "native-library".to_string(),
         request_mode: RequestMode::GovernedChange,
         selection_context: None,
+        comparison_context: None,
         inference_binding: None,
         disposition: None,
         outcome_state: None,

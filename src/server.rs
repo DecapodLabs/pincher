@@ -8,8 +8,8 @@
 //! - NEVER returns API keys or bearer tokens in any response or error payload.
 
 use crate::host_contract::{
-    EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt, ModelCatalogSnapshot,
-    RequestMode, SelectionContext, redact_secrets,
+    ComparisonContext, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt,
+    ModelCatalogSnapshot, RequestMode, SelectionContext, redact_secrets,
 };
 use crate::kernel_adapter::CloudDecisionEvidence;
 use crate::provider::{
@@ -240,6 +240,8 @@ struct SubmitIntentBody {
     request_mode: RequestMode,
     #[serde(default)]
     selection_context: Option<SelectionContext>,
+    #[serde(default)]
+    comparison_context: Option<ComparisonContext>,
     #[serde(default = "default_true")]
     plan_approved: bool,
     #[serde(default)]
@@ -334,6 +336,8 @@ struct MessageBody {
     request_mode: Option<RequestMode>,
     #[serde(default)]
     selection_context: Option<SelectionContext>,
+    #[serde(default)]
+    comparison_context: Option<ComparisonContext>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -552,6 +556,7 @@ async fn handle_submit_intent(
         run_project_tests: body.run_project_tests,
         request_mode: body.request_mode,
         selection_context: body.selection_context,
+        comparison_context: body.comparison_context,
         plan_approved: body.plan_approved,
         model: body.model,
         reasoning_effort: body.reasoning_effort,
@@ -673,15 +678,16 @@ async fn handle_message(
     let repo = state.verify_repo_allowed(&body.repo)?;
     let detail = state
         .runtime
-        .send_message_with_options(
+        .send_message_with_comparison(
             &repo,
             &run_id,
             &body.message,
             body.request_mode,
             body.selection_context,
+            body.comparison_context,
         )
         .await
-        .map_err(ApiError::internal)?;
+        .map_err(ApiError::from_runtime)?;
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
 }
 

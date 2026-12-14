@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "e6dd050a3322709d9cc62a3e968d5eb86371e381",
+    "accepted_commit": "7c358a5833629c0c326b29f0310d7237b9e61019",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,19 +97,19 @@
     }
   },
   "change": {
-    "id": "change_01M9SWETX3N4FE7BF2CA76DKCA",
-    "base_commit": "e6dd050a3322709d9cc62a3e968d5eb86371e381",
+    "id": "change_01M9T18DAJMS9K160TWRN50ETZ",
+    "base_commit": "7c358a5833629c0c326b29f0310d7237b9e61019",
     "target_base": "origin/main"
   },
   "checkpoints": [
     {
-      "id": "ckpt-pincher-31-32",
-      "summary": "Bind governed intents to expected base and canonical path scope (#31) and enforce runtime/resumed hosted backend parity (#32)",
-      "input_digest": "sha256:86e72d2f71a39075a45baf4bd0f9822826e3ae2db7b7d24427412b0f60116b34"
+      "id": "ckpt-pincher-30-33",
+      "summary": "Preserve paired comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
+      "input_digest": "sha256:f4ae5668b955b4ffed41530e9e851277f7f458423ac0afa9802701bdbf5d4b86"
     }
   ],
   "intents": {
-    "intent:change_01M9SWETX3N4FE7BF2CA76DKCA": {
+    "intent:change_01M9T18DAJMS9K160TWRN50ETZ": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -119,14 +119,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9SWETX3N4FE7BF2CA76DKCA",
+      "id": "intent:change_01M9T18DAJMS9K160TWRN50ETZ",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Bind governed intents to expected base and path scope (#31) and guard runtime hosted backend parity (#32)",
-      "refined_intent": "Bind governed intents to expected base and path scope (#31) and guard runtime hosted backend parity (#32)",
+      "raw_intent": "Preserve paired revision comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
+      "refined_intent": "Preserve paired revision comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -139,7 +139,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Bind governed intents to expected base and path scope (#31) and guard runtime hosted backend parity (#32)",
+      "intent": "Preserve paired revision comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -149,64 +149,64 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented pre-admission expected_base and path_scope boundary verification (#31) and pre-mutation effective backend parity guard (#32).",
-          "reviewed_code_fingerprint": "bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad",
-          "reviewed_diff_fingerprint": "539f266e9245c87bdefea056989b70d09fd59201c939d70e28dd7747cb063924",
-          "spec_material_hash": "636918e31da33e2ee4cd9db522142b4e43d13e154db065da06490c608fd5ff60"
+          "reason": "Documented paired comparison snapshotting, truncation clamping (#30), context renewal reconciliation, and stale-HEAD rejection (#33).",
+          "reviewed_code_fingerprint": "c1a9c61d3b5c68c143bed3b10419a892a818f3ab1c92bb434c99da15cba50096",
+          "reviewed_diff_fingerprint": "2c932f9744b8e9cf3f2c64da734492f8639f8231749258dd969f6ab826841375",
+          "spec_material_hash": "e0199924e8e8b6fc79394cb58dd9600296d77fbf2cb177f5f8ad4cf45c337a15"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented bounded governed intent fields (expected_base, path_scope, intent_confirmed), GovernanceKernel boundary methods (#31), and verify_effective_backend_parity (#32).",
-          "reviewed_code_fingerprint": "bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad",
-          "reviewed_diff_fingerprint": "539f266e9245c87bdefea056989b70d09fd59201c939d70e28dd7747cb063924",
-          "spec_material_hash": "39766cc47928d589c0c9d5277a0184d54b25b97df0c6f44d4fd840ed7ac2fbd8"
+          "reason": "Documented SelectionContext structured wire alignment, comparison.context.v1 contract (#30), and progress.observed/context.renewed/assessment.observed envelopes (#33).",
+          "reviewed_code_fingerprint": "c1a9c61d3b5c68c143bed3b10419a892a818f3ab1c92bb434c99da15cba50096",
+          "reviewed_diff_fingerprint": "2c932f9744b8e9cf3f2c64da734492f8639f8231749258dd969f6ab826841375",
+          "spec_material_hash": "c1951d0726e3618878c3e3728514c28a2d6a41dd82854fb08363e0b82a63d9df"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Operational runbooks and deployment topology are unchanged by additive boundary preconditions and backend parity checks.",
-          "reviewed_code_fingerprint": "bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad",
-          "reviewed_diff_fingerprint": "539f266e9245c87bdefea056989b70d09fd59201c939d70e28dd7747cb063924",
+          "reason": "Runtime deployment and CLI topology are unchanged by additive comparison and progress-qualification events.",
+          "reviewed_code_fingerprint": "c1a9c61d3b5c68c143bed3b10419a892a818f3ab1c92bb434c99da15cba50096",
+          "reviewed_diff_fingerprint": "2c932f9744b8e9cf3f2c64da734492f8639f8231749258dd969f6ab826841375",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented path-scope confinement, base mismatch fail-closed rejection (#31), and hosted-vs-local runtime parity enforcement (#32).",
-          "reviewed_code_fingerprint": "bce9aaff55882eefdcf0ac1a8da77342acce879fb96106013c742cf726fcacad",
-          "reviewed_diff_fingerprint": "539f266e9245c87bdefea056989b70d09fd59201c939d70e28dd7747cb063924",
-          "spec_material_hash": "edbca2f63a8d0309c6488f90ec1f4bca2fb594bbfc76060fb15e1939495debb2"
+          "reason": "Documented fail-closed comparison read-only confinement, scope escalation rejection, grants_readiness=false, and STALE_CONTEXT_REJECTED on resume (#30, #33).",
+          "reviewed_code_fingerprint": "c1a9c61d3b5c68c143bed3b10419a892a818f3ab1c92bb434c99da15cba50096",
+          "reviewed_diff_fingerprint": "2c932f9744b8e9cf3f2c64da734492f8639f8231749258dd969f6ab826841375",
+          "spec_material_hash": "b6329324a9384fe6fe92c518474874a4b9ef8cc398993072573c21334b68210e"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Bind governed intents to expected base and path scope (#31) and guard runtime hosted backend parity (#32)",
+      "title": "Preserve paired revision comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
       "todo_ids": [
-        "bugs_01m9swdvr8yhsght"
+        "bugs_01m9t16rqdntgxd2"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797240210Z"
+      "updated_at": "1797244300Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:7c508648fb016469ec29b3c13aa20f0d5c7d184e0e6836ebbb6b0eada03ef76d",
+      "artifact_hash": "sha256:ce8fa6c9e586ee012d907d591c64cee070ea8ed1f36c1e11675c6a7a55e7da77",
       "checks": [],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9SWETX3N4FE7BF2CA76DKCA",
+            "intent_id": "intent:change_01M9T18DAJMS9K160TWRN50ETZ",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9SWETX3N4FE7BF2CA76DKCA",
+            "intent_id": "intent:change_01M9T18DAJMS9K160TWRN50ETZ",
             "kind": "refined",
             "sequence": 3
           }
@@ -220,7 +220,7 @@
       "destination": "pull request",
       "evidence": [],
       "inspected_files": [],
-      "intent_id": "intent:change_01M9SWETX3N4FE7BF2CA76DKCA",
+      "intent_id": "intent:change_01M9T18DAJMS9K160TWRN50ETZ",
       "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -228,10 +228,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9SWEV0CFBA3DE6NVR3M93SX",
+      "run_id": "branch_01M9T18DFH2933ESFME1TNM9C8",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "bugs_01m9swdvr8yhsght",
+      "task_id": "bugs_01m9t16rqdntgxd2",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

@@ -7,12 +7,14 @@
 
 use crate::governed_run::{PoisonPolicy, RetryPolicy, WorkClass};
 use crate::host_contract::{
-    AuthorityStatus, AutonomousOutcomeState, ConversationMessage, DecisionOption, DecisionReceipt,
+    AuthorityStatus, AutonomousOutcomeState, ComparisonContext, ComparisonTurnRecord,
+    ComparisonVerdictCompleteness, ConversationMessage, DecisionOption, DecisionReceipt,
     DeniedActionRecord, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, HostFreshness,
-    HostRunState, HostSourceType, InboxCategory, InboxItem, InboxResponse, InitRepoReceipt,
-    PendingDecision, ProofApplicability, ProviderErrorKind, RepoBackendClassification, RequestMode,
-    RunDetail, RunEventStore, RunInferenceBinding, RunSummary, SelectionContext, event_types,
-    redact_secrets,
+    HostRunState, HostSourceType, InboxCategory, InboxItem, InboxResponse, IndependentAssessment,
+    InitRepoReceipt, PendingDecision, ProgressDeltaKind, ProgressObservation,
+    ProgressObservationKind, ProofApplicability, ProviderErrorKind, RepoBackendClassification,
+    RequestMode, RunDetail, RunEventStore, RunInferenceBinding, RunSummary, SelectionContext,
+    event_types, reconcile_context_renewal, redact_secrets,
 };
 use crate::kernel_adapter::{
     ActionAdmissionOutcome, BoundedContextBundle, CheckpointValidationOutcome,
@@ -142,6 +144,8 @@ pub struct StartIntentOptions {
     pub run_project_tests: bool,
     pub request_mode: RequestMode,
     pub selection_context: Option<SelectionContext>,
+    /// Optional immutable paired revision comparison context (`comparison.context.v1`, #30).
+    pub comparison_context: Option<ComparisonContext>,
     pub plan_approved: bool,
     /// Optional per-run model override bound at run start (#15).
     pub model: Option<String>,
@@ -169,6 +173,7 @@ impl StartIntentOptions {
             run_project_tests: true,
             request_mode: RequestMode::GovernedChange,
             selection_context: None,
+            comparison_context: None,
             // Session-native autonomous engineering (#28): one engineering prompt
             // plus a valid Decapod session advances without mandatory human plan
             // approval; callers may explicitly set `plan_approved = false` to
@@ -199,6 +204,10 @@ struct PersistedLoopState {
     request_mode: RequestMode,
     #[serde(default)]
     selection_context: Option<SelectionContext>,
+    #[serde(default)]
+    comparison_context: Option<ComparisonContext>,
+    #[serde(default)]
+    comparison_summary_truncated: bool,
     #[serde(default)]
     deferred_tool_call: Option<ModelToolCall>,
     #[serde(default)]
@@ -231,6 +240,9 @@ struct PersistedLoopState {
     /// True once admitted task scope and worktree base were verified before inference (#31).
     #[serde(default)]
     boundary_verified: bool,
+    /// Last worktree HEAD SHA observed/committed by Pincher so external drift is rejected on resume (#33).
+    #[serde(default)]
+    last_known_head_sha: Option<String>,
 }
 
 struct ActiveRunControl {
@@ -1284,6 +1296,7 @@ impl PincherRuntime {
         outcome: &CheckpointValidationOutcome,
     ) -> Result<bool> {
         detail.summary.head_sha = Some(outcome.candidate_sha.clone());
+        loop_state.last_known_head_sha = Some(outcome.candidate_sha.clone());
         detail.summary.candidate_tree_sha = outcome.candidate_tree_sha.clone();
         detail.summary.accepted_base_sha = outcome.accepted_base_sha.clone();
         detail.summary.authority_status = outcome.validation.authority_status;
@@ -1398,6 +1411,39 @@ impl PincherRuntime {
             .await
     }
 
+    /// Record an independently observed assessment/check without letting the
+    /// provider or host grant readiness (#33).
+    pub fn record_independent_assessment(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        mut assessment: IndependentAssessment,
+    ) -> Result<RunDetail> {
+        assessment.grants_readiness = false;
+        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let mut detail = self
+            .load_and_reconcile_detail(&repo_root, run_id)?
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
+        let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        let payload = serde_json::to_value(&assessment)?;
+        self.emit(
+            &repo_root,
+            &mut detail,
+            &mut loop_state,
+            event_types::ASSESSMENT_OBSERVED,
+            HostSourceType::Pincher,
+            HostFreshness::Fresh,
+            payload,
+        )?;
+        self.persist_state(&repo_root, &detail, &loop_state)?;
+        Ok(detail)
+    }
+
     /// Send a follow-up conversational message with optional `RequestMode` and
     /// bounded read-only `SelectionContext` orientation.
     pub async fn send_message_with_options(
@@ -1407,6 +1453,28 @@ impl PincherRuntime {
         message: &str,
         request_mode: Option<RequestMode>,
         selection_context: Option<SelectionContext>,
+    ) -> Result<RunDetail> {
+        self.send_message_with_comparison(
+            repo_path,
+            run_id,
+            message,
+            request_mode,
+            selection_context,
+            None,
+        )
+        .await
+    }
+
+    /// Send a follow-up conversational message while optionally binding a new
+    /// ordered `ComparisonContext` (or preserving the original pair on existing comparison runs) (#30).
+    pub async fn send_message_with_comparison(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        message: &str,
+        request_mode: Option<RequestMode>,
+        selection_context: Option<SelectionContext>,
+        comparison_context: Option<ComparisonContext>,
     ) -> Result<RunDetail> {
         let admission = self.kernel.evaluate_prompt(message)?;
         if !admission.allowed {
@@ -1437,11 +1505,70 @@ impl PincherRuntime {
             detail.summary.request_mode = mode;
         }
         if let Some(ctx) = selection_context {
-            detail.summary.selection_context = Some(ctx.clone());
-            loop_state.selection_context = Some(ctx.clone());
+            if loop_state.comparison_context.is_none() {
+                detail.summary.selection_context = Some(ctx.clone());
+                loop_state.selection_context = Some(ctx.clone());
+                loop_state
+                    .chat_history
+                    .push(ChatMessage::system(ctx.to_bounded_orientation_text()));
+            }
+        }
+        if let Some(raw_cmp) = comparison_context {
+            if loop_state.request_mode != RequestMode::ReadOnly {
+                return Err(RuntimeActionError::bad_request(
+                    "COMPARISON_READ_ONLY_REQUIRED",
+                    "COMPARISON_READ_ONLY_REQUIRED: comparison turns are strictly read-only",
+                )
+                .into());
+            }
+            let normalized = raw_cmp
+                .normalize_and_validate()
+                .map_err(|(c, m)| RuntimeActionError::bad_request(c, m))?;
+            let (orientation, truncated) = normalized.to_bounded_orientation_text();
+            let verdict = ComparisonTurnRecord::clamp_verdict_completeness(
+                &normalized,
+                normalized.max_verdict_completeness(),
+                truncated,
+            );
+            let notes = build_comparison_coverage_notes(&normalized, truncated);
+            loop_state.comparison_context = Some(normalized.clone());
+            loop_state.comparison_summary_truncated = truncated;
+            detail.summary.comparison_context = Some(normalized.clone());
+            if !detail.comparisons.iter().any(|c| {
+                c.comparison_id == normalized.comparison_id
+                    && c.context.pair_fingerprint == normalized.pair_fingerprint
+            }) {
+                detail.comparisons.push(ComparisonTurnRecord {
+                    comparison_id: normalized.comparison_id.clone(),
+                    question: redact_secrets(message),
+                    context: normalized.clone(),
+                    verdict_completeness: verdict,
+                    coverage_notes: notes.clone(),
+                    citations: Vec::new(),
+                    answer: None,
+                    in_flight: true,
+                    run_id: Some(detail.summary.run_id.clone()),
+                });
+            }
+            let bound_payload = serde_json::json!({
+                "comparison_id": normalized.comparison_id,
+                "question": redact_secrets(message),
+                "context": normalized,
+                "verdict_completeness": verdict,
+                "coverage_notes": notes,
+            });
+            self.emit(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                event_types::COMPARISON_BOUND,
+                HostSourceType::Pincher,
+                HostFreshness::Fresh,
+                bound_payload,
+            )?;
             loop_state
                 .chat_history
-                .push(ChatMessage::system(ctx.to_bounded_orientation_text()));
+                .push(ChatMessage::system(orientation));
         }
 
         let clean = redact_secrets(message);
@@ -1702,11 +1829,13 @@ impl PincherRuntime {
             detail.summary.request_mode = mode;
         }
         if let Some(ctx) = selection_context {
-            detail.summary.selection_context = Some(ctx.clone());
-            loop_state.selection_context = Some(ctx.clone());
-            loop_state
-                .chat_history
-                .push(ChatMessage::system(ctx.to_bounded_orientation_text()));
+            if loop_state.comparison_context.is_none() {
+                detail.summary.selection_context = Some(ctx.clone());
+                loop_state.selection_context = Some(ctx.clone());
+                loop_state
+                    .chat_history
+                    .push(ChatMessage::system(ctx.to_bounded_orientation_text()));
+            }
         }
 
         if loop_state.request_mode != RequestMode::ReadOnly {
@@ -1716,6 +1845,61 @@ impl PincherRuntime {
                 return Err(RuntimeActionError::conflict(code, reason).into());
             }
             self.ensure_worktree_for_resume(&repo_root, &mut detail)?;
+
+            // Reconcile bounded context renewal against live custody and revisions (#33).
+            let live_base_sha = self
+                .kernel
+                .resolve_accepted_base(&repo_root)
+                .ok()
+                .map(|(_, sha)| sha);
+            let live_wt_head = detail
+                .summary
+                .worktree_path
+                .as_deref()
+                .and_then(|p| git_rev_parse_head(Path::new(p)).ok());
+            let mut verified_refs = Vec::new();
+            for p in &detail.proofs {
+                if p.verified {
+                    verified_refs.extend(p.evidence_refs.iter().cloned());
+                }
+            }
+            let renewal = reconcile_context_renewal(
+                format!("ren_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                "resume_reconciliation",
+                detail.summary.todo_id.clone(),
+                loop_state.expected_base.as_deref(),
+                live_base_sha.as_deref(),
+                loop_state
+                    .last_known_head_sha
+                    .as_deref()
+                    .or(detail.summary.head_sha.as_deref()),
+                live_wt_head.as_deref(),
+                loop_state.path_scope.clone(),
+                Vec::new(),
+                verified_refs,
+                loop_state.completed_tool_calls.len(),
+            );
+            let renewal_payload = serde_json::to_value(&renewal).unwrap_or_default();
+            self.emit(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                event_types::CONTEXT_RENEWED,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                renewal_payload,
+            )?;
+            if renewal.stale_context_rejected {
+                let stale_msg = renewal.stale_reason.unwrap_or_else(|| {
+                    "STALE_CONTEXT_REJECTED: worktree or base revision drifted".to_string()
+                });
+                detail.summary.error_message = Some(stale_msg.clone());
+                let _ = self.persist_state(&repo_root, &detail, &loop_state);
+                return Err(
+                    RuntimeActionError::conflict("STALE_CONTEXT_REJECTED", stale_msg).into(),
+                );
+            }
+
             if loop_state.expected_base.is_some() || !loop_state.path_scope.is_empty() {
                 if let (Some(wt_str), Some(tid)) = (
                     detail.summary.worktree_path.as_deref(),
@@ -2103,6 +2287,7 @@ impl PincherRuntime {
                 transport,
                 request_mode: opts.request_mode,
                 selection_context: opts.selection_context.clone(),
+                comparison_context: opts.comparison_context.clone(),
                 inference_binding: Some(inference_binding.clone()),
                 disposition: None,
                 outcome_state: Some(AutonomousOutcomeState::Pending),
@@ -2129,6 +2314,7 @@ impl PincherRuntime {
             validations: Vec::new(),
             proofs: Vec::new(),
             modified_files: Vec::new(),
+            comparisons: Vec::new(),
             last_assistant_message: None,
         };
 
@@ -2141,6 +2327,8 @@ impl PincherRuntime {
             run_project_tests: opts.run_project_tests,
             request_mode: opts.request_mode,
             selection_context: opts.selection_context.clone(),
+            comparison_context: opts.comparison_context.clone(),
+            comparison_summary_truncated: false,
             deferred_tool_call: None,
             inference_binding: Some(inference_binding.clone()),
             required_egress_scope: opts.required_egress_scope,
@@ -2155,6 +2343,7 @@ impl PincherRuntime {
             expected_base: opts.expected_base.clone(),
             path_scope: Vec::new(),
             boundary_verified: false,
+            last_known_head_sha: None,
         };
 
         let intent_payload = serde_json::json!({
@@ -2389,6 +2578,64 @@ impl PincherRuntime {
         // Strict Read-Only inquiry path: NEVER creates tasks, NEVER mutates the
         // repository or branches, and refuses all mutating tool calls at admission.
         if opts.request_mode == RequestMode::ReadOnly {
+            let mut comparison_orientation: Option<String> = None;
+            if let Some(raw_cmp) = opts.comparison_context.clone() {
+                match raw_cmp.normalize_and_validate() {
+                    Ok(normalized) => {
+                        let (orientation, truncated) = normalized.to_bounded_orientation_text();
+                        let verdict = ComparisonTurnRecord::clamp_verdict_completeness(
+                            &normalized,
+                            normalized.max_verdict_completeness(),
+                            truncated,
+                        );
+                        let notes = build_comparison_coverage_notes(&normalized, truncated);
+                        detail.summary.comparison_context = Some(normalized.clone());
+                        loop_state.comparison_context = Some(normalized.clone());
+                        loop_state.comparison_summary_truncated = truncated;
+                        detail.comparisons.push(ComparisonTurnRecord {
+                            comparison_id: normalized.comparison_id.clone(),
+                            question: redact_secrets(&opts.intent),
+                            context: normalized.clone(),
+                            verdict_completeness: verdict,
+                            coverage_notes: notes.clone(),
+                            citations: Vec::new(),
+                            answer: None,
+                            in_flight: true,
+                            run_id: Some(detail.summary.run_id.clone()),
+                        });
+                        let bound_payload = serde_json::json!({
+                            "comparison_id": normalized.comparison_id,
+                            "question": redact_secrets(&opts.intent),
+                            "context": normalized,
+                            "verdict_completeness": verdict,
+                            "coverage_notes": notes,
+                        });
+                        self.emit(
+                            &repo_root,
+                            &mut detail,
+                            &mut loop_state,
+                            event_types::COMPARISON_BOUND,
+                            HostSourceType::Pincher,
+                            HostFreshness::Fresh,
+                            bound_payload,
+                        )?;
+                        comparison_orientation = Some(orientation);
+                    }
+                    Err((code, reason)) => {
+                        self.fail_prepare_precondition(
+                            &repo_root,
+                            &mut detail,
+                            &mut loop_state,
+                            "comparison_context",
+                            &code,
+                            &reason,
+                            None,
+                        )?;
+                        return Ok((detail, loop_state, repo_root));
+                    }
+                }
+            }
+
             let ro_head = git_rev_parse_head(&repo_root).ok();
             detail.summary.worktree_path = Some(repo_root.to_string_lossy().to_string());
             detail.summary.head_sha = ro_head.clone();
@@ -2430,13 +2677,18 @@ impl PincherRuntime {
                 }),
             )?;
 
+            let mut sys_prompt = build_system_prompt(
+                &ctx_bundle,
+                opts.request_mode,
+                opts.selection_context.as_ref(),
+            );
+            if let Some(cmp_text) = comparison_orientation {
+                sys_prompt.push_str("\n\n");
+                sys_prompt.push_str(&cmp_text);
+            }
             loop_state
                 .chat_history
-                .push(ChatMessage::system(build_system_prompt(
-                    &ctx_bundle,
-                    opts.request_mode,
-                    opts.selection_context.as_ref(),
-                )));
+                .push(ChatMessage::system(sys_prompt));
             loop_state
                 .chat_history
                 .push(ChatMessage::user(redact_secrets(&opts.intent)));
@@ -2449,6 +2701,20 @@ impl PincherRuntime {
                 HostSourceType::Pincher,
             )?;
             self.persist_state(&repo_root, &detail, &loop_state)?;
+            return Ok((detail, loop_state, repo_root));
+        }
+
+        // Comparisons are strictly read-only (#30); refuse governed mutation attempts with comparison_context.
+        if opts.comparison_context.is_some() {
+            self.fail_prepare_precondition(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "comparison_context",
+                "COMPARISON_READ_ONLY_REQUIRED",
+                "COMPARISON_READ_ONLY_REQUIRED: comparison turns are strictly read-only and must not mutate governed work; submit separate governed_change work through session-native admission",
+                None,
+            )?;
             return Ok((detail, loop_state, repo_root));
         }
 
@@ -2618,6 +2884,7 @@ impl PincherRuntime {
         detail.summary.worktree_path = Some(wt.worktree_path.to_string_lossy().to_string());
         detail.summary.branch = Some(wt.branch.clone());
         detail.summary.head_sha = Some(wt.head_sha.clone());
+        loop_state.last_known_head_sha = Some(wt.head_sha.clone());
         detail.summary.candidate_tree_sha = git_rev_parse_tree(&wt.worktree_path).ok();
         detail.summary.authority_status = AuthorityStatus::Incomplete;
         detail.summary.proof_applicability = ProofApplicability::Missing;
@@ -3029,6 +3296,22 @@ impl PincherRuntime {
                         "chars": clean_content.len(),
                     }),
                 )?;
+                let mut msg_payload = serde_json::json!({
+                    "content": clean_content,
+                    "tool_call_count": completion.tool_calls.len(),
+                });
+                if let Some(ref cmp) = loop_state.comparison_context
+                    && let Some(obj) = msg_payload.as_object_mut()
+                {
+                    obj.insert(
+                        "comparison_id".to_string(),
+                        serde_json::Value::String(cmp.comparison_id.clone()),
+                    );
+                    obj.insert(
+                        "pair_fingerprint".to_string(),
+                        serde_json::Value::String(cmp.pair_fingerprint.clone()),
+                    );
+                }
                 self.emit(
                     repo_root,
                     detail,
@@ -3036,11 +3319,49 @@ impl PincherRuntime {
                     event_types::ASSISTANT_MESSAGE,
                     HostSourceType::Pincher,
                     HostFreshness::Fresh,
-                    serde_json::json!({
-                        "content": clean_content,
-                        "tool_call_count": completion.tool_calls.len(),
-                    }),
+                    msg_payload,
                 )?;
+                if let Some(cmp) = loop_state.comparison_context.clone()
+                    && completion.tool_calls.is_empty()
+                {
+                    let citations = cmp.build_side_bound_citations();
+                    let notes = build_comparison_coverage_notes(
+                        &cmp,
+                        loop_state.comparison_summary_truncated,
+                    );
+                    let verdict = ComparisonTurnRecord::clamp_verdict_completeness(
+                        &cmp,
+                        ComparisonVerdictCompleteness::Complete,
+                        loop_state.comparison_summary_truncated,
+                    );
+                    if let Some(rec) = detail.comparisons.iter_mut().find(|c| {
+                        c.comparison_id == cmp.comparison_id
+                            && c.context.pair_fingerprint == cmp.pair_fingerprint
+                    }) {
+                        rec.citations = citations.clone();
+                        rec.verdict_completeness = verdict;
+                        rec.coverage_notes = notes.clone();
+                        rec.answer = Some(clean_content.clone());
+                        rec.in_flight = false;
+                    }
+                    let cit_payload = serde_json::json!({
+                        "comparison_id": cmp.comparison_id,
+                        "pair_fingerprint": cmp.pair_fingerprint,
+                        "verdict_completeness": verdict,
+                        "coverage_notes": notes,
+                        "citations": citations,
+                        "answer": clean_content,
+                    });
+                    self.emit(
+                        repo_root,
+                        detail,
+                        loop_state,
+                        event_types::COMPARISON_CITATIONS,
+                        HostSourceType::Pincher,
+                        HostFreshness::Fresh,
+                        cit_payload,
+                    )?;
+                }
                 detail.last_assistant_message = Some(clean_content.clone());
                 detail.messages.push(ConversationMessage {
                     message_id: format!("msg_{}", ulid::Ulid::new().to_string().to_lowercase()),
@@ -3067,6 +3388,7 @@ impl PincherRuntime {
                 detail.modified_files =
                     list_modified_files(&worktree_root, &loop_state.base_branch);
                 detail.summary.head_sha = git_rev_parse_head(&worktree_root).ok();
+                loop_state.last_known_head_sha = detail.summary.head_sha.clone();
                 self.persist_state(repo_root, detail, loop_state)?;
                 return Ok(());
             }
@@ -3091,6 +3413,7 @@ impl PincherRuntime {
 
             detail.modified_files = list_modified_files(&worktree_root, &loop_state.base_branch);
             detail.summary.head_sha = git_rev_parse_head(&worktree_root).ok();
+            loop_state.last_known_head_sha = detail.summary.head_sha.clone();
             self.persist_state(repo_root, detail, loop_state)?;
         }
 
@@ -4130,6 +4453,29 @@ impl PincherRuntime {
                                 "failures": outcome.validation.failures,
                             }),
                         )?;
+                        let no_prog_obs = ProgressObservation {
+                            kind: ProgressObservationKind::TerminalBlocker,
+                            delta: ProgressDeltaKind::NoProgressUnchangedRetry,
+                            attempt: loop_state.repeated_validation_count.max(1),
+                            summary: format!(
+                                "Unchanged retry detected (blocker_fp={blocker_fp}); halting cleanly"
+                            ),
+                            candidate_sha: Some(outcome.candidate_sha.clone()),
+                            evidence_refs: vec![format!("blocker:{blocker_fp}")],
+                            limitations: outcome.validation.failures.clone(),
+                            grants_readiness: false,
+                        };
+                        let no_prog_payload =
+                            serde_json::to_value(&no_prog_obs).unwrap_or_default();
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::PROGRESS_OBSERVED,
+                            HostSourceType::Pincher,
+                            HostFreshness::Fresh,
+                            no_prog_payload,
+                        )?;
                         self.transition_state(
                             repo_root,
                             detail,
@@ -4668,6 +5014,46 @@ fn is_mutating_action(action: &ProposedAction) -> bool {
             }
         }
     }
+}
+
+fn build_comparison_coverage_notes(
+    cmp: &ComparisonContext,
+    summary_truncated: bool,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    if !cmp.before.available {
+        notes.push(format!(
+            "Before side unavailable ({})",
+            cmp.before
+                .unavailable_reason
+                .as_deref()
+                .unwrap_or("missing")
+        ));
+    }
+    if !cmp.after.available {
+        notes.push(format!(
+            "After side unavailable ({})",
+            cmp.after.unavailable_reason.as_deref().unwrap_or("missing")
+        ));
+    }
+    if cmp.before.is_truncated() || cmp.after.is_truncated() || summary_truncated {
+        notes.push(format!(
+            "Reference summary truncated (before={}/{}, after={}/{}); shortened summary cannot stand in for complete evidence",
+            cmp.before.source_refs.len().min(crate::host_contract::MAX_COMPARISON_SOURCE_REFS_SUMMARY),
+            cmp.before.total_source_refs.max(cmp.before.source_refs.len()),
+            cmp.after.source_refs.len().min(crate::host_contract::MAX_COMPARISON_SOURCE_REFS_SUMMARY),
+            cmp.after.total_source_refs.max(cmp.after.source_refs.len()),
+        ));
+    }
+    if cmp.before.coverage == crate::host_contract::ComparisonCoverage::Unsupported
+        || cmp.after.coverage == crate::host_contract::ComparisonCoverage::Unsupported
+    {
+        notes.push(
+            "Source-led Decapod trace unsupported for at least one side; read-only fallback used"
+                .to_string(),
+        );
+    }
+    notes
 }
 
 fn build_system_prompt(
