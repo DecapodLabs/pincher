@@ -106,6 +106,11 @@
       "id": "ckpt-pincher-30-33",
       "summary": "Preserve paired comparison turns and citations (#30) and qualify evidence-directed progress and context renewal (#33)",
       "input_digest": "sha256:f4ae5668b955b4ffed41530e9e851277f7f458423ac0afa9802701bdbf5d4b86"
+    },
+    {
+      "id": "ckpt-pincher-30-33-clippy",
+      "summary": "Collapse nested if-let checks in runtime.rs for clippy cleanliness (#30, #33)",
+      "input_digest": "sha256:4cf947d8f1caa4ccbf8edbba993a229a5d7b7b5877ed480827432e65017d998e"
     }
   ],
   "intents": {
@@ -149,33 +154,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented paired comparison snapshotting, truncation clamping (#30), context renewal reconciliation, and stale-HEAD rejection (#33).",
-          "reviewed_code_fingerprint": "c1a9c61d3b5c68c143bed3b10419a892a818f3ab1c92bb434c99da15cba50096",
-          "reviewed_diff_fingerprint": "2c932f9744b8e9cf3f2c64da734492f8639f8231749258dd969f6ab826841375",
+          "reason": "Rebound after collapsible_if clippy fix in src/runtime.rs (#30, #33).",
+          "reviewed_code_fingerprint": "f4b76e3403392c27f5af46468d40c2b032af2f923e6c0f55e27ccb6f7252e1b6",
+          "reviewed_diff_fingerprint": "800789aa89ce88bf8f9aae64104b2b9fa5e2fe0c758041eb061e48dc29f1b8df",
           "spec_material_hash": "e0199924e8e8b6fc79394cb58dd9600296d77fbf2cb177f5f8ad4cf45c337a15"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented SelectionContext structured wire alignment, comparison.context.v1 contract (#30), and progress.observed/context.renewed/assessment.observed envelopes (#33).",
-          "reviewed_code_fingerprint": "c1a9c61d3b5c68c143bed3b10419a892a818f3ab1c92bb434c99da15cba50096",
-          "reviewed_diff_fingerprint": "2c932f9744b8e9cf3f2c64da734492f8639f8231749258dd969f6ab826841375",
+          "reason": "Rebound after collapsible_if clippy fix in src/runtime.rs (#30, #33).",
+          "reviewed_code_fingerprint": "f4b76e3403392c27f5af46468d40c2b032af2f923e6c0f55e27ccb6f7252e1b6",
+          "reviewed_diff_fingerprint": "800789aa89ce88bf8f9aae64104b2b9fa5e2fe0c758041eb061e48dc29f1b8df",
           "spec_material_hash": "c1951d0726e3618878c3e3728514c28a2d6a41dd82854fb08363e0b82a63d9df"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Runtime deployment and CLI topology are unchanged by additive comparison and progress-qualification events.",
-          "reviewed_code_fingerprint": "c1a9c61d3b5c68c143bed3b10419a892a818f3ab1c92bb434c99da15cba50096",
-          "reviewed_diff_fingerprint": "2c932f9744b8e9cf3f2c64da734492f8639f8231749258dd969f6ab826841375",
+          "reason": "Rebound after clippy fix; operational runbooks unchanged.",
+          "reviewed_code_fingerprint": "f4b76e3403392c27f5af46468d40c2b032af2f923e6c0f55e27ccb6f7252e1b6",
+          "reviewed_diff_fingerprint": "800789aa89ce88bf8f9aae64104b2b9fa5e2fe0c758041eb061e48dc29f1b8df",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented fail-closed comparison read-only confinement, scope escalation rejection, grants_readiness=false, and STALE_CONTEXT_REJECTED on resume (#30, #33).",
-          "reviewed_code_fingerprint": "c1a9c61d3b5c68c143bed3b10419a892a818f3ab1c92bb434c99da15cba50096",
-          "reviewed_diff_fingerprint": "2c932f9744b8e9cf3f2c64da734492f8639f8231749258dd969f6ab826841375",
+          "reason": "Rebound after collapsible_if clippy fix in src/runtime.rs (#30, #33).",
+          "reviewed_code_fingerprint": "f4b76e3403392c27f5af46468d40c2b032af2f923e6c0f55e27ccb6f7252e1b6",
+          "reviewed_diff_fingerprint": "800789aa89ce88bf8f9aae64104b2b9fa5e2fe0c758041eb061e48dc29f1b8df",
           "spec_material_hash": "b6329324a9384fe6fe92c518474874a4b9ef8cc398993072573c21334b68210e"
         }
       ],
@@ -187,7 +192,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797244300Z"
+      "updated_at": "1797244605Z"
     },
     "trajectory": {
       "active_boundaries": [

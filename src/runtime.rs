@@ -1504,14 +1504,14 @@ impl PincherRuntime {
             loop_state.request_mode = mode;
             detail.summary.request_mode = mode;
         }
-        if let Some(ctx) = selection_context {
-            if loop_state.comparison_context.is_none() {
-                detail.summary.selection_context = Some(ctx.clone());
-                loop_state.selection_context = Some(ctx.clone());
-                loop_state
-                    .chat_history
-                    .push(ChatMessage::system(ctx.to_bounded_orientation_text()));
-            }
+        if let Some(ctx) = selection_context
+            && loop_state.comparison_context.is_none()
+        {
+            detail.summary.selection_context = Some(ctx.clone());
+            loop_state.selection_context = Some(ctx.clone());
+            loop_state
+                .chat_history
+                .push(ChatMessage::system(ctx.to_bounded_orientation_text()));
         }
         if let Some(raw_cmp) = comparison_context {
             if loop_state.request_mode != RequestMode::ReadOnly {
@@ -1828,14 +1828,14 @@ impl PincherRuntime {
             loop_state.request_mode = mode;
             detail.summary.request_mode = mode;
         }
-        if let Some(ctx) = selection_context {
-            if loop_state.comparison_context.is_none() {
-                detail.summary.selection_context = Some(ctx.clone());
-                loop_state.selection_context = Some(ctx.clone());
-                loop_state
-                    .chat_history
-                    .push(ChatMessage::system(ctx.to_bounded_orientation_text()));
-            }
+        if let Some(ctx) = selection_context
+            && loop_state.comparison_context.is_none()
+        {
+            detail.summary.selection_context = Some(ctx.clone());
+            loop_state.selection_context = Some(ctx.clone());
+            loop_state
+                .chat_history
+                .push(ChatMessage::system(ctx.to_bounded_orientation_text()));
         }
 
         if loop_state.request_mode != RequestMode::ReadOnly {
