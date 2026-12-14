@@ -2983,6 +2983,7 @@ impl PincherRuntime {
             }
 
             let ro_head = git_rev_parse_head(&repo_root).ok();
+            let ro_todo_id = detail.summary.todo_id.clone();
             detail.summary.worktree_path = Some(repo_root.to_string_lossy().to_string());
             detail.summary.head_sha = ro_head.clone();
             detail.summary.candidate_tree_sha = git_rev_parse_tree(&repo_root).ok();
@@ -3000,7 +3001,7 @@ impl PincherRuntime {
                     "request_mode": RequestMode::ReadOnly.as_str(),
                     "repo_path": repo_root.to_string_lossy(),
                     "head_sha": ro_head,
-                    "todo_id": detail.summary.todo_id,
+                    "todo_id": ro_todo_id,
                 }),
             )?;
 

@@ -351,8 +351,8 @@ pub enum TodoBindingError {
     },
 }
 
-impl std::fmt::Display for TodoBindingError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for TodoBindingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidFormat(msg) => write!(f, "INVALID_TODO_ID: {msg}"),
             Self::NotFound { reason, .. } => write!(f, "TODO_NOT_FOUND: {reason}"),

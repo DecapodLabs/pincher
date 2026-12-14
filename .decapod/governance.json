@@ -106,6 +106,11 @@
       "id": "chk_todo_id_binding_37",
       "summary": "Implement optional Decapod todo_id binding on POST /v1/intents and pincher run CLI with strict validation, elected backend parity without SQLite fallback, consistent surfacing across runs/detail/inbox/SSE, tests, and living specs (#37)",
       "input_digest": "sha256:f00d2a3aded0cdf6556b03f9ea5c34ce555ad81dc88c58e58709268ad49ef64b"
+    },
+    {
+      "id": "chk-pincher-37-tests-clean",
+      "summary": "Fix unused qualification, borrow clone in runtime.rs, and todo_id_binding_37 test fixture (5/5 passing) and refresh canonical spec reviews (#37).",
+      "input_digest": "sha256:53c1ee64eea6f916715521c998452e43bcc45fbaa4f55733be87d4b534d487fd"
     }
   ],
   "intents": {
@@ -150,32 +155,32 @@
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Updated Execution Path and Risks/Mitigations to document optional todo_id validation, elected backend verification, existing-task claiming without duplicate todo creation, and zero silent SQLite fallback (#37).",
-          "reviewed_code_fingerprint": "50ce475b3c966fd4d384d935232f15beab41d2028cdde2fba0338777c5381455",
-          "reviewed_diff_fingerprint": "60f51a073b94e7254f584a5e68fe4a78ddf5deddf47a3c9b3e89f9226dd9da36",
+          "reviewed_code_fingerprint": "1de3cb3d1df78615c5fba7f4a8a35df474d642d8c67a8af3727ec5a363b3067d",
+          "reviewed_diff_fingerprint": "d02cd07394200d75c7b221eb9d2d2613e8e3adc4fbf48b8d1a6d6a674dd002c6",
           "spec_material_hash": "ce04475e971dbacbe1f824cf7fa7073bf484cf28517e0a37d60627250b6e8abc"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Documented CLI pincher run --todo-id/--prompt/--json flags, POST /v1/intents todo_id contract, validate_decapod_todo_id, TodoBindingError HTTP status mapping, and consistent todo_id surfacing across runs, detail, inbox, and SSE (#37).",
-          "reviewed_code_fingerprint": "50ce475b3c966fd4d384d935232f15beab41d2028cdde2fba0338777c5381455",
-          "reviewed_diff_fingerprint": "60f51a073b94e7254f584a5e68fe4a78ddf5deddf47a3c9b3e89f9226dd9da36",
+          "reviewed_code_fingerprint": "1de3cb3d1df78615c5fba7f4a8a35df474d642d8c67a8af3727ec5a363b3067d",
+          "reviewed_diff_fingerprint": "d02cd07394200d75c7b221eb9d2d2613e8e3adc4fbf48b8d1a6d6a674dd002c6",
           "spec_material_hash": "c3a1bb350c51e7bd11ec408b2e73276cf77e1fa94cfc092a94c5437ea86f5ca2"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Packaging, build, SLO, monitoring, and incident-response workflows remain unchanged; optional todo_id binding reuses existing Decapod lease reconciliation and pincher.host.v1 event telemetry without altering runtime deployment or recovery procedures (#37).",
-          "reviewed_code_fingerprint": "50ce475b3c966fd4d384d935232f15beab41d2028cdde2fba0338777c5381455",
-          "reviewed_diff_fingerprint": "60f51a073b94e7254f584a5e68fe4a78ddf5deddf47a3c9b3e89f9226dd9da36",
+          "reviewed_code_fingerprint": "1de3cb3d1df78615c5fba7f4a8a35df474d642d8c67a8af3727ec5a363b3067d",
+          "reviewed_diff_fingerprint": "d02cd07394200d75c7b221eb9d2d2613e8e3adc4fbf48b8d1a6d6a674dd002c6",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Documented fail-closed validate_decapod_todo_id input validation, elected backend parity without SQLite fallback, closed/foreign-claimed todo rejection, and preserved read-only escalation guard when todo_id is bound without a worktree (#37).",
-          "reviewed_code_fingerprint": "50ce475b3c966fd4d384d935232f15beab41d2028cdde2fba0338777c5381455",
-          "reviewed_diff_fingerprint": "60f51a073b94e7254f584a5e68fe4a78ddf5deddf47a3c9b3e89f9226dd9da36",
+          "reviewed_code_fingerprint": "1de3cb3d1df78615c5fba7f4a8a35df474d642d8c67a8af3727ec5a363b3067d",
+          "reviewed_diff_fingerprint": "d02cd07394200d75c7b221eb9d2d2613e8e3adc4fbf48b8d1a6d6a674dd002c6",
           "spec_material_hash": "39c9c89f38640998de3da22338512b7a6ba9de453cde80b3fda2928b148ce9eb"
         }
       ],
@@ -187,7 +192,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797259096Z"
+      "updated_at": "1797259919Z"
     },
     "trajectory": {
       "active_boundaries": [

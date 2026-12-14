@@ -46,6 +46,15 @@ fn make_initialized_local_repo() -> TempDir {
     }
 
     fs::write(root.join("README.md"), "# Test Repo\n").unwrap();
+    let adapter = NativeDecapodAdapter::new("pincher-37-init");
+    adapter
+        .ensure_local_repo_initialized(root, true)
+        .expect("init local decapod repo");
+    fs::write(
+        root.join(".decapod/config.toml"),
+        "schema_version = \"1.0.0\"\n[custody]\nisolation = \"worktree\"\n[repo]\nbackend = \"local\"\nbase_branch = \"main\"\nmode = \"local\"\n",
+    )
+    .unwrap();
     assert!(
         Command::new("git")
             .current_dir(root)
@@ -62,11 +71,6 @@ fn make_initialized_local_repo() -> TempDir {
             .unwrap()
             .success()
     );
-
-    let adapter = NativeDecapodAdapter::new("pincher-37-init");
-    adapter
-        .ensure_local_repo_initialized(root, true)
-        .expect("init local decapod repo");
     let store_root = root.join(".decapod").join("data");
     todo::initialize_todo_db(&store_root).expect("init todo db");
     dir
@@ -220,8 +224,14 @@ async fn http_submit_intent_binds_existing_todo_surfaces_everywhere_and_rejects_
     let cache = TempDir::new().unwrap();
     let kernel = Arc::new(NativeDecapodAdapter::new("pincher-37-http"));
     let provider = Arc::new(ScriptedProvider::new(vec![
-        ScriptedTurn::text("Completed analysis for bound Decapod todo."),
-        ScriptedTurn::text("Completed analysis for default auto-created todo."),
+        ScriptedTurn::Response {
+            deltas: vec!["Completed analysis for bound Decapod todo.".to_string()],
+            tool_calls: vec![],
+        },
+        ScriptedTurn::Response {
+            deltas: vec!["Completed analysis for default auto-created todo.".to_string()],
+            tool_calls: vec![],
+        },
     ]));
     let runtime = PincherRuntime::new(
         kernel,
@@ -305,8 +315,14 @@ async fn http_submit_intent_binds_existing_todo_surfaces_everywhere_and_rejects_
         .send()
         .await
         .unwrap();
-    assert_eq!(bound_resp.status(), StatusCode::CREATED);
-    let bound_detail: Value = bound_resp.json().await.unwrap();
+    let bound_status = bound_resp.status();
+    let bound_text = bound_resp.text().await.unwrap();
+    assert_eq!(
+        bound_status,
+        StatusCode::CREATED,
+        "unexpected bound_resp body: {bound_text}"
+    );
+    let bound_detail: Value = serde_json::from_str(&bound_text).unwrap();
     let bound_run_id = bound_detail["summary"]["run_id"]
         .as_str()
         .expect("run_id")
@@ -393,6 +409,7 @@ async fn http_submit_intent_binds_existing_todo_surfaces_everywhere_and_rejects_
             _ => break,
         }
     }
+    drop(sse_stream);
     assert!(
         !parsed_events.is_empty(),
         "expected SSE events for bound run"
@@ -598,12 +615,28 @@ async fn closed_and_foreign_claimed_todos_fail_closed_without_duplicate_creation
     let store_root = repo.path().join(".decapod").join("data");
 
     // Mark first task closed/done and second task claimed by another agent.
-    todo::complete_task(&store_root, &closed_todo_id).expect("complete closed_todo");
+    let closed_task = todo::get_task(&store_root, &closed_todo_id)
+        .expect("get closed task")
+        .expect("closed task exists");
+    let store = decapod_kernel::core::store::Store {
+        kind: decapod_kernel::core::store::StoreKind::Repo,
+        root: store_root.clone(),
+    };
+    todo::update_status(
+        &store,
+        &closed_todo_id,
+        closed_task.revision,
+        &closed_task.status,
+        "done",
+        "task.done",
+        json!({}),
+    )
+    .expect("complete closed_todo");
     todo::claim_task_with_lease(
         &store_root,
         &claimed_todo_id,
         "other-agent-owner",
-        decapod_kernel::core::todo::ClaimMode::Exclusive,
+        todo::ClaimMode::Exclusive,
         Some(3600),
         None,
     )
