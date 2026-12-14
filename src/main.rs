@@ -61,7 +61,7 @@ enum Commands {
     Run {
         #[arg(long)]
         repo: PathBuf,
-        #[arg(long)]
+        #[arg(long, alias = "prompt")]
         intent: String,
         #[arg(long)]
         model: Option<String>,
@@ -74,6 +74,12 @@ enum Commands {
         /// Run in strict read-only inquiry mode (refuses all mutating tool calls at admission).
         #[arg(long)]
         read_only: bool,
+        /// Optional existing Decapod todo ID to verify and bind instead of creating a duplicate task.
+        #[arg(long)]
+        todo_id: Option<String>,
+        /// Emit structured JSON output (default for `pincher run`; accepted for CLI parity).
+        #[arg(long)]
+        json: bool,
     },
     /// Resume an interrupted or persisted governed run.
     Resume {
@@ -267,10 +273,16 @@ async fn async_main() -> Result<()> {
             agent_id,
             events_jsonl,
             read_only,
+            todo_id,
+            json: _,
         } => {
+            if let Some(ref raw_todo) = todo_id {
+                pincher::validate_decapod_todo_id(raw_todo)?;
+            }
             let (runtime, _) = build_runtime(transport.into(), model, agent_id.clone())?;
             let mut opts = StartIntentOptions::new(&repo, intent);
             opts.agent_id = agent_id;
+            opts.todo_id = todo_id;
             if read_only {
                 opts.request_mode = RequestMode::ReadOnly;
             }

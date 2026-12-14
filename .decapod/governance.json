@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "bc118360f529f81bd0fbaf50c4aec66ce55bc3a6",
+    "accepted_commit": "22744c20c7ade95fc4e8b6752641ba8d269ae849",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,32 +97,19 @@
     }
   },
   "change": {
-    "id": "change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
-    "base_commit": "bc118360f529f81bd0fbaf50c4aec66ce55bc3a6",
+    "id": "change_01M9TF7ANG79S8QZPKVDCT8WJW",
+    "base_commit": "22744c20c7ade95fc4e8b6752641ba8d269ae849",
     "target_base": "origin/main"
-  },
-  "claims": {
-    "claim-pincher-evidence-integrity": {
-      "statement": "Pincher enforces assessment identity uniqueness/dedup/supersession and preserves silent abstentions on RunDetail::assessments with grants_readiness=false at deserialization, enforces fail-closed staleness/coverage/budget checks in reconcile_observation_publication_receipt, clamps stale/unavailable freshness and isolates citation_ids on ComparisonContext, and prevents progress fabrication or resume-with-message stale-HEAD bypass.",
-      "falsifier": "Any test in tests/evidence_integrity_audit.rs, tests/evidence_progress_renewal_33.rs, or tests/comparison_turn_30.rs fails, or decapod validate reports fail>0.",
-      "status": "supported",
-      "proof_refs": [
-        "tests/evidence_integrity_audit.rs"
-      ]
-    }
   },
   "checkpoints": [
     {
-      "id": "ckpt-pincher-evidence-integrity",
-      "summary": "Harden assessment identity/abstention, observation publication, comparison citations, and context renewal evidence integrity",
-      "input_digest": "sha256:93e87c5466dc61eb89c2b06ee75d3302d14378fb28d1d74b7a5bc9c1afb45ddc",
-      "proof_refs": [
-        "tests/evidence_integrity_audit.rs"
-      ]
+      "id": "chk_todo_id_binding_37",
+      "summary": "Implement optional Decapod todo_id binding on POST /v1/intents and pincher run CLI with strict validation, elected backend parity without SQLite fallback, consistent surfacing across runs/detail/inbox/SSE, tests, and living specs (#37)",
+      "input_digest": "sha256:f00d2a3aded0cdf6556b03f9ea5c34ce555ad81dc88c58e58709268ad49ef64b"
     }
   ],
   "intents": {
-    "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A": {
+    "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -132,14 +119,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
+      "id": "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Harden Pincher assessment identity, abstention, comparison citation, observation publication, and context renewal evidence integrity",
-      "refined_intent": "Harden Pincher assessment identity, abstention, comparison citation, observation publication, and context renewal evidence integrity",
+      "raw_intent": "Bind intent runs to an existing Decapod todo ID (#37)\n\nImplement optional todo_id binding on Pincher intent submission (POST /v1/intents and CLI run entrypoints) with strict validation, elected backend verification without SQLite fallback, consistent surfacing across run status/detail/SSE events, tests, and living specs (#37).",
+      "refined_intent": "Bind intent runs to an existing Decapod todo ID (#37)\n\nImplement optional todo_id binding on Pincher intent submission (POST /v1/intents and CLI run entrypoints) with strict validation, elected backend verification without SQLite fallback, consistent surfacing across run status/detail/SSE events, tests, and living specs (#37).",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -152,7 +139,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Harden Pincher assessment identity, abstention, comparison citation, observation publication, and context renewal evidence integrity",
+      "intent": "Bind intent runs to an existing Decapod todo ID (#37)\n\nImplement optional todo_id binding on Pincher intent submission (POST /v1/intents and CLI run entrypoints) with strict validation, elected backend verification without SQLite fallback, consistent surfacing across run status/detail/SSE events, tests, and living specs (#37).",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -162,139 +149,89 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented Pincher assessment identity/supersession/abstention persistence, observation publication staleness/coverage/budget fencing, comparison freshness clamping, and resume-with-message stale rejection",
-          "reviewed_code_fingerprint": "16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060",
-          "reviewed_diff_fingerprint": "6cee9edaafc56e2504ba729390a872f6efd24eed476588e13d85e36dcfa43b99",
-          "spec_material_hash": "2a5b49748d2c680c98749182d607fa6ccd046b725a0506a5ac58a738a670bc84"
+          "reason": "Updated Execution Path and Risks/Mitigations to document optional todo_id validation, elected backend verification, existing-task claiming without duplicate todo creation, and zero silent SQLite fallback (#37).",
+          "reviewed_code_fingerprint": "50ce475b3c966fd4d384d935232f15beab41d2028cdde2fba0338777c5381455",
+          "reviewed_diff_fingerprint": "60f51a073b94e7254f584a5e68fe4a78ddf5deddf47a3c9b3e89f9226dd9da36",
+          "spec_material_hash": "ce04475e971dbacbe1f824cf7fa7073bf484cf28517e0a37d60627250b6e8abc"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented RunDetail::assessments, IndependentAssessment::supersedes_assessment_id, deserialization grants_readiness guard, reconcile_observation_publication_receipt fail-closed rules, and pair_fingerprint-scoped citation IDs",
-          "reviewed_code_fingerprint": "16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060",
-          "reviewed_diff_fingerprint": "6cee9edaafc56e2504ba729390a872f6efd24eed476588e13d85e36dcfa43b99",
-          "spec_material_hash": "8a3bb06608dd5c843494a99d8f2568ad07d0ed0347d5d51c1ea49daefa911a7d"
+          "reason": "Documented CLI pincher run --todo-id/--prompt/--json flags, POST /v1/intents todo_id contract, validate_decapod_todo_id, TodoBindingError HTTP status mapping, and consistent todo_id surfacing across runs, detail, inbox, and SSE (#37).",
+          "reviewed_code_fingerprint": "50ce475b3c966fd4d384d935232f15beab41d2028cdde2fba0338777c5381455",
+          "reviewed_diff_fingerprint": "60f51a073b94e7254f584a5e68fe4a78ddf5deddf47a3c9b3e89f9226dd9da36",
+          "spec_material_hash": "c3a1bb350c51e7bd11ec408b2e73276cf77e1fa94cfc092a94c5437ea86f5ca2"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "CLI/serve operational lifecycle, monitoring, and incident-response topology remain unchanged; hardened invariants enforce existing resume and recovery boundaries",
-          "reviewed_code_fingerprint": "16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060",
-          "reviewed_diff_fingerprint": "6cee9edaafc56e2504ba729390a872f6efd24eed476588e13d85e36dcfa43b99",
+          "reason": "Packaging, build, SLO, monitoring, and incident-response workflows remain unchanged; optional todo_id binding reuses existing Decapod lease reconciliation and pincher.host.v1 event telemetry without altering runtime deployment or recovery procedures (#37).",
+          "reviewed_code_fingerprint": "50ce475b3c966fd4d384d935232f15beab41d2028cdde2fba0338777c5381455",
+          "reviewed_diff_fingerprint": "60f51a073b94e7254f584a5e68fe4a78ddf5deddf47a3c9b3e89f9226dd9da36",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented fail-closed deserialization on grants_readiness=true, ASSESSMENT_IDENTITY_CONFLICT/CONTRADICTORY_VERDICT/SELF_SUPERSESSION, COMPARISON_ID_CONFLICT, and resume-with-message STALE_CONTEXT_REJECTED",
-          "reviewed_code_fingerprint": "16741cba53d819433fe2ef8e1ef62be3131a66bf029f5618d6e91d8c06943060",
-          "reviewed_diff_fingerprint": "6cee9edaafc56e2504ba729390a872f6efd24eed476588e13d85e36dcfa43b99",
-          "spec_material_hash": "455d03ce827263cad4a43afb5ca28f44953ce9af950c9387ab11e268ab0110fa"
+          "reason": "Documented fail-closed validate_decapod_todo_id input validation, elected backend parity without SQLite fallback, closed/foreign-claimed todo rejection, and preserved read-only escalation guard when todo_id is bound without a worktree (#37).",
+          "reviewed_code_fingerprint": "50ce475b3c966fd4d384d935232f15beab41d2028cdde2fba0338777c5381455",
+          "reviewed_diff_fingerprint": "60f51a073b94e7254f584a5e68fe4a78ddf5deddf47a3c9b3e89f9226dd9da36",
+          "spec_material_hash": "39c9c89f38640998de3da22338512b7a6ba9de453cde80b3fda2928b148ce9eb"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Harden Pincher assessment identity, abstention, comparison citation, observation publication, and context renewal evidence integrity",
+      "title": "Bind intent runs to an existing Decapod todo ID (#37)",
       "todo_ids": [
-        "cicd_01m9t9mbm93y8h0e"
+        "bend_01m9tf6j9bxkgwm0"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797253553Z"
+      "updated_at": "1797259096Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:fde29095560ebb2f4753bdf49981b4b11f21595871c0241eedf711f5712a3b5c",
-      "checks": [
-        {
-          "name": "cargo-test-evidence-integrity",
-          "status": "passed"
-        }
-      ],
+      "artifact_hash": "sha256:16e2f7b3a345f8f9bbcb530105028d05c9d464a254297e332e7747d941cad876",
+      "checks": [],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
+            "intent_id": "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
+            "intent_id": "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW",
             "kind": "refined",
             "sequence": 3
-          },
-          {
-            "detail": "trajectory:branch_01M9T9NM3RCHQ9GP5C01KABA5E",
-            "event_id": "event:4",
-            "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
-            "kind": "trajectory_step_recorded",
-            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 3,
         "schema_version": "1.1.0",
-        "trajectories": {
-          "branch_01M9T9NM3RCHQ9GP5C01KABA5E": {
-            "evidence_only": true,
-            "id": "branch_01M9T9NM3RCHQ9GP5C01KABA5E",
-            "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
-            "steps": [
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:4",
-                "observations": [
-                  "src/host_contract.rs",
-                  "src/runtime.rs",
-                  "src/host_contract.rs",
-                  "src/runtime.rs",
-                  "tests/evidence_integrity_audit.rs",
-                  "tests/evidence_progress_renewal_33.rs",
-                  "tests/decision_recovery.rs"
-                ],
-                "proof_refs": [
-                  "cargo-test-evidence-integrity"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              }
-            ]
-          }
-        }
+        "trajectories": {}
       },
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [],
-      "inspected_files": [
-        "src/host_contract.rs",
-        "src/runtime.rs"
-      ],
-      "intent_id": "intent:change_01M9T9NKQJ4QPW3HH6MJVMVP8A",
-      "modified_files": [
-        "src/host_contract.rs",
-        "src/runtime.rs",
-        "tests/decision_recovery.rs",
-        "tests/evidence_integrity_audit.rs",
-        "tests/evidence_progress_renewal_33.rs"
-      ],
+      "inspected_files": [],
+      "intent_id": "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW",
+      "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9T9NM3RCHQ9GP5C01KABA5E",
+      "run_id": "branch_01M9TF7ASEHSE23Z7RZCYA4XK9",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "cicd_01m9t9mbm93y8h0e",
+      "task_id": "bend_01m9tf6j9bxkgwm0",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

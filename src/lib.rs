@@ -74,11 +74,11 @@ pub use kernel_adapter::{
     CloudDecisionVerifier, CloudVerificationOutcome, DecisionExecutionOutcome,
     EffectiveBackendCheck, GovernanceKernel, GovernanceTransport, MediatedWriteOutcome,
     NativeDecapodAdapter, PolicyConsumeCarrier, PolicyConsumeOutcome, ProcessDecapodAdapter,
-    PromptAdmission, ProposedAction, RecoveryOutcome, TaskHandle, WorktreeHandle,
+    PromptAdmission, ProposedAction, RecoveryOutcome, TaskHandle, TodoBindingError, WorktreeHandle,
     build_governance_kernel, build_policy_consume_args, classify_autonomous_outcome,
     classify_repo_config_toml, init_local_repository, inspect_repo_directory_state,
     is_external_permission_blocker, is_irreducible_human_blocker, path_within_scope,
-    reject_operator_impersonation, validate_and_canonicalize_path_scope,
+    reject_operator_impersonation, validate_and_canonicalize_path_scope, validate_decapod_todo_id,
     verify_cloud_decision_strict, verify_effective_backend_parity,
     verify_validation_outcome_freshness,
 };

@@ -18,10 +18,11 @@ use crate::host_contract::{
 };
 use crate::kernel_adapter::{
     ActionAdmissionOutcome, BoundedContextBundle, CheckpointValidationOutcome,
-    CloudDecisionEvidence, GovernanceKernel, ProposedAction, git_rev_parse_head,
-    git_rev_parse_tree, init_local_repository, is_external_permission_blocker, list_modified_files,
-    path_within_scope, validate_and_canonicalize_path_scope, verify_effective_backend_parity,
-    verify_expected_base_matches, verify_validation_outcome_freshness,
+    CloudDecisionEvidence, GovernanceKernel, GovernanceTransport, ProposedAction, TodoBindingError,
+    git_rev_parse_head, git_rev_parse_tree, init_local_repository, is_external_permission_blocker,
+    list_modified_files, path_within_scope, validate_and_canonicalize_path_scope,
+    validate_decapod_todo_id, verify_effective_backend_parity, verify_expected_base_matches,
+    verify_validation_outcome_freshness,
 };
 use crate::provider::{
     ChatMessage, CompletionOptions, DeltaCallback, ModelProvider, ModelToolCall, ProviderCallError,
@@ -51,6 +52,7 @@ pub enum RuntimeActionErrorKind {
     BadRequest,
     Conflict,
     Forbidden,
+    ServiceUnavailable,
 }
 
 /// Typed runtime action error preserving machine-readable error code and HTTP
@@ -94,6 +96,56 @@ impl RuntimeActionError {
             message: message.into(),
         }
     }
+
+    pub fn service_unavailable(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            kind: RuntimeActionErrorKind::ServiceUnavailable,
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn from_todo_binding(err: &TodoBindingError) -> Self {
+        match err {
+            TodoBindingError::InvalidFormat(msg) => {
+                Self::bad_request("INVALID_TODO_ID", msg.clone())
+            }
+            TodoBindingError::NotFound { reason, .. } => {
+                Self::not_found("TODO_NOT_FOUND", reason.clone())
+            }
+            TodoBindingError::NotOpen { todo_id, status } => Self::conflict(
+                "TODO_NOT_OPEN",
+                format!(
+                    "Decapod todo `{todo_id}` has status `{status}` and cannot be bound to a new governed run"
+                ),
+            ),
+            TodoBindingError::AlreadyClaimed { todo_id, owner } => Self::conflict(
+                "TODO_ALREADY_CLAIMED",
+                format!("Decapod todo `{todo_id}` is already exclusively claimed by `{owner}`"),
+            ),
+            TodoBindingError::BackendMismatch { code, reason } => {
+                Self::conflict(code.clone(), reason.clone())
+            }
+            TodoBindingError::BackendUnavailable {
+                reason,
+                operation_id: Some(op),
+            } => Self::service_unavailable(
+                "TODO_BACKEND_UNAVAILABLE",
+                format!("{reason} [operation_id={op}]"),
+            ),
+            TodoBindingError::BackendUnavailable {
+                reason,
+                operation_id: None,
+            } => Self::service_unavailable("TODO_BACKEND_UNAVAILABLE", reason.clone()),
+        }
+    }
+}
+
+fn map_todo_binding_err(err: anyhow::Error) -> anyhow::Error {
+    if let Some(binding_err) = err.downcast_ref::<TodoBindingError>() {
+        return RuntimeActionError::from_todo_binding(binding_err).into();
+    }
+    err
 }
 
 impl std::fmt::Display for RuntimeActionError {
@@ -160,6 +212,9 @@ pub struct StartIntentOptions {
     /// Explicit intent confirmation flag kept distinct from `plan_approved` and Decapod
     /// mutation authority (#31). Defaults to `true` for backwards-compatible callers.
     pub intent_confirmed: bool,
+    /// Optional existing Decapod todo ID to verify and bind instead of creating a
+    /// duplicate task (#37).
+    pub todo_id: Option<String>,
 }
 
 impl StartIntentOptions {
@@ -185,7 +240,13 @@ impl StartIntentOptions {
             expected_base: None,
             path_scope: Vec::new(),
             intent_confirmed: true,
+            todo_id: None,
         }
+    }
+
+    pub fn with_todo_id(mut self, todo_id: impl Into<String>) -> Self {
+        self.todo_id = Some(todo_id.into());
+        self
     }
 }
 
@@ -1649,7 +1710,7 @@ impl PincherRuntime {
             }
             if mode == RequestMode::GovernedChange
                 && detail.summary.request_mode == RequestMode::ReadOnly
-                && detail.summary.todo_id.is_none()
+                && (detail.summary.todo_id.is_none() || detail.summary.worktree_path.is_none())
             {
                 return Err(anyhow!(
                     "READ_ONLY_ESCALATION_DENIED: start a new governed_change run to acquire Decapod custody and an isolated worktree"
@@ -2056,7 +2117,7 @@ impl PincherRuntime {
         if let Some(mode) = request_mode {
             if mode == RequestMode::GovernedChange
                 && detail.summary.request_mode == RequestMode::ReadOnly
-                && detail.summary.todo_id.is_none()
+                && (detail.summary.todo_id.is_none() || detail.summary.worktree_path.is_none())
             {
                 return Err(anyhow!(
                     "READ_ONLY_ESCALATION_DENIED: start a new governed_change run to acquire Decapod custody and an isolated worktree"
@@ -2483,6 +2544,39 @@ impl PincherRuntime {
             .agent_id
             .clone()
             .unwrap_or_else(|| self.default_agent_id.clone());
+
+        // 0. If caller supplied an existing Decapod todo_id (#37), validate format
+        //    and verify the task exists in the repository's elected Decapod backend
+        //    BEFORE creating a run or emitting any events (zero silent SQLite fallback).
+        let bound_existing_task = if let Some(raw_todo_id) = opts.todo_id.as_deref() {
+            let valid_id = validate_decapod_todo_id(raw_todo_id)
+                .map_err(|e| anyhow::Error::new(RuntimeActionError::from_todo_binding(&e)))?;
+            let existing = self
+                .kernel
+                .verify_existing_task(&repo_root, &valid_id)
+                .map_err(map_todo_binding_err)?;
+            if opts.request_mode == RequestMode::GovernedChange
+                && matches!(
+                    existing.status.trim().to_ascii_lowercase().as_str(),
+                    "done" | "completed" | "closed" | "archived"
+                )
+            {
+                return Err(RuntimeActionError::conflict(
+                    "TODO_NOT_OPEN",
+                    format!(
+                        "Decapod todo `{}` has status `{}` and cannot be bound to a new governed run",
+                        existing.task_id, existing.status
+                    ),
+                )
+                .into());
+            }
+            Some(existing)
+        } else {
+            None
+        };
+        let initial_todo_id = bound_existing_task.as_ref().map(|t| t.task_id.clone());
+        let initial_work_unit_id = initial_todo_id.as_ref().map(|id| format!("wu_{id}"));
+
         let run_id = format!("run_{}", ulid::Ulid::new().to_string().to_lowercase());
         let intent_id = format!("int_{}", ulid::Ulid::new().to_string().to_lowercase());
         let now = Utc::now();
@@ -2532,8 +2626,8 @@ impl PincherRuntime {
                 path_scope: Vec::new(),
                 boundary_verified: None,
                 agent_id: agent_id.clone(),
-                todo_id: None,
-                work_unit_id: None,
+                todo_id: initial_todo_id.clone(),
+                work_unit_id: initial_work_unit_id.clone(),
                 transport,
                 request_mode: opts.request_mode,
                 selection_context: opts.selection_context.clone(),
@@ -2602,6 +2696,7 @@ impl PincherRuntime {
             "repo_path": detail.summary.repo_path,
             "request_mode": opts.request_mode.as_str(),
             "selection_context": opts.selection_context,
+            "todo_id": detail.summary.todo_id,
         });
         self.emit(
             &repo_root,
@@ -2905,6 +3000,7 @@ impl PincherRuntime {
                     "request_mode": RequestMode::ReadOnly.as_str(),
                     "repo_path": repo_root.to_string_lossy(),
                     "head_sha": ro_head,
+                    "todo_id": detail.summary.todo_id,
                 }),
             )?;
 
@@ -2985,19 +3081,25 @@ impl PincherRuntime {
         }
 
         // 2a. Hosted vs Local effective backend parity guard (#32).
-        if let Err((code, reason)) =
-            verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
+        // When using the compiled-in NativeLibrary (local-only) adapter or when no
+        // external todo_id is bound, enforce local backend parity before mutation.
+        if self.kernel.transport() == GovernanceTransport::NativeLibrary
+            || bound_existing_task.is_none()
         {
-            self.fail_prepare_precondition(
-                &repo_root,
-                &mut detail,
-                &mut loop_state,
-                "backend_parity",
-                &code,
-                &reason,
-                Some(repo_root.to_string_lossy().to_string()),
-            )?;
-            return Ok((detail, loop_state, repo_root));
+            if let Err((code, reason)) =
+                verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
+            {
+                self.fail_prepare_precondition(
+                    &repo_root,
+                    &mut detail,
+                    &mut loop_state,
+                    "backend_parity",
+                    &code,
+                    &reason,
+                    Some(repo_root.to_string_lossy().to_string()),
+                )?;
+                return Ok((detail, loop_state, repo_root));
+            }
         }
 
         // 2b. Canonical bounded path scope validation (#31).
@@ -3062,23 +3164,39 @@ impl PincherRuntime {
         }
 
         // 2d. Ensure repository is initialized for Decapod governance.
-        self.kernel
-            .ensure_local_repo_initialized(&repo_root, opts.auto_init_local)?;
+        if bound_existing_task.is_none()
+            || self.kernel.transport() == GovernanceTransport::NativeLibrary
+        {
+            self.kernel
+                .ensure_local_repo_initialized(&repo_root, opts.auto_init_local)?;
+        }
 
-        // 3. Create + claim Decapod todo BEFORE creating the isolated worktree.
-        let title = opts
+        // 3. Bind an existing Decapod todo (if supplied via #37) OR create + claim
+        //    a fresh Decapod todo BEFORE creating the isolated worktree.
+        let fallback_title = opts
             .intent
             .lines()
             .next()
             .unwrap_or("Pincher governed run")
             .trim();
-        let task = self.kernel.create_and_claim_task_with_scope(
-            &repo_root,
-            &agent_id,
-            title,
-            &opts.intent,
-            &canonical_scope,
-        )?;
+        let task = if let Some(ref existing) = bound_existing_task {
+            self.kernel
+                .bind_existing_task(&repo_root, &agent_id, &existing.task_id, &opts.intent)
+                .map_err(map_todo_binding_err)?
+        } else {
+            self.kernel.create_and_claim_task_with_scope(
+                &repo_root,
+                &agent_id,
+                fallback_title,
+                &opts.intent,
+                &canonical_scope,
+            )?
+        };
+        let title = if task.title.trim().is_empty() {
+            fallback_title
+        } else {
+            task.title.trim()
+        };
         detail.summary.todo_id = Some(task.task_id.clone());
         detail.summary.work_unit_id = Some(format!("wu_{}", task.task_id));
         loop_state.bound_lease_generation = self
