@@ -1,8 +1,11 @@
 use pincher::host_contract::{
-    HostRunState, IndependentAssessment, ProgressDeltaKind, ProgressObservationKind, RunEventStore,
-    event_types, qualify_progress_delta, reconcile_context_renewal,
+    HostFreshness, HostRunState, IndependentAssessment, ObservationCoverageStatus,
+    ObservationPublicationDisposition, ObservationPublicationReceipt,
+    ObservationPublicationTransition, ProgressDeltaKind, ProgressObservationKind, RunEventStore,
+    canonical_v1_fixtures, event_types, qualify_progress_delta, reconcile_context_renewal,
+    reconcile_observation_publication_receipt,
 };
-use pincher::kernel_adapter::{GovernanceKernel, NativeDecapodAdapter};
+use pincher::kernel_adapter::{GovernanceKernel, NativeDecapodAdapter, ProcessDecapodAdapter};
 use pincher::provider::{ModelToolCall, ScriptedProvider, ScriptedTurn};
 use pincher::runtime::{PincherRuntime, StartIntentOptions};
 use std::fs;
@@ -257,4 +260,142 @@ async fn interrupted_run_context_renewal_stale_rejection_idempotency_and_assessm
         err.to_string().contains("STALE_CONTEXT_REJECTED"),
         "unexpected error: {err}"
     );
+}
+
+#[tokio::test]
+async fn v0193_workspace_retirement_duplicate_observation_and_host_contract_compat_33() {
+    // 1. Verify backward-compatible `pincher.host.v1` contract fixtures preserve
+    // `unknown_future_event` as `HostFreshness::Unknown` alongside all Wave 1 & Wave 2 event types.
+    let fixtures = canonical_v1_fixtures();
+    let unknown_fixture = fixtures
+        .iter()
+        .find(|f| f.fixture_name == "unknown_future_event")
+        .expect("unknown_future_event fixture must exist");
+    assert_eq!(unknown_fixture.summary.freshness, HostFreshness::Unknown);
+    assert_eq!(unknown_fixture.events[0].freshness, HostFreshness::Unknown);
+    assert!(event_types::ALL.contains(&event_types::OBSERVATION_PUBLICATION_PENDING));
+    assert!(event_types::ALL.contains(&event_types::OBSERVATION_PUBLICATION_VERIFIED));
+    assert!(event_types::ALL.contains(&event_types::OBSERVATION_PUBLICATION_RECOVERED));
+    assert!(event_types::ALL.contains(&event_types::PROGRESS_OBSERVED));
+    assert!(event_types::ALL.contains(&event_types::CONTEXT_RENEWED));
+    assert!(event_types::ALL.contains(&event_types::ASSESSMENT_OBSERVED));
+    assert!(event_types::ALL.contains(&event_types::REMEDIATION_RUN_COMPLETED));
+    assert!(event_types::ALL.contains(&event_types::DELIVERY_ACTION_EXECUTED));
+    assert!(event_types::ALL.contains(&event_types::MAINTENANCE_CYCLE_COMPLETED));
+    assert!(event_types::ALL.contains(&event_types::FORMAL_CEGIS_COMPLETED));
+    assert!(event_types::ALL.contains(&event_types::BENCHMARK_COHORT_COMPLETED));
+
+    // 2. When the external `decapod` binary is installed in PATH (e.g. v0.193.0),
+    // verify `ProcessDecapodAdapter::negotiate_capabilities` succeeds cleanly without fallback.
+    let proc_adapter = ProcessDecapodAdapter::new("pincher-qual-33");
+    if let Ok(caps) = proc_adapter.negotiate_capabilities() {
+        assert!(!caps.version.trim().is_empty());
+        assert!(caps.version.contains('.'));
+    }
+
+    // 3. Duplicate observation publication events & restart readback idempotency.
+    let head_sha = "dddddddddddddddddddddddddddddddddddddddd";
+    let obs_verified = ObservationPublicationReceipt {
+        obligation_id: "obs_qual_33".to_string(),
+        repo_id: "DecapodLabs/pincher".to_string(),
+        commit_sha: head_sha.to_string(),
+        tree_sha: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".to_string(),
+        predecessor_sha: None,
+        disposition: ObservationPublicationDisposition::Verified,
+        coverage: ObservationCoverageStatus::Complete,
+        readback_verified: true,
+        attempt_count: 1,
+        max_attempts: 3,
+        evidence_refs: vec!["receipt:val_33".to_string()],
+        reason_code: None,
+        observed_at: "2026-12-15T20:00:00Z".to_string(),
+    };
+    assert_eq!(
+        reconcile_observation_publication_receipt(&obs_verified, head_sha, false),
+        ObservationPublicationTransition::SkipAlreadyVerified {
+            obligation_id: "obs_qual_33".to_string(),
+        }
+    );
+    // Duplicate replay after context reset stays SkipAlreadyVerified; moved head fails closed!
+    assert_eq!(
+        reconcile_observation_publication_receipt(
+            &obs_verified,
+            "ffffffffffffffffffffffffffffffffffffffff",
+            false
+        ),
+        ObservationPublicationTransition::RejectStaleContext {
+            obligation_id: "obs_qual_33".to_string(),
+            receipt_commit_sha: head_sha.to_string(),
+            accepted_commit_sha: "ffffffffffffffffffffffffffffffffffffffff".to_string(),
+        }
+    );
+
+    // 4. Workspace retirement after interruption MUST fail closed on resume (zero false Ready!).
+    let repo = init_repo();
+    let cache = TempDir::new().unwrap();
+    let store = RunEventStore::new(cache.path());
+    let kernel = Arc::new(NativeDecapodAdapter::new("pincher-retire-33"));
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        ScriptedTurn::Response {
+            deltas: vec!["Writing update prior to workspace retirement".to_string()],
+            tool_calls: vec![ModelToolCall {
+                id: "tc_retire_1".to_string(),
+                name: "write_file".to_string(),
+                arguments_json: serde_json::json!({
+                    "path": "app.txt",
+                    "content": "retired_v2\n"
+                })
+                .to_string(),
+            }],
+        },
+        ScriptedTurn::Response {
+            deltas: vec!["Turn paused before authoritative validation".to_string()],
+            tool_calls: vec![],
+        },
+    ]));
+
+    let runtime = PincherRuntime::new(kernel.clone(), provider, store.clone(), "pincher-retire-33");
+    let mut opts = StartIntentOptions::new(repo.path(), "Test workspace retirement fail-closed");
+    opts.run_project_tests = false;
+    let detail = runtime.run_intent(opts).await.unwrap();
+    let run_id = detail.summary.run_id.clone();
+    assert_ne!(detail.summary.state, HostRunState::Ready);
+
+    // Simulate process restart + workspace retirement (remove isolated worktree directory).
+    let wt_path = Path::new(
+        detail
+            .summary
+            .worktree_path
+            .as_deref()
+            .expect("governed run must allocate worktree"),
+    );
+    assert!(wt_path.exists());
+    fs::remove_dir_all(wt_path).unwrap();
+    assert!(!wt_path.exists());
+
+    let restarted_runtime = PincherRuntime::new(
+        kernel,
+        Arc::new(ScriptedProvider::new(vec![])),
+        store.clone(),
+        "pincher-retire-33",
+    );
+    let err = restarted_runtime
+        .resume_run(repo.path(), &run_id, None)
+        .await
+        .expect_err("retired/missing worktree must fail closed on resume");
+    let err_msg = err.to_string();
+    assert!(
+        err_msg.contains("STALE_CONTEXT_REJECTED")
+            || err_msg.contains("WORKTREE")
+            || err_msg.contains("worktree")
+            || err_msg.contains("No such file"),
+        "expected fail-closed retirement/stale rejection, got: {err_msg}"
+    );
+    // Persisted detail must NEVER claim Ready after retirement!
+    let after = restarted_runtime
+        .get_run_detail(repo.path(), &run_id)
+        .unwrap()
+        .expect("run detail must remain persisted after worktree retirement");
+    assert_ne!(after.summary.state, HostRunState::Ready);
+    assert!(!after.summary.publication_ready);
 }

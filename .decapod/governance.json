@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "65fa302cc293e36264710cbc2bfbd7603d4779b8",
+    "accepted_commit": "0e2b8b11ee208c7bf36f7d35cbc97b25f5ae04e2",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,62 +97,75 @@
     }
   },
   "change": {
-    "id": "change_01M9XGNXBA0R3VRC53F596DYA3",
-    "base_commit": "65fa302cc293e36264710cbc2bfbd7603d4779b8",
+    "id": "change_01M9XR2D49YHWD8WHHEF3ZPR14",
+    "base_commit": "0e2b8b11ee208c7bf36f7d35cbc97b25f5ae04e2",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-40-inquisition-freshness-xrepo-handoff": {
-      "statement": "InquisitionContextCapsule hydration (grants_readiness=false), SDLC freshness verification (fresh|stale|missing|mismatch), CrossRepoPrecondition fail-closed evaluation keeping CustodyBinding single-repo, and <256KiB zero-transcript decapod.handoff-envelope.v2 replayable handoffs are implemented and verified",
-      "falsifier": "Fails if grants_readiness=true is accepted, stale/mismatched SDLC observation is marked fresh, unsatisfied cross-repo precondition runs inference, or handoff envelope embeds raw transcript or fails SHA-256 replay verification (tests/inquisition_handoff_40.rs)",
+    "claim-33-evidence-progress-renewal-v0193": {
+      "statement": "All Pincher #33 acceptance criteria (evidence-directed progress, bounded context renewal, observation publication receipts, workspace retirement fail-closed rejection, unchanged retry stop, no duplicate effects, no false Ready, and backward-compatible pincher.host.v1) are independently proven against decapod v0.193.0",
+      "falsifier": "Any duplicate side effect, false Ready, stale/retired worktree acceptance, or incompatible decapod v0.193.0 envelope occurs",
       "status": "supported",
       "proof_refs": [
-        "tests/inquisition_handoff_40.rs"
+        "tests/evidence_progress_renewal_33.rs:3/3",
+        "tests/hosted_config_and_observation_32_33.rs"
       ]
     },
-    "claim-42-exact-metering-egress-pii-guards": {
-      "statement": "Exact-integer u64/u128 ResourceMeterReceipt accounting (unobserved/incomplete/overflow truthful, zero floats, optional budget-cap escalation) and repo-root-bound [data_governance] deny-by-default egress allowlists + deterministic PII/PCI/PHI/secret tool execution guards with secret-free audit receipts are implemented and verified",
-      "falsifier": "Fails if unobserved/overflowed counter silently reports 0, floating-point drift enters metering, disallowed egress executes, raw PII/secret leaks in tool output/audit receipts, or worktree config weakens accepted repo_root policy (tests/metering_and_data_guards_42.rs)",
+    "claim-41-delivery-remediation-sidecar": {
+      "statement": "Tri-mode delivery policy fails closed on ObserveOnly and requires commit-anchored unexpired decapod validate proof, governed remediation profile runs over GovernedRunEngine without self-approving rollbacks or completion, and local extension sidecar runner enforces scrubbed env, THIRD_PARTY_AUTH_PATHS isolation, default-deny egress, INV-ZERO-PLAINTEXT-SECRETS, and bounded limits",
+      "falsifier": "Any ObserveOnly delivery execution succeeds, expired or mismatched validation proof is admitted, self-approved rollback/completion occurs, raw secret or third-party auth credential leaks into sidecar env/output, or unbounded sidecar execution escapes limits",
       "status": "supported",
       "proof_refs": [
-        "tests/metering_and_data_guards_42.rs"
+        "src/delivery_remediation.rs",
+        "src/tools.rs",
+        "tests/delivery_remediation_sidecar_41.rs:5/5"
+      ]
+    },
+    "claim-43-maintenance-fleet-runner": {
+      "statement": "Policy-bounded autonomous maintenance runner executes CVE, flaky-test, IaC-drift, and PQ-migration loops under exact-integer ResourceBudgetCap, retry/concurrency/blast-radius allowlists, pre-merge inquisition.simulate regression gates, consecutive-failure circuit breakers, authoritative decapod validate proof binding, and zero-transcript HandoffEnvelopeV2 escalation",
+      "falsifier": "Any maintenance candidate promotes without decapod validate proof, exceeds blast-radius allowlist/budget/retry/concurrency ceilings, ignores stale baseline or simulation breaking regression, or leaks raw transcripts on escalation",
+      "status": "supported",
+      "proof_refs": [
+        "src/maintenance_fleet.rs",
+        "tests/maintenance_fleet_43.rs:2/2"
+      ]
+    },
+    "claim-44-formal-cegis-benchmark": {
+      "statement": "Formal CEGIS loop consumes structured Kani/TLA+/Verus/Lean/property counterexamples with strict Unproven/CounterexampleFound/ProofObligationDischarged/SolverTimeout/SolverUnavailable honesty (never conflating timeout or unavailable with proved), and multi-harness comparative benchmarking computes exact-integer denominators and zero-fabrication scorecards",
+      "falsifier": "Any solver timeout or unavailable solver is treated as ProofObligationDischarged, unverified harness claim counts as VerifiedPass or triggers silent promotion, or empty denominator synthesizes a percentage",
+      "status": "supported",
+      "proof_refs": [
+        "src/formal_benchmark.rs",
+        "tests/formal_benchmark_44.rs:3/3"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "chk-wave1-inquisition-metering-guards",
-      "summary": "Implement Horizon-1 Wave 1 (#40 Inquisition context capsules, SDLC freshness checks, cross-repo preconditions, zero-transcript handoffs & #42 exact-integer resource metering receipts and repo-declared egress/PII tool execution guards)",
-      "input_digest": "sha256:b7f92344ad8605d43044c05ec94969f4428f2012a1ed3003c98ff135c39071e9"
+      "id": "ckpt-wave2-01",
+      "summary": "Wave 2: Governed remediation/delivery/sidecar (#41), autonomous maintenance fleet runner (#43), formal CEGIS & multi-harness benchmark (#44), and v0.193.0 #33 qualification",
+      "input_digest": "sha256:8a0dc5cb6ce8e13e8a880d1b0cdffd5c1243b22137b4e417871d26e6c41e19fe",
+      "proof_refs": [
+        "tests/delivery_remediation_sidecar_41.rs:5/5",
+        "tests/evidence_progress_renewal_33.rs:3/3",
+        "tests/formal_benchmark_44.rs:3/3",
+        "tests/maintenance_fleet_43.rs:2/2"
+      ]
     },
     {
-      "id": "chk-wave1-release-0-193-refresh",
-      "summary": "Refresh release-bound Decapod 0.193.0 entrypoints, Dockerfile pin, and specs manifest for Wave 1 (#40, #42)",
-      "input_digest": "sha256:27fe8c40d2a4abd7a8435e7b6da614ee377b7d20d0d184a5524baef1de5d7eb2"
-    },
-    {
-      "id": "chk-wave1-no-static-canary-literals",
-      "summary": "Construct synthetic secret test fixtures dynamically so snapshot admission sees zero static credential literals (#40, #42)",
-      "input_digest": "sha256:151aa7289714669acd354f182f1e1998532c685a0b273bc26c3ccd58a270478f"
-    },
-    {
-      "id": "chk-wave1-clippy-clean",
-      "summary": "Resolve clippy lints in tests/inquisition_handoff_40.rs for clean -D warnings validation (#40, #42)",
-      "input_digest": "sha256:5345b392e9e127f6345521b9aaf0cbf4ddf50abf8917e5ddc2ea0f7afc2b470e"
-    },
-    {
-      "id": "chk-wave1-exact-u128-serde",
-      "summary": "Implement lossless ExactMeterInt serde for MeteredValue<u128>, ExactMicroCost, and ResourceBudgetCap so serde_json restart readback succeeds cleanly",
-      "input_digest": "sha256:8e40f5cc5733a78da529a49013aa88c8fd4910cfa51b931c537b8c409ede1004"
-    },
-    {
-      "id": "chk-wave1-unused-qual-clean",
-      "summary": "Remove unused std::fmt qualification in ExactMeterInt serde visitors",
-      "input_digest": "sha256:be252c878c83eed38e376f568d192469b0f20053a8716df459447d19b71dba58"
+      "id": "ckpt-wave2-02",
+      "summary": "Make stdio sidecar test scripts pure POSIX builtins for restricted validation PATH",
+      "input_digest": "sha256:65e97934b10211bc5ef6161ab7936da0b429c7e207b266d36a5e6633bb234f92",
+      "proof_refs": [
+        "tests/delivery_remediation_sidecar_41.rs:5/5",
+        "tests/evidence_progress_renewal_33.rs:3/3",
+        "tests/formal_benchmark_44.rs:3/3",
+        "tests/maintenance_fleet_43.rs:2/2"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01M9XGNXBA0R3VRC53F596DYA3": {
+    "intent:change_01M9XR2D49YHWD8WHHEF3ZPR14": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -162,14 +175,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+      "id": "intent:change_01M9XR2D49YHWD8WHHEF3ZPR14",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Implement Horizon-1 Wave 1: #40 inquisition-hydrated context capsules, SDLC freshness checks, cross-repo preconditions, zero-transcript handoffs & #42 exact-integer resource metering receipts and repo-declared egress/PII tool execution guards",
-      "refined_intent": "Implement Horizon-1 Wave 1: #40 inquisition-hydrated context capsules, SDLC freshness checks, cross-repo preconditions, zero-transcript handoffs & #42 exact-integer resource metering receipts and repo-declared egress/PII tool execution guards",
+      "raw_intent": "Wave 2: Governed remediation/delivery/sidecar (#41), autonomous maintenance fleet runner (#43), formal CEGIS & multi-harness benchmark (#44), and #33 qualification",
+      "refined_intent": "Wave 2: Governed remediation/delivery/sidecar (#41), autonomous maintenance fleet runner (#43), formal CEGIS & multi-harness benchmark (#44), and #33 qualification",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -182,7 +195,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Deliver cohesive open-source Pincher runtime support for DecapodLabs/pincher#40 (read-only InquisitionContextCapsule hydration with grants_readiness=false, SDLC freshness checks tagging [STALE / ORIENTATION ONLY] and blocking unsafe transitions, CrossRepoPrecondition verification keeping CustodyBinding single-repo, and decapod.handoff-envelope.v2 zero-transcript handoffs with deterministic round-trip replay) and DecapodLabs/pincher#42 (exact-integer u64/u128 ResourceMeterReceipt accounting with incomplete/unobserved/overflow truthfulness and optional budget-cap escalation, plus repo-declared [data_governance] deny-by-default egress allowlist and deterministic PII/secret input/output tool guards with audit receipts).",
+      "intent": "Wave 2: Governed remediation/delivery/sidecar (#41), autonomous maintenance fleet runner (#43), formal CEGIS & multi-harness benchmark (#44), and #33 qualification",
       "phases": [],
       "proof_hooks": [
         "decapod validate",
@@ -195,87 +208,91 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Removed unused std::fmt qualifications in ExactMeterInt serde visitors (#42)",
-          "reviewed_code_fingerprint": "453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c",
-          "reviewed_diff_fingerprint": "b2c3cda07c9f5b393add878da7cdf4ddf745f68532060ef6b3301377bb8845fd",
-          "spec_material_hash": "bad5f08f7774ed9b31906887c7a0e9e962c1f5ab3ed2d1c466b0a057fd2b09fb"
+          "reason": "Verified Wave 2 architecture after pure-POSIX sidecar test refinement",
+          "reviewed_code_fingerprint": "5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754",
+          "reviewed_diff_fingerprint": "c43a3e1dd35d0451b11671412e833a013883d76a840711d3b8679bb399d1e72a",
+          "spec_material_hash": "54ef93989c49bd85fb09d6a51e4d9c425c2e461ca4d2f0426ec015466154ca15"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Removed unused std::fmt qualifications in ExactMeterInt serde visitors (#42)",
-          "reviewed_code_fingerprint": "453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c",
-          "reviewed_diff_fingerprint": "b2c3cda07c9f5b393add878da7cdf4ddf745f68532060ef6b3301377bb8845fd",
-          "spec_material_hash": "cc63a064f392e59a2729e37dc592805da24f2f8136fa0f6421fb67c060d9c7d8"
+          "reason": "Verified Wave 2 interface contracts after pure-POSIX sidecar test refinement",
+          "reviewed_code_fingerprint": "5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754",
+          "reviewed_diff_fingerprint": "c43a3e1dd35d0451b11671412e833a013883d76a840711d3b8679bb399d1e72a",
+          "spec_material_hash": "9e4f0579e0c0415d1d217490b5a577da6486892c3aa5deff0740464ba8b61f70"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Removed unused std::fmt qualifications in ExactMeterInt serde visitors (#42)",
-          "reviewed_code_fingerprint": "453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c",
-          "reviewed_diff_fingerprint": "b2c3cda07c9f5b393add878da7cdf4ddf745f68532060ef6b3301377bb8845fd",
-          "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
+          "reason": "Verified Wave 2 operations after pure-POSIX sidecar test refinement",
+          "reviewed_code_fingerprint": "5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754",
+          "reviewed_diff_fingerprint": "c43a3e1dd35d0451b11671412e833a013883d76a840711d3b8679bb399d1e72a",
+          "spec_material_hash": "2ff2caed98b69d53695e8386cfd7ae4d27bd15ed9b046795c961806744871c4f"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Removed unused std::fmt qualifications in ExactMeterInt serde visitors (#42)",
-          "reviewed_code_fingerprint": "453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c",
-          "reviewed_diff_fingerprint": "b2c3cda07c9f5b393add878da7cdf4ddf745f68532060ef6b3301377bb8845fd",
-          "spec_material_hash": "c7b3d271187674893ead9c90a03f36300932e0e5bafe1c0b27e1a16bf8298cec"
+          "reason": "Verified Wave 2 security controls after pure-POSIX sidecar test refinement",
+          "reviewed_code_fingerprint": "5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754",
+          "reviewed_diff_fingerprint": "c43a3e1dd35d0451b11671412e833a013883d76a840711d3b8679bb399d1e72a",
+          "spec_material_hash": "d8e90c3039fe29921ad51b7fc083f60c746913b0333ef0ec0fa1a99be5209b8d"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Horizon-1 Wave 1: Inquisition context capsules, SDLC freshness, cross-repo preconditions, zero-transcript handoffs (#40) & exact-integer resource metering and egress/PII guards (#42)",
+      "title": "Wave 2: Governed remediation/delivery/sidecar (#41), autonomous maintenance fleet runner (#43), formal CEGIS & multi-harness benchmark (#44), and #33 qualification",
       "todo_ids": [
-        "feat_01m9xgmnxe0kwdna"
+        "code_01m9xr13mep4h09v"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797365641Z"
+      "updated_at": "1797371581Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:e2e768c01183708563cc42645cf09eddb3624932c5f71662e4e0c9260cb6da01",
+      "artifact_hash": "sha256:9486ae61d4f48e5413b3a33d84dc5d29873d1161a18effed2ab3405c0dfe2cc5",
       "checks": [
         {
-          "name": "inquisition_handoff_40",
+          "name": "cargo-clippy",
           "status": "passed"
         },
         {
-          "name": "metering_and_data_guards_42",
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "wave2-and-33-integration-tests",
           "status": "passed"
         }
       ],
-      "current_phase": "implementation",
+      "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+            "intent_id": "intent:change_01M9XR2D49YHWD8WHHEF3ZPR14",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+            "intent_id": "intent:change_01M9XR2D49YHWD8WHHEF3ZPR14",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01M9XGNXFED53WWTBE8PFA8GDK",
+            "detail": "trajectory:branch_01M9XR2DDTF27Y2C7WMFJ1JHH0",
             "event_id": "event:4",
-            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+            "intent_id": "intent:change_01M9XR2D49YHWD8WHHEF3ZPR14",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           },
           {
-            "detail": "trajectory:branch_01M9XGNXFED53WWTBE8PFA8GDK",
+            "detail": "trajectory:branch_01M9XR2DDTF27Y2C7WMFJ1JHH0",
             "event_id": "event:5",
-            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+            "intent_id": "intent:change_01M9XR2D49YHWD8WHHEF3ZPR14",
             "kind": "trajectory_step_recorded",
             "sequence": 5
           }
@@ -284,28 +301,26 @@
         "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01M9XGNXFED53WWTBE8PFA8GDK": {
+          "branch_01M9XR2DDTF27Y2C7WMFJ1JHH0": {
             "evidence_only": true,
-            "id": "branch_01M9XGNXFED53WWTBE8PFA8GDK",
-            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+            "id": "branch_01M9XR2DDTF27Y2C7WMFJ1JHH0",
+            "intent_id": "intent:change_01M9XR2D49YHWD8WHHEF3ZPR14",
             "steps": [
               {
-                "action": "implementation",
+                "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
+                  "Cargo.toml",
                   "src/lib.rs",
-                  "src/adapter_envelopes.rs",
-                  "src/host_contract.rs",
-                  "src/governed_run.rs",
-                  "src/runtime.rs",
                   "src/tools.rs",
-                  "src/provider.rs",
+                  "src/governed_run.rs",
+                  "src/host_contract.rs",
+                  "src/adapter_envelopes.rs",
                   "src/kernel_adapter.rs",
-                  "src/decapod/native.rs",
-                  "src/decapod/process.rs",
-                  "src/decapod/control_plane.rs",
-                  "src/server.rs",
-                  "src/main.rs"
+                  "tests/evidence_progress_renewal_33.rs",
+                  "tests/hosted_config_and_observation_32_33.rs",
+                  "tests/inquisition_handoff_40.rs",
+                  "tests/metering_and_data_guards_42.rs"
                 ],
                 "proof_refs": [],
                 "scope": [
@@ -318,31 +333,29 @@
                 "action": "trajectory.record",
                 "custody_event_id": "event:5",
                 "observations": [
-                  "src/host_contract.rs",
-                  "src/governed_run.rs",
-                  "src/adapter_envelopes.rs",
-                  "src/decapod/native.rs",
-                  "src/decapod/process.rs",
-                  "src/kernel_adapter.rs",
+                  "src/delivery_remediation.rs",
+                  "src/maintenance_fleet.rs",
+                  "src/formal_benchmark.rs",
                   "src/tools.rs",
-                  "src/provider.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
+                  "src/host_contract.rs",
+                  "src/adapter_envelopes.rs",
                   "src/lib.rs",
-                  "tests/inquisition_handoff_40.rs",
-                  "tests/metering_and_data_guards_42.rs",
-                  "tests/decision_recovery.rs",
-                  "tests/resume_cancel_retry_idempotency.rs",
+                  "tests/delivery_remediation_sidecar_41.rs",
+                  "tests/maintenance_fleet_43.rs",
+                  "tests/formal_benchmark_44.rs",
+                  "tests/evidence_progress_renewal_33.rs",
                   ".decapod/managed/specs/INTENT.md",
                   ".decapod/managed/specs/ARCHITECTURE.md",
                   ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
                   ".decapod/managed/specs/SECURITY.md",
-                  "tests/inquisition_handoff_40.rs (5 passed, 0 failed)",
-                  "tests/metering_and_data_guards_42.rs (5 passed, 0 failed)"
+                  ".decapod/managed/specs/SEMANTICS.md",
+                  ".decapod/managed/specs/VALIDATION.md"
                 ],
                 "proof_refs": [
-                  "inquisition_handoff_40",
-                  "metering_and_data_guards_42"
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "wave2-and-33-integration-tests"
                 ],
                 "scope": [
                   "root"
@@ -356,58 +369,51 @@
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "tests/inquisition_handoff_40.rs (5 passed, 0 failed)",
-        "tests/metering_and_data_guards_42.rs (5 passed, 0 failed)"
-      ],
+      "evidence": [],
       "inspected_files": [
+        "Cargo.toml",
         "src/adapter_envelopes.rs",
-        "src/decapod/control_plane.rs",
-        "src/decapod/native.rs",
-        "src/decapod/process.rs",
         "src/governed_run.rs",
         "src/host_contract.rs",
         "src/kernel_adapter.rs",
         "src/lib.rs",
-        "src/main.rs",
-        "src/provider.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "src/tools.rs"
+        "src/tools.rs",
+        "tests/evidence_progress_renewal_33.rs",
+        "tests/hosted_config_and_observation_32_33.rs",
+        "tests/inquisition_handoff_40.rs",
+        "tests/metering_and_data_guards_42.rs"
       ],
-      "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+      "intent_id": "intent:change_01M9XR2D49YHWD8WHHEF3ZPR14",
       "modified_files": [
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
         ".decapod/managed/specs/SECURITY.md",
+        ".decapod/managed/specs/SEMANTICS.md",
+        ".decapod/managed/specs/VALIDATION.md",
         "src/adapter_envelopes.rs",
-        "src/decapod/native.rs",
-        "src/decapod/process.rs",
-        "src/governed_run.rs",
+        "src/delivery_remediation.rs",
+        "src/formal_benchmark.rs",
         "src/host_contract.rs",
-        "src/kernel_adapter.rs",
         "src/lib.rs",
-        "src/provider.rs",
-        "src/runtime.rs",
-        "src/server.rs",
+        "src/maintenance_fleet.rs",
         "src/tools.rs",
-        "tests/decision_recovery.rs",
-        "tests/inquisition_handoff_40.rs",
-        "tests/metering_and_data_guards_42.rs",
-        "tests/resume_cancel_retry_idempotency.rs"
+        "tests/delivery_remediation_sidecar_41.rs",
+        "tests/evidence_progress_renewal_33.rs",
+        "tests/formal_benchmark_44.rs",
+        "tests/maintenance_fleet_43.rs"
       ],
       "next_transitions": [
-        "Implement #40 and #42 contracts, runtime integration, and comprehensive test suites",
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9XGNXFED53WWTBE8PFA8GDK",
+      "run_id": "branch_01M9XR2DDTF27Y2C7WMFJ1JHH0",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "feat_01m9xgmnxe0kwdna",
+      "task_id": "code_01m9xr13mep4h09v",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

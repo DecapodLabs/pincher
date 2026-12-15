@@ -9,6 +9,9 @@
 - **Confinement Invariant:** Every mutating file/command action is confined to the isolated worktree and gated by admission policy before execution.
 - **Authoritative Readiness Invariant:** `Ready` requires actual Decapod validation + proof evidence matching the exact current worktree `HEAD` SHA; runtime events alone never grant readiness.
 - **Secret Isolation Invariant:** No provider API key or Decapod session secret ever enters `HostEvent`, `RunDetail`, HTTP responses, or child tool environments.
+- **Zero-Plaintext Secret Reference & Extension Sandbox Invariant (`#41`):** Delivery action parameters and `decapod.secret.ref.v1` locators reject raw plaintext secrets (`INV_ZERO_PLAINTEXT_SECRETS_VIOLATION`); local extension sidecars run under `scrub_inherited_environment` with isolated `HOME`, `THIRD_PARTY_AUTH_PATHS` blocking, default-deny egress/SSRF/IMDS denial, secret canary detection, and `grants_readiness == false`.
+- **Tri-Mode Delivery & Non-Self-Approval Invariant (`#41`):** `DeliveryPolicy` defaults to `ObserveOnly` (`DELIVERY_EXECUTION_DISABLED`), requires commit-anchored unexpired `decapod validate` proof and independent post-action readback for execution, and remediation profiles never self-approve rollbacks or completion.
+- **Anti-Runaway Maintenance & Zero-Fabrication Verification Invariant (`#43`, `#44`):** Maintenance fleet candidates require commit-anchored `decapod validate` proof and non-breaking counterfactual `inquisition.simulate` checks within canonical path allowlists, blast-radius, budget, and circuit-breaker limits; formal CEGIS outcomes never conflate `SolverTimeout`, `SolverUnavailable`, or `Unproven` with `ProofObligationDischarged`; and comparative benchmarks use strictly exact integer `ExactRatio` denominators while rejecting fabricated claims (`FalseClaimDetected`).
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -39,7 +42,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (17 files)
+- Repository signal fingerprint: `5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (20 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

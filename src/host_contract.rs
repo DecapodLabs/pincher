@@ -110,6 +110,12 @@ pub mod event_types {
     pub const HANDOFF_ENVELOPE_EMITTED: &str = "handoff.envelope.emitted";
     pub const RESOURCE_METER_RECORDED: &str = "resource.meter.recorded";
     pub const TOOL_GUARD_AUDIT: &str = "tool.guard.audit";
+    pub const REMEDIATION_RUN_COMPLETED: &str = "remediation.run.completed";
+    pub const DELIVERY_ACTION_EXECUTED: &str = "delivery.action.executed";
+    pub const EXTENSION_SIDECAR_EXECUTED: &str = "extension.sidecar.executed";
+    pub const MAINTENANCE_CYCLE_COMPLETED: &str = "maintenance.cycle.completed";
+    pub const FORMAL_CEGIS_COMPLETED: &str = "formal.cegis.completed";
+    pub const BENCHMARK_COHORT_COMPLETED: &str = "benchmark.cohort.completed";
 
     pub const ALL: &[&str] = &[
         INTENT_CREATED,
@@ -161,6 +167,12 @@ pub mod event_types {
         HANDOFF_ENVELOPE_EMITTED,
         RESOURCE_METER_RECORDED,
         TOOL_GUARD_AUDIT,
+        REMEDIATION_RUN_COMPLETED,
+        DELIVERY_ACTION_EXECUTED,
+        EXTENSION_SIDECAR_EXECUTED,
+        MAINTENANCE_CYCLE_COMPLETED,
+        FORMAL_CEGIS_COMPLETED,
+        BENCHMARK_COHORT_COMPLETED,
     ];
 }
 
@@ -1479,7 +1491,9 @@ pub enum ProgressDeltaKind {
     NoProgressUnchangedRetry,
 }
 
-fn deserialize_non_readiness_flag<'de, D>(deserializer: D) -> std::result::Result<bool, D::Error>
+pub(crate) fn deserialize_non_readiness_flag<'de, D>(
+    deserializer: D,
+) -> std::result::Result<bool, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
