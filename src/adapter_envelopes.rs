@@ -15,6 +15,10 @@
 //! - Credentials are never copied into audit records, custody refs, or host
 //!   events.
 
+use crate::delivery_remediation::{InquisitionRootCauseReport, RootCauseAttributionKind};
+use crate::formal_benchmark::{
+    FORMAL_PROOF_SCHEMA_VERSION, FormalProofArtifact, FormalVerificationOutcome,
+};
 use crate::governed_run::{
     AdvisoryEvidence, ApprovalEvidence, ApprovalEvidenceRef, ApprovalInterlockRef, ApprovalStatus,
     ContextEvidence, ContextEvidenceRef, CrossRepoPrecondition, CrossRepoPreconditionOutcome,
@@ -28,6 +32,8 @@ use crate::host_contract::{
     SdlcFreshnessExpectation, SdlcFreshnessStatus, SdlcObservationEntry, SdlcRevisionAnchor,
     redact_secrets, redact_secrets_with_extra,
 };
+use crate::maintenance_fleet::{PreMergeSimulationReport, SIMULATION_REPORT_SCHEMA_VERSION};
+use crate::tools::{ExtensionRpcResponse, PLUGIN_RPC_SCHEMA_VERSION};
 use chrono::{DateTime, Utc};
 use decapod_kernel::core::{
     assurance::AssuranceEvaluateResult as NativeAssuranceResult,
@@ -2293,4 +2299,275 @@ pub fn translate_handoff_emission_envelope(
         },
         audit,
     ))
+}
+
+/// Translate a local extension sidecar `decapod.plugin.rpc.v1` JSON response with
+/// full `adapter_envelope_conformance` parity (#41):
+/// - Rejects malformed JSON, mismatched `id`, wrong `jsonrpc`/`protocol`, or
+///   `grants_readiness == true` fail-closed with [`DecapodPortError::Incomplete`].
+/// - Retains a secret-redacted [`EnvelopeAuditRecord`] for auditability.
+pub fn translate_extension_rpc_envelope(
+    extension_id: &str,
+    expected_request_id: &str,
+    method: &str,
+    transport: &str,
+    kernel_version: &str,
+    raw_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(ExtensionRpcResponse, EnvelopeAuditRecord), DecapodPortError> {
+    let parsed: ExtensionRpcResponse =
+        serde_json::from_str(raw_json).map_err(|err| DecapodPortError::Incomplete {
+            operation: format!("extension.{extension_id}.{method}"),
+            reason: format!(
+                "invalid decapod.plugin.rpc.v1 envelope: {}",
+                redact_secrets_with_extra(&err.to_string(), extra_secrets)
+            ),
+        })?;
+
+    if parsed.jsonrpc != "2.0"
+        || parsed.protocol != PLUGIN_RPC_SCHEMA_VERSION
+        || parsed.id != expected_request_id
+    {
+        return Err(DecapodPortError::Incomplete {
+            operation: format!("extension.{extension_id}.{method}"),
+            reason: "extension RPC envelope jsonrpc/protocol/id mismatch".to_string(),
+        });
+    }
+    if parsed.grants_readiness {
+        return Err(DecapodPortError::Incomplete {
+            operation: format!("extension.{extension_id}.{method}"),
+            reason: "READINESS_ESCALATION_DENIED: extension cannot claim grants_readiness=true"
+                .to_string(),
+        });
+    }
+
+    let rpc_err = parsed.error.as_ref().map(|e| RpcError {
+        code: format!("EXTENSION_RPC_{}", e.code),
+        message: redact_secrets_with_extra(&e.message, extra_secrets),
+        details: None,
+    });
+    let audit = EnvelopeAuditRecord {
+        port_method: "extension_sidecar".to_string(),
+        operation: format!("extension.{extension_id}.{method}"),
+        transport: transport.to_string(),
+        kernel_version: kernel_version.to_string(),
+        request_id: Some(parsed.id.clone()),
+        correlation_ref: Some(extension_id.to_string()),
+        custody_ref: None,
+        success: parsed.error.is_none(),
+        receipt: None,
+        allowed_next_ops: Vec::new(),
+        blocked_by: Vec::new(),
+        interlock: None,
+        advisory: None,
+        attestation: None,
+        error: rpc_err,
+        recorded_at: Utc::now(),
+    };
+
+    if let Some(ref e) = parsed.error {
+        return Err(DecapodPortError::Incomplete {
+            operation: format!("extension.{extension_id}.{method}"),
+            reason: format!(
+                "extension RPC error {}: {}",
+                e.code,
+                redact_secrets_with_extra(&e.message, extra_secrets)
+            ),
+        });
+    }
+
+    Ok((parsed, audit))
+}
+
+/// Translate an `inquisition.root_cause` RPC envelope into [`InquisitionRootCauseReport`] (#41).
+/// Preserves counterfactual humility (`CauseUnknown`) when unavailable and rejects
+/// `grants_readiness == true` fail-closed.
+pub fn translate_inquisition_root_cause_envelope(
+    incident_id: &str,
+    transport: &str,
+    kernel_version: &str,
+    rpc_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(InquisitionRootCauseReport, EnvelopeAuditRecord), DecapodPortError> {
+    let resp = parse_rpc_envelope("inquisition.root_cause", rpc_json)?;
+    let audit = EnvelopeAuditRecord::from_rpc_response(
+        "inquisition_root_cause",
+        transport,
+        kernel_version,
+        None,
+        Some(incident_id.to_string()),
+        &resp,
+        extra_secrets,
+    );
+
+    if is_unsupported_rpc_error(&resp) || !resp.success {
+        return Ok((
+            InquisitionRootCauseReport {
+                report_id: format!("rc_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                incident_id: incident_id.to_string(),
+                attribution_kind: RootCauseAttributionKind::CauseUnknown,
+                suspected_commit_shas: Vec::new(),
+                affected_paths: Vec::new(),
+                warrant_evidence_refs: Vec::new(),
+                counterfactual_notes: vec![
+                    "inquisition.root_cause unavailable; preserving CauseUnknown humility"
+                        .to_string(),
+                ],
+                capsule_digest: None,
+                grants_readiness: false,
+            },
+            audit,
+        ));
+    }
+
+    let Some(ref result) = resp.result else {
+        return Err(DecapodPortError::Incomplete {
+            operation: "inquisition.root_cause".to_string(),
+            reason: "missing result payload in inquisition.root_cause response".to_string(),
+        });
+    };
+    if result
+        .get("grants_readiness")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        return Err(DecapodPortError::Incomplete {
+            operation: "inquisition.root_cause".to_string(),
+            reason: "READINESS_ESCALATION_DENIED: inquisition.root_cause cannot grant readiness"
+                .to_string(),
+        });
+    }
+
+    let report: InquisitionRootCauseReport =
+        serde_json::from_value(result.clone()).map_err(|err| DecapodPortError::Incomplete {
+            operation: "inquisition.root_cause".to_string(),
+            reason: format!("failed to parse InquisitionRootCauseReport: {err}"),
+        })?;
+    Ok((report, audit))
+}
+
+/// Translate an `inquisition.simulate` RPC envelope into [`PreMergeSimulationReport`] (#43).
+pub fn translate_inquisition_simulate_envelope(
+    transport: &str,
+    kernel_version: &str,
+    rpc_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(PreMergeSimulationReport, EnvelopeAuditRecord), DecapodPortError> {
+    let resp = parse_rpc_envelope("inquisition.simulate", rpc_json)?;
+    let audit = EnvelopeAuditRecord::from_rpc_response(
+        "inquisition_simulate",
+        transport,
+        kernel_version,
+        None,
+        None,
+        &resp,
+        extra_secrets,
+    );
+    if !resp.success {
+        return Err(DecapodPortError::Incomplete {
+            operation: "inquisition.simulate".to_string(),
+            reason: resp
+                .error
+                .as_ref()
+                .map(|e| {
+                    format!(
+                        "{}: {}",
+                        e.code,
+                        redact_secrets_with_extra(&e.message, extra_secrets)
+                    )
+                })
+                .unwrap_or_else(|| "inquisition.simulate RPC failed".to_string()),
+        });
+    }
+    let Some(ref result) = resp.result else {
+        return Err(DecapodPortError::Incomplete {
+            operation: "inquisition.simulate".to_string(),
+            reason: "missing result payload in inquisition.simulate response".to_string(),
+        });
+    };
+    let report: PreMergeSimulationReport =
+        serde_json::from_value(result.clone()).map_err(|err| DecapodPortError::Incomplete {
+            operation: "inquisition.simulate".to_string(),
+            reason: format!(
+                "invalid {SIMULATION_REPORT_SCHEMA_VERSION} payload: {}",
+                redact_secrets_with_extra(&err.to_string(), extra_secrets)
+            ),
+        })?;
+    report
+        .validate()
+        .map_err(|reason| DecapodPortError::Incomplete {
+            operation: "inquisition.simulate".to_string(),
+            reason,
+        })?;
+    Ok((report, audit))
+}
+
+/// Translate a `verify.lane.formal_proof` (`decapod.formal-proof.v1`) RPC envelope into
+/// [`FormalProofArtifact`] (#44), preserving solver timeout/unavailable honesty.
+pub fn translate_formal_proof_envelope(
+    transport: &str,
+    kernel_version: &str,
+    rpc_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(FormalProofArtifact, EnvelopeAuditRecord), DecapodPortError> {
+    let resp = parse_rpc_envelope("verify.lane.formal_proof", rpc_json)?;
+    let audit = EnvelopeAuditRecord::from_rpc_response(
+        "verify_formal_proof",
+        transport,
+        kernel_version,
+        None,
+        None,
+        &resp,
+        extra_secrets,
+    );
+    if !resp.success {
+        return Err(DecapodPortError::Incomplete {
+            operation: "verify.lane.formal_proof".to_string(),
+            reason: resp
+                .error
+                .as_ref()
+                .map(|e| {
+                    format!(
+                        "{}: {}",
+                        e.code,
+                        redact_secrets_with_extra(&e.message, extra_secrets)
+                    )
+                })
+                .unwrap_or_else(|| "verify.lane.formal_proof RPC failed".to_string()),
+        });
+    }
+    let Some(ref result) = resp.result else {
+        return Err(DecapodPortError::Incomplete {
+            operation: "verify.lane.formal_proof".to_string(),
+            reason: "missing result payload in verify.lane.formal_proof".to_string(),
+        });
+    };
+    let artifact: FormalProofArtifact =
+        serde_json::from_value(result.clone()).map_err(|err| DecapodPortError::Incomplete {
+            operation: "verify.lane.formal_proof".to_string(),
+            reason: format!(
+                "invalid {FORMAL_PROOF_SCHEMA_VERSION} payload: {}",
+                redact_secrets_with_extra(&err.to_string(), extra_secrets)
+            ),
+        })?;
+    if artifact.schema_version != FORMAL_PROOF_SCHEMA_VERSION {
+        return Err(DecapodPortError::Incomplete {
+            operation: "verify.lane.formal_proof".to_string(),
+            reason: format!(
+                "expected `{FORMAL_PROOF_SCHEMA_VERSION}`, got `{}`",
+                artifact.schema_version
+            ),
+        });
+    }
+    if matches!(
+        artifact.outcome,
+        FormalVerificationOutcome::ProofObligationDischarged { .. }
+    ) && !artifact.outcome.is_discharged()
+    {
+        return Err(DecapodPortError::Incomplete {
+            operation: "verify.lane.formal_proof".to_string(),
+            reason: "discharged formal proof missing proved_invariants or proof_digest".to_string(),
+        });
+    }
+    Ok((artifact, audit))
 }

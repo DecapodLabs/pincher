@@ -1,8 +1,10 @@
 //! Governed tool definitions and confined execution helpers for Pincher's
 //! autonomous multi-turn agent loop.
 
-use crate::host_contract::redact_secrets;
-use crate::kernel_adapter::{ALLOWED_SUBPROCESS_ENV_VARS, collect_bounded_files};
+use crate::host_contract::{deserialize_non_readiness_flag, redact_secrets};
+use crate::kernel_adapter::{
+    ALLOWED_SUBPROCESS_ENV_VARS, SCRUBBED_SECRET_ENV_VARS, collect_bounded_files,
+};
 use crate::provider::ToolDefinition;
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
@@ -13,7 +15,9 @@ use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 pub const MAX_READ_BYTES: usize = 64 * 1024;
@@ -2638,6 +2642,1754 @@ pub async fn execute_guarded_run_command(
                 }),
                 all_receipts,
             ))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sandboxed Local Extension Sidecar Runner (#41)
+// ---------------------------------------------------------------------------
+
+/// Canonical schema version for signed local extension manifests (#41).
+pub const EXTENSION_MANIFEST_SCHEMA_VERSION: &str = "decapod.extension-manifest.v1";
+
+/// Canonical JSON-RPC 2.0 wire protocol for local extension sidecars (#41).
+pub const PLUGIN_RPC_SCHEMA_VERSION: &str = "decapod.plugin.rpc.v1";
+
+/// Canonical schema version for zero-plaintext secret reference locators (#41).
+pub const SECRET_REF_SCHEMA_VERSION: &str = "decapod.secret.ref.v1";
+
+/// Canonical schema version for extension sidecar execution receipts (#41).
+pub const EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION: &str =
+    "decapod.extension-execution-receipt.v1";
+
+/// Hard upper bound on extension wall-clock timeout (60 seconds).
+pub const MAX_EXTENSION_WALL_CLOCK_MS: u64 = 60_000;
+
+/// Hard upper bound on declared extension memory ceiling (512 MiB).
+pub const MAX_EXTENSION_MEMORY_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Hard upper bound on extension stdout/RPC response bytes (256 KiB).
+pub const MAX_EXTENSION_OUTPUT_BYTES: usize = 256 * 1024;
+
+/// Hard upper bound on WASM Component instruction fuel per call.
+pub const MAX_EXTENSION_WASM_FUEL: u64 = 50_000_000;
+
+/// Ambient third-party credential directories and files strictly isolated from
+/// sandboxed extension sidecars and denied in extension path parameters (#41).
+pub const THIRD_PARTY_AUTH_PATHS: &[&str] = &[
+    ".aws",
+    ".gcp",
+    ".config/gcloud",
+    ".azure",
+    ".kube",
+    ".docker",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
+    ".ssh",
+    ".gnupg",
+    ".config/gh",
+    ".git-credentials",
+    ".vault-token",
+    ".terraform.d/credentials.tfrc.json",
+    ".config/op",
+    ".doppler",
+];
+
+/// Allowed opaque URI schemes for `decapod.secret.ref.v1` locators (`INV-ZERO-PLAINTEXT-SECRETS`).
+const ALLOWED_SECRET_REF_SCHEMES: &[&str] = &[
+    "secret-ref://",
+    "oidc://",
+    "kms://",
+    "keychain://",
+    "aws-sm://",
+    "aws-ssm://",
+    "gcp-sm://",
+    "azure-kv://",
+    "openbao://",
+    "k8s-eso://",
+    "op://",
+    "doppler://",
+    "infisical://",
+];
+
+/// Cloud metadata / link-local IMDS addresses ALWAYS denied for extension egress (SSRF guard).
+const FORBIDDEN_IMDS_HOSTS: &[&str] = &[
+    "169.254.169.254",
+    "169.254.170.2",
+    "100.100.100.200",
+    "metadata.google.internal",
+    "metadata.goog",
+    "fd00:ec2::254",
+    "[fd00:ec2::254]",
+];
+
+/// Safe baseline environment variables forwarded into extension sidecars before
+/// isolating `HOME`/`XDG_*` to an ephemeral sandbox directory.
+const EXTENSION_SAFE_BASE_ENV_VARS: &[&str] = &[
+    "PATH", "USER", "LOGNAME", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
+    "NO_COLOR",
+];
+
+/// Supported confinement-safe execution carriers for local extensions (#41).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtensionCarrier {
+    StdioJsonRpc,
+    WasmComponent,
+}
+
+/// Execution mode declared by an extension manifest (defaults fail-closed to read-only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtensionExecutionMode {
+    #[default]
+    ReadOnlyObservation,
+    ScopedMutatingAdmitted,
+}
+
+/// Truthful observation coverage returned by an extension sidecar (#41).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtensionObservationCoverage {
+    Observed,
+    Partial,
+    Degraded,
+    AuthExpired,
+    PermissionDenied,
+    #[default]
+    Unconfigured,
+}
+
+/// Explicit capability grants declared in `decapod.extension-manifest.v1` (#41).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtensionCapability {
+    ObserveRepoMetadata,
+    ObserveInfraGraph,
+    ObserveSdlcSignals,
+    HttpEgressBrokered,
+    SecretRefMetadataOnly,
+    WasmFuelBounded,
+}
+
+/// Zero-plaintext opaque secret reference locator (`decapod.secret.ref.v1`, #41).
+/// Strictly prohibits raw secret values (`INV-ZERO-PLAINTEXT-SECRETS`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretRefLocator {
+    #[serde(default = "default_secret_ref_schema_version")]
+    pub schema_version: String,
+    pub ref_id: String,
+    pub uri: String,
+    pub owner_component: String,
+    pub environment: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_state: Option<String>,
+}
+
+fn default_secret_ref_schema_version() -> String {
+    SECRET_REF_SCHEMA_VERSION.to_string()
+}
+
+impl SecretRefLocator {
+    pub fn new(
+        ref_id: impl Into<String>,
+        uri: impl Into<String>,
+        owner_component: impl Into<String>,
+        environment: impl Into<String>,
+    ) -> Self {
+        Self {
+            schema_version: SECRET_REF_SCHEMA_VERSION.to_string(),
+            ref_id: ref_id.into(),
+            uri: uri.into(),
+            owner_component: owner_component.into(),
+            environment: environment.into(),
+            rotation_state: None,
+        }
+    }
+
+    /// Validate strictly against `decapod.secret.ref.v1` and `INV-ZERO-PLAINTEXT-SECRETS`.
+    pub fn validate(&self) -> std::result::Result<(), ExtensionSidecarError> {
+        if self.schema_version != SECRET_REF_SCHEMA_VERSION {
+            return Err(ExtensionSidecarError::PlaintextSecretDenied {
+                code: "SECRET_REF_SCHEMA_INVALID".to_string(),
+                reason: format!(
+                    "expected `{SECRET_REF_SCHEMA_VERSION}`, got `{}`",
+                    self.schema_version
+                ),
+            });
+        }
+        if self.ref_id.trim().is_empty()
+            || self.owner_component.trim().is_empty()
+            || self.environment.trim().is_empty()
+        {
+            return Err(ExtensionSidecarError::PlaintextSecretDenied {
+                code: "SECRET_REF_FIELDS_EMPTY".to_string(),
+                reason: "ref_id, owner_component, and environment must be non-empty".to_string(),
+            });
+        }
+        let uri_lower = self.uri.trim().to_ascii_lowercase();
+        let valid_scheme = ALLOWED_SECRET_REF_SCHEMES
+            .iter()
+            .any(|prefix| uri_lower.starts_with(prefix));
+        if !valid_scheme || self.uri.contains(char::is_whitespace) {
+            return Err(ExtensionSidecarError::PlaintextSecretDenied {
+                code: "INV_ZERO_PLAINTEXT_SECRETS_VIOLATION".to_string(),
+                reason: "secret ref URI must use an opaque secret-ref scheme without whitespace"
+                    .to_string(),
+            });
+        }
+        // Reject embedded query/userinfo plaintext secrets or matched secret patterns.
+        if uri_lower.contains("plaintext=")
+            || uri_lower.contains("secret_value=")
+            || uri_lower.contains("password=")
+            || uri_lower.contains("api_key=")
+            || uri_lower.contains("token=")
+        {
+            return Err(ExtensionSidecarError::PlaintextSecretDenied {
+                code: "INV_ZERO_PLAINTEXT_SECRETS_VIOLATION".to_string(),
+                reason: "secret ref URI must never embed inline secret values".to_string(),
+            });
+        }
+        let policy = DataGovernancePolicy::default();
+        for field in [
+            self.ref_id.as_str(),
+            self.uri.as_str(),
+            self.owner_component.as_str(),
+            self.environment.as_str(),
+            self.rotation_state.as_deref().unwrap_or(""),
+        ] {
+            let scan = scan_and_redact_sensitive_data(field, &policy);
+            if scan
+                .findings
+                .iter()
+                .any(|f| f.class == SensitivityClass::Secret)
+            {
+                return Err(ExtensionSidecarError::PlaintextSecretDenied {
+                    code: "INV_ZERO_PLAINTEXT_SECRETS_VIOLATION".to_string(),
+                    reason: "detected raw plaintext secret pattern inside decapod.secret.ref.v1"
+                        .to_string(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Deterministic resource limits enforced on every local extension sidecar run (#41).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionResourceLimits {
+    pub max_wall_clock_ms: u64,
+    pub max_memory_bytes: u64,
+    pub max_output_bytes: usize,
+    pub max_wasm_fuel: u64,
+}
+
+impl Default for ExtensionResourceLimits {
+    fn default() -> Self {
+        Self {
+            max_wall_clock_ms: 5_000,
+            max_memory_bytes: 64 * 1024 * 1024,
+            max_output_bytes: 64 * 1024,
+            max_wasm_fuel: 2_000_000,
+        }
+    }
+}
+
+impl ExtensionResourceLimits {
+    pub fn validate(
+        &self,
+        carrier: ExtensionCarrier,
+    ) -> std::result::Result<(), ExtensionSidecarError> {
+        if self.max_wall_clock_ms == 0 || self.max_wall_clock_ms > MAX_EXTENSION_WALL_CLOCK_MS {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_LIMIT_WALL_CLOCK_INVALID".to_string(),
+                reason: format!(
+                    "max_wall_clock_ms must be in 1..={MAX_EXTENSION_WALL_CLOCK_MS}, got {}",
+                    self.max_wall_clock_ms
+                ),
+            });
+        }
+        if self.max_memory_bytes == 0 || self.max_memory_bytes > MAX_EXTENSION_MEMORY_BYTES {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_LIMIT_MEMORY_INVALID".to_string(),
+                reason: format!(
+                    "max_memory_bytes must be in 1..={MAX_EXTENSION_MEMORY_BYTES}, got {}",
+                    self.max_memory_bytes
+                ),
+            });
+        }
+        if self.max_output_bytes == 0 || self.max_output_bytes > MAX_EXTENSION_OUTPUT_BYTES {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_LIMIT_OUTPUT_INVALID".to_string(),
+                reason: format!(
+                    "max_output_bytes must be in 1..={MAX_EXTENSION_OUTPUT_BYTES}, got {}",
+                    self.max_output_bytes
+                ),
+            });
+        }
+        if carrier == ExtensionCarrier::WasmComponent
+            && (self.max_wasm_fuel == 0 || self.max_wasm_fuel > MAX_EXTENSION_WASM_FUEL)
+        {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_LIMIT_FUEL_INVALID".to_string(),
+                reason: format!(
+                    "WASM component max_wasm_fuel must be in 1..={MAX_EXTENSION_WASM_FUEL}, got {}",
+                    self.max_wasm_fuel
+                ),
+            });
+        }
+        Ok(())
+    }
+}
+
+fn default_extension_manifest_schema_version() -> String {
+    EXTENSION_MANIFEST_SCHEMA_VERSION.to_string()
+}
+
+/// Declarative capability manifest for a local extension sidecar (`decapod.extension-manifest.v1`, #41).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionManifest {
+    #[serde(default = "default_extension_manifest_schema_version")]
+    pub schema_version: String,
+    pub extension_id: String,
+    pub version: String,
+    pub carrier: ExtensionCarrier,
+    #[serde(default)]
+    pub execution_mode: ExtensionExecutionMode,
+    /// Extensions NEVER self-grant readiness; fails closed on `true`.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+    #[serde(default)]
+    pub capabilities: Vec<ExtensionCapability>,
+    #[serde(default)]
+    pub allowed_egress_hosts: Vec<String>,
+    #[serde(default)]
+    pub secret_refs: Vec<SecretRefLocator>,
+    #[serde(default)]
+    pub limits: ExtensionResourceLimits,
+    #[serde(default)]
+    pub manifest_digest: String,
+}
+
+impl ExtensionManifest {
+    pub fn compute_digest(&self) -> String {
+        let mut caps = self.capabilities.clone();
+        caps.sort();
+        caps.dedup();
+        let mut hosts = self.allowed_egress_hosts.clone();
+        hosts.sort();
+        hosts.dedup();
+        let canonical = serde_json::json!({
+            "schema_version": &self.schema_version,
+            "extension_id": &self.extension_id,
+            "version": &self.version,
+            "carrier": self.carrier,
+            "execution_mode": self.execution_mode,
+            "grants_readiness": false,
+            "capabilities": caps,
+            "allowed_egress_hosts": hosts,
+            "secret_refs": &self.secret_refs,
+            "limits": &self.limits,
+        });
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.to_string().as_bytes());
+        format!("sha256:{:x}", hasher.finalize())
+    }
+
+    pub fn finalize(mut self) -> Self {
+        self.schema_version = EXTENSION_MANIFEST_SCHEMA_VERSION.to_string();
+        self.capabilities.sort();
+        self.capabilities.dedup();
+        self.allowed_egress_hosts.sort();
+        self.allowed_egress_hosts.dedup();
+        self.manifest_digest = self.compute_digest();
+        self
+    }
+
+    /// Fail-closed manifest verification against repo `[data_governance]` policy (#41).
+    pub fn validate(
+        &self,
+        repo_policy: &DataGovernancePolicy,
+    ) -> std::result::Result<(), ExtensionSidecarError> {
+        if self.schema_version != EXTENSION_MANIFEST_SCHEMA_VERSION {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_MANIFEST_SCHEMA_INVALID".to_string(),
+                reason: format!(
+                    "expected `{EXTENSION_MANIFEST_SCHEMA_VERSION}`, got `{}`",
+                    self.schema_version
+                ),
+            });
+        }
+        if self.extension_id.trim().is_empty() || self.version.trim().is_empty() {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_IDENTITY_MISSING".to_string(),
+                reason: "extension_id and version must be non-empty".to_string(),
+            });
+        }
+        if self.grants_readiness {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "READINESS_ESCALATION_DENIED".to_string(),
+                reason: "extension manifests must enforce grants_readiness == false".to_string(),
+            });
+        }
+        if self.capabilities.is_empty() {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_CAPABILITIES_EMPTY".to_string(),
+                reason: "extension manifest must declare at least one explicit capability"
+                    .to_string(),
+            });
+        }
+        if self.carrier == ExtensionCarrier::WasmComponent
+            && !self
+                .capabilities
+                .contains(&ExtensionCapability::WasmFuelBounded)
+        {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "WASM_FUEL_CAPABILITY_REQUIRED".to_string(),
+                reason: "WASM component extensions must declare `wasm_fuel_bounded`".to_string(),
+            });
+        }
+        self.limits.validate(self.carrier)?;
+        if !self.manifest_digest.is_empty() && self.manifest_digest != self.compute_digest() {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_MANIFEST_DIGEST_MISMATCH".to_string(),
+                reason: "manifest_digest does not match canonical manifest contents".to_string(),
+            });
+        }
+
+        // Validate secret refs strictly under INV-ZERO-PLAINTEXT-SECRETS.
+        if !self.secret_refs.is_empty()
+            && !self
+                .capabilities
+                .contains(&ExtensionCapability::SecretRefMetadataOnly)
+        {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "SECRET_REF_CAPABILITY_MISSING".to_string(),
+                reason: "manifest declaring secret_refs must request `secret_ref_metadata_only`"
+                    .to_string(),
+            });
+        }
+        for sref in &self.secret_refs {
+            sref.validate()?;
+        }
+
+        // Validate requested egress hosts against default-deny repo policy & SSRF/IMDS guards.
+        if !self.allowed_egress_hosts.is_empty() {
+            if !self
+                .capabilities
+                .contains(&ExtensionCapability::HttpEgressBrokered)
+            {
+                return Err(ExtensionSidecarError::EgressDenied {
+                    code: "EXTENSION_EGRESS_CAPABILITY_MISSING".to_string(),
+                    reason:
+                        "manifest declaring allowed_egress_hosts must request `http_egress_brokered`"
+                            .to_string(),
+                });
+            }
+            if repo_policy.egress_mode == EgressPolicyMode::DenyByDefault {
+                return Err(ExtensionSidecarError::EgressDenied {
+                    code: "EXTENSION_EGRESS_DENIED_BY_DEFAULT".to_string(),
+                    reason:
+                        "repository [data_governance] egress_mode is deny_by_default; extension egress refused"
+                            .to_string(),
+                });
+            }
+            for raw_host in &self.allowed_egress_hosts {
+                let host = raw_host.trim().trim_end_matches('.').to_ascii_lowercase();
+                if host.is_empty() || host.contains('*') || host.contains('@') || host.contains('/')
+                {
+                    return Err(ExtensionSidecarError::EgressDenied {
+                        code: "EXTENSION_EGRESS_HOST_INVALID".to_string(),
+                        reason: format!("disallowed extension egress host `{raw_host}`"),
+                    });
+                }
+                if is_forbidden_ssrf_or_imds_host(&host) {
+                    return Err(ExtensionSidecarError::EgressDenied {
+                        code: "EXTENSION_SSRF_IMDS_DENIED".to_string(),
+                        reason: format!(
+                            "SSRF/IMDS/loopback/IP-literal host `{host}` denied for extension egress"
+                        ),
+                    });
+                }
+                if repo_policy.egress_mode == EgressPolicyMode::AllowlistOnly
+                    && !host_matches_allowlist(&host, &repo_policy.allowed_hosts)
+                {
+                    return Err(ExtensionSidecarError::EgressDenied {
+                        code: "EXTENSION_EGRESS_HOST_NOT_ALLOWLISTED".to_string(),
+                        reason: format!(
+                            "extension host `{host}` is not permitted by repository allowlist"
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Returns `true` if `host` is a cloud metadata/IMDS endpoint, raw IP literal,
+/// loopback, or link-local address that must be denied to extension egress.
+pub fn is_forbidden_ssrf_or_imds_host(host: &str) -> bool {
+    let lower = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if FORBIDDEN_IMDS_HOSTS.contains(&lower.as_str())
+        || lower == "localhost"
+        || lower.ends_with(".localhost")
+    {
+        return true;
+    }
+    let stripped = lower
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(&lower);
+    if let Ok(ip) = stripped.parse::<IpAddr>() {
+        // Deny all raw IP literals (especially loopback, private, link-local, IMDS) for extensions.
+        let _ = ip;
+        return true;
+    }
+    false
+}
+
+/// Returns `true` if `raw_path` references or traverses any [`THIRD_PARTY_AUTH_PATHS`]
+/// ambient credential directory or file (#41).
+pub fn is_third_party_auth_path(raw_path: &str) -> bool {
+    let normalized = raw_path.trim().replace('\\', "/").to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+    for auth in THIRD_PARTY_AUTH_PATHS {
+        let needle = auth.to_ascii_lowercase();
+        if normalized == needle
+            || normalized.ends_with(&format!("/{needle}"))
+            || normalized.contains(&format!("/{needle}/"))
+            || normalized.starts_with(&format!("{needle}/"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Build a strictly scrubbed child-process environment for local extension sidecars (#41).
+///
+/// Guarantees:
+/// - Ambient provider keys, cloud credentials, tokens, and `SCRUBBED_SECRET_ENV_VARS`
+///   are NEVER inherited.
+/// - `HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME` are pinned inside `isolated_home`
+///   so `THIRD_PARTY_AUTH_PATHS` in the real user home directory are unreachable.
+/// - Any `extra_env` key matching secret patterns or containing plaintext secret values
+///   is rejected fail-closed (`INV_ZERO_PLAINTEXT_SECRETS_VIOLATION`).
+pub fn scrub_inherited_environment(
+    isolated_home: &Path,
+    extra_env: &BTreeMap<String, String>,
+) -> std::result::Result<BTreeMap<String, String>, ExtensionSidecarError> {
+    let mut env = BTreeMap::new();
+    for var in EXTENSION_SAFE_BASE_ENV_VARS {
+        if ALLOWED_SUBPROCESS_ENV_VARS.contains(var)
+            && let Ok(val) = std::env::var(var)
+        {
+            env.insert((*var).to_string(), val);
+        }
+    }
+    // Pin HOME and XDG directories strictly inside the ephemeral sandbox dir to isolate
+    // all ambient THIRD_PARTY_AUTH_PATHS (~/.aws, ~/.ssh, ~/.kube, ~/.config/gh, etc.).
+    let home_str = isolated_home.to_string_lossy().to_string();
+    let xdg_cfg = isolated_home.join(".config");
+    let xdg_cache = isolated_home.join(".cache");
+    env.insert("HOME".to_string(), home_str);
+    env.insert(
+        "XDG_CONFIG_HOME".to_string(),
+        xdg_cfg.to_string_lossy().to_string(),
+    );
+    env.insert(
+        "XDG_CACHE_HOME".to_string(),
+        xdg_cache.to_string_lossy().to_string(),
+    );
+    env.insert("DISABLE_TELEMETRY".to_string(), "1".to_string());
+    env.insert("DO_NOT_TRACK".to_string(), "1".to_string());
+    env.insert("DECAPOD_EXTENSION_SANDBOX".to_string(), "1".to_string());
+
+    let policy = DataGovernancePolicy::default();
+    for (k, v) in extra_env {
+        let upper = k.trim().to_ascii_uppercase();
+        if upper.is_empty()
+            || SCRUBBED_SECRET_ENV_VARS.contains(&upper.as_str())
+            || matches!(
+                upper.as_str(),
+                "HOME"
+                    | "XDG_CONFIG_HOME"
+                    | "XDG_CACHE_HOME"
+                    | "LD_PRELOAD"
+                    | "DYLD_INSERT_LIBRARIES"
+                    | "AWS_SHARED_CREDENTIALS_FILE"
+                    | "GOOGLE_APPLICATION_CREDENTIALS"
+                    | "KUBECONFIG"
+            )
+            || upper.ends_with("_KEY")
+            || upper.ends_with("_TOKEN")
+            || upper.ends_with("_SECRET")
+            || upper.ends_with("_PASSWORD")
+            || upper.ends_with("_CREDENTIAL")
+            || upper.ends_with("_CREDENTIALS")
+            || upper.contains("SECRET")
+            || upper.contains("PASSWORD")
+        {
+            return Err(ExtensionSidecarError::PlaintextSecretDenied {
+                code: "INV_ZERO_PLAINTEXT_SECRETS_VIOLATION".to_string(),
+                reason: format!(
+                    "disallowed or credential-bearing environment variable `{k}` denied by scrub_inherited_environment"
+                ),
+            });
+        }
+        if is_third_party_auth_path(v) {
+            return Err(ExtensionSidecarError::ThirdPartyAuthPathDenied {
+                code: "THIRD_PARTY_AUTH_PATH_DENIED".to_string(),
+                reason: format!(
+                    "environment variable `{k}` references isolated third-party auth path"
+                ),
+            });
+        }
+        let scan = scan_and_redact_sensitive_data(v, &policy);
+        if !scan.findings.is_empty() {
+            return Err(ExtensionSidecarError::PlaintextSecretDenied {
+                code: "INV_ZERO_PLAINTEXT_SECRETS_VIOLATION".to_string(),
+                reason: format!(
+                    "environment variable `{k}` contains sensitive/plaintext secret material"
+                ),
+            });
+        }
+        env.insert(k.clone(), v.clone());
+    }
+    Ok(env)
+}
+
+fn default_plugin_rpc_protocol() -> String {
+    PLUGIN_RPC_SCHEMA_VERSION.to_string()
+}
+
+fn default_jsonrpc_version() -> String {
+    "2.0".to_string()
+}
+
+/// Scrubbed JSON-RPC 2.0 request envelope (`decapod.plugin.rpc.v1`, #41).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionRpcRequest {
+    #[serde(default = "default_jsonrpc_version")]
+    pub jsonrpc: String,
+    #[serde(default = "default_plugin_rpc_protocol")]
+    pub protocol: String,
+    pub id: String,
+    pub method: String,
+    #[serde(default)]
+    pub params: serde_json::Value,
+}
+
+impl ExtensionRpcRequest {
+    pub fn new(
+        id: impl Into<String>,
+        method: impl Into<String>,
+        params: serde_json::Value,
+    ) -> Self {
+        Self {
+            jsonrpc: "2.0".to_string(),
+            protocol: PLUGIN_RPC_SCHEMA_VERSION.to_string(),
+            id: id.into(),
+            method: method.into(),
+            params,
+        }
+    }
+}
+
+/// Structured JSON-RPC 2.0 error object returned by an extension sidecar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionRpcError {
+    pub code: i64,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+}
+
+/// Scrubbed JSON-RPC 2.0 response envelope (`decapod.plugin.rpc.v1`, #41).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionRpcResponse {
+    #[serde(default = "default_jsonrpc_version")]
+    pub jsonrpc: String,
+    #[serde(default = "default_plugin_rpc_protocol")]
+    pub protocol: String,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ExtensionRpcError>,
+    #[serde(default)]
+    pub observation_coverage: ExtensionObservationCoverage,
+    /// Extension outputs NEVER grant Decapod readiness; fails closed on `true`.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+/// Fail-closed typed errors from the sandboxed local extension sidecar runner (#41).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ExtensionSidecarError {
+    #[error("{code}: {reason}")]
+    ManifestInvalid { code: String, reason: String },
+    #[error("{code}: {reason}")]
+    EgressDenied { code: String, reason: String },
+    #[error("{code}: {reason}")]
+    ThirdPartyAuthPathDenied { code: String, reason: String },
+    #[error("{code}: {reason}")]
+    PlaintextSecretDenied { code: String, reason: String },
+    #[error("{code}: {reason}")]
+    SecretCanaryLeaked { code: String, reason: String },
+    #[error("EXTENSION_TIMEOUT: exceeded wall-clock limit of {limit_ms}ms")]
+    Timeout { limit_ms: u64 },
+    #[error("EXTENSION_OUTPUT_LIMIT_EXCEEDED: exceeded {limit_bytes} bytes")]
+    OutputLimitExceeded { limit_bytes: usize },
+    #[error("EXTENSION_MEMORY_LIMIT_EXCEEDED: exceeded {limit_bytes} bytes")]
+    MemoryLimitExceeded { limit_bytes: u64 },
+    #[error("EXTENSION_WASM_FUEL_EXHAUSTED: consumed {consumed} > limit {limit}")]
+    FuelExhausted { consumed: u64, limit: u64 },
+    #[error("EXTENSION_WASM_BINARY_INVALID: {reason}")]
+    WasmBinaryInvalid { reason: String },
+    #[error("EXTENSION_WASM_RUNTIME_UNAVAILABLE: {reason}")]
+    WasmRuntimeUnavailable { reason: String },
+    #[error("EXTENSION_INVALID_RPC_ENVELOPE: {reason}")]
+    InvalidRpcEnvelope { reason: String },
+    #[error("EXTENSION_PROCESS_FAILED: {reason}")]
+    ProcessFailed { reason: String },
+}
+
+impl ExtensionSidecarError {
+    pub fn code(&self) -> &str {
+        match self {
+            Self::ManifestInvalid { code, .. }
+            | Self::EgressDenied { code, .. }
+            | Self::ThirdPartyAuthPathDenied { code, .. }
+            | Self::PlaintextSecretDenied { code, .. }
+            | Self::SecretCanaryLeaked { code, .. } => code.as_str(),
+            Self::Timeout { .. } => "EXTENSION_TIMEOUT",
+            Self::OutputLimitExceeded { .. } => "EXTENSION_OUTPUT_LIMIT_EXCEEDED",
+            Self::MemoryLimitExceeded { .. } => "EXTENSION_MEMORY_LIMIT_EXCEEDED",
+            Self::FuelExhausted { .. } => "EXTENSION_WASM_FUEL_EXHAUSTED",
+            Self::WasmBinaryInvalid { .. } => "EXTENSION_WASM_BINARY_INVALID",
+            Self::WasmRuntimeUnavailable { .. } => "EXTENSION_WASM_RUNTIME_UNAVAILABLE",
+            Self::InvalidRpcEnvelope { .. } => "EXTENSION_INVALID_RPC_ENVELOPE",
+            Self::ProcessFailed { .. } => "EXTENSION_PROCESS_FAILED",
+        }
+    }
+}
+
+/// Pluggable bounded WASM Component host runtime adapter (#41).
+/// Returns `(raw_json_rpc_response_bytes, fuel_consumed, peak_memory_bytes)`.
+pub trait WasmComponentHost: Send + Sync {
+    fn execute_component(
+        &self,
+        wasm_bytes: &[u8],
+        manifest: &ExtensionManifest,
+        request: &ExtensionRpcRequest,
+    ) -> std::result::Result<(Vec<u8>, u64, u64), ExtensionSidecarError>;
+}
+
+fn default_extension_receipt_schema_version() -> String {
+    EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION.to_string()
+}
+
+/// Deterministic tamper-evident receipt emitted for EVERY local extension sidecar run (#41).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionExecutionReceipt {
+    #[serde(default = "default_extension_receipt_schema_version")]
+    pub schema_version: String,
+    pub receipt_id: String,
+    pub extension_id: String,
+    pub carrier: ExtensionCarrier,
+    pub manifest_digest: String,
+    pub method: String,
+    pub request_id: String,
+    pub succeeded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denial_code: Option<String>,
+    pub observation_coverage: ExtensionObservationCoverage,
+    #[serde(default)]
+    pub scrubbed_env_keys: Vec<String>,
+    pub isolated_home_enforced: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub egress_audits: Vec<ToolGuardAuditReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pii_audits: Vec<ToolGuardAuditReceipt>,
+    pub secret_canary_triggered: bool,
+    pub timed_out: bool,
+    pub output_truncated: bool,
+    pub wall_clock_ms: u64,
+    pub output_bytes: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wasm_fuel_consumed: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+    pub receipt_digest: String,
+    pub evaluated_at: DateTime<Utc>,
+}
+
+impl ExtensionExecutionReceipt {
+    pub fn compute_digest(&self) -> String {
+        let canonical = serde_json::json!({
+            "schema_version": &self.schema_version,
+            "receipt_id": &self.receipt_id,
+            "extension_id": &self.extension_id,
+            "carrier": self.carrier,
+            "manifest_digest": &self.manifest_digest,
+            "method": &self.method,
+            "request_id": &self.request_id,
+            "succeeded": self.succeeded,
+            "denial_code": &self.denial_code,
+            "observation_coverage": self.observation_coverage,
+            "scrubbed_env_keys": &self.scrubbed_env_keys,
+            "isolated_home_enforced": self.isolated_home_enforced,
+            "egress_audit_digests": self.egress_audits.iter().map(|r| &r.receipt_digest).collect::<Vec<_>>(),
+            "pii_audit_digests": self.pii_audits.iter().map(|r| &r.receipt_digest).collect::<Vec<_>>(),
+            "secret_canary_triggered": self.secret_canary_triggered,
+            "timed_out": self.timed_out,
+            "output_truncated": self.output_truncated,
+            "wall_clock_ms": self.wall_clock_ms,
+            "output_bytes": self.output_bytes,
+            "wasm_fuel_consumed": self.wasm_fuel_consumed,
+            "grants_readiness": false,
+            "evaluated_at": self.evaluated_at.to_rfc3339(),
+        });
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.to_string().as_bytes());
+        format!("sha256:{:x}", hasher.finalize())
+    }
+}
+
+fn json_contains_third_party_auth_path(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(s) => {
+            if is_third_party_auth_path(s) {
+                Some(s.clone())
+            } else {
+                None
+            }
+        }
+        serde_json::Value::Array(items) => {
+            items.iter().find_map(json_contains_third_party_auth_path)
+        }
+        serde_json::Value::Object(map) => {
+            map.values().find_map(json_contains_third_party_auth_path)
+        }
+        _ => None,
+    }
+}
+
+fn check_manifest_egress_for_request(
+    manifest: &ExtensionManifest,
+    request: &ExtensionRpcRequest,
+) -> std::result::Result<(), ExtensionSidecarError> {
+    let mut urls = Vec::new();
+    extract_egress_urls_from_json(&request.params, &mut urls);
+    for target in urls {
+        if target.has_userinfo {
+            return Err(ExtensionSidecarError::EgressDenied {
+                code: "EGRESS_USERINFO_SPOOFING_DENIED".to_string(),
+                reason: "URL userinfo spoofing denied in extension RPC request".to_string(),
+            });
+        }
+        if is_forbidden_ssrf_or_imds_host(&target.host) {
+            return Err(ExtensionSidecarError::EgressDenied {
+                code: "EXTENSION_SSRF_IMDS_DENIED".to_string(),
+                reason: format!(
+                    "SSRF/IMDS host `{}` denied in extension RPC request",
+                    target.host
+                ),
+            });
+        }
+        if !manifest
+            .allowed_egress_hosts
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(&target.host))
+        {
+            return Err(ExtensionSidecarError::EgressDenied {
+                code: "EXTENSION_EGRESS_HOST_UNDECLARED".to_string(),
+                reason: format!(
+                    "target host `{}` is not declared in extension manifest allowed_egress_hosts",
+                    target.host
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Sandboxed local extension sidecar runner hosting scrubbed stdio JSON-RPC 2.0
+/// (`decapod.plugin.rpc.v1`) and bounded WASM Component extensions (#41).
+pub struct LocalExtensionSidecarRunner {
+    guard: ToolExecutionGuard,
+    wasm_host: Option<Arc<dyn WasmComponentHost>>,
+    secret_canaries: Vec<String>,
+}
+
+impl LocalExtensionSidecarRunner {
+    pub fn new(
+        policy: DataGovernancePolicy,
+    ) -> std::result::Result<Self, DataGovernancePolicyError> {
+        Ok(Self {
+            guard: ToolExecutionGuard::new(policy)?,
+            wasm_host: None,
+            secret_canaries: Vec::new(),
+        })
+    }
+
+    pub fn from_repo(repo_root: &Path) -> std::result::Result<Self, DataGovernancePolicyError> {
+        let policy = DataGovernancePolicy::load_from_repo(repo_root)?;
+        Self::new(policy)
+    }
+
+    pub fn with_wasm_host(mut self, host: Arc<dyn WasmComponentHost>) -> Self {
+        self.wasm_host = Some(host);
+        self
+    }
+
+    pub fn with_secret_canaries(mut self, canaries: Vec<String>) -> Self {
+        self.secret_canaries = canaries
+            .into_iter()
+            .filter(|c| !c.trim().is_empty())
+            .collect();
+        self
+    }
+
+    pub fn policy(&self) -> &DataGovernancePolicy {
+        self.guard.policy()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_receipt(
+        manifest: &ExtensionManifest,
+        request: &ExtensionRpcRequest,
+        succeeded: bool,
+        denial_code: Option<String>,
+        observation_coverage: ExtensionObservationCoverage,
+        scrubbed_env_keys: Vec<String>,
+        isolated_home_enforced: bool,
+        egress_audits: Vec<ToolGuardAuditReceipt>,
+        pii_audits: Vec<ToolGuardAuditReceipt>,
+        secret_canary_triggered: bool,
+        timed_out: bool,
+        output_truncated: bool,
+        wall_clock_ms: u64,
+        output_bytes: usize,
+        wasm_fuel_consumed: Option<u64>,
+    ) -> ExtensionExecutionReceipt {
+        let mut receipt = ExtensionExecutionReceipt {
+            schema_version: EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION.to_string(),
+            receipt_id: format!("ext_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            extension_id: manifest.extension_id.clone(),
+            carrier: manifest.carrier,
+            manifest_digest: manifest.compute_digest(),
+            method: request.method.clone(),
+            request_id: request.id.clone(),
+            succeeded,
+            denial_code,
+            observation_coverage,
+            scrubbed_env_keys,
+            isolated_home_enforced,
+            egress_audits,
+            pii_audits,
+            secret_canary_triggered,
+            timed_out,
+            output_truncated,
+            wall_clock_ms,
+            output_bytes,
+            wasm_fuel_consumed,
+            grants_readiness: false,
+            receipt_digest: String::new(),
+            evaluated_at: Utc::now(),
+        };
+        receipt.receipt_digest = receipt.compute_digest();
+        receipt
+    }
+
+    fn preflight_request(
+        &self,
+        manifest: &ExtensionManifest,
+        request: &ExtensionRpcRequest,
+        expected_carrier: ExtensionCarrier,
+    ) -> (
+        std::result::Result<(), ExtensionSidecarError>,
+        Vec<ToolGuardAuditReceipt>,
+        Vec<ToolGuardAuditReceipt>,
+    ) {
+        let mut egress_audits = Vec::new();
+        let mut pii_audits = Vec::new();
+
+        if manifest.carrier != expected_carrier {
+            return (
+                Err(ExtensionSidecarError::ManifestInvalid {
+                    code: "EXTENSION_CARRIER_MISMATCH".to_string(),
+                    reason: format!(
+                        "manifest carrier {:?} does not match requested carrier {:?}",
+                        manifest.carrier, expected_carrier
+                    ),
+                }),
+                egress_audits,
+                pii_audits,
+            );
+        }
+        if let Err(err) = manifest.validate(self.guard.policy()) {
+            return (Err(err), egress_audits, pii_audits);
+        }
+        if request.jsonrpc != "2.0"
+            || request.protocol != PLUGIN_RPC_SCHEMA_VERSION
+            || request.id.trim().is_empty()
+            || request.method.trim().is_empty()
+        {
+            return (
+                Err(ExtensionSidecarError::InvalidRpcEnvelope {
+                    reason: format!(
+                        "request must use jsonrpc=2.0, protocol={PLUGIN_RPC_SCHEMA_VERSION}, non-empty id and method"
+                    ),
+                }),
+                egress_audits,
+                pii_audits,
+            );
+        }
+        if let Some(auth_path) = json_contains_third_party_auth_path(&request.params) {
+            return (
+                Err(ExtensionSidecarError::ThirdPartyAuthPathDenied {
+                    code: "THIRD_PARTY_AUTH_PATH_DENIED".to_string(),
+                    reason: format!(
+                        "request parameters reference isolated third-party credential path `{}`",
+                        redact_secrets(&auth_path)
+                    ),
+                }),
+                egress_audits,
+                pii_audits,
+            );
+        }
+
+        // Enforce Wave 1 repo-declared egress + PII/secret input guards.
+        let tool_name = format!("extension:{}", manifest.extension_id);
+        let params_str = request.params.to_string();
+        match self
+            .guard
+            .evaluate_tool_input(&tool_name, &request.id, &params_str)
+        {
+            ToolInputGuardOutcome::Deny {
+                code,
+                reason,
+                receipts,
+                ..
+            } => {
+                for r in receipts {
+                    if r.guard_kind == ToolGuardKind::Egress {
+                        egress_audits.push(r);
+                    } else {
+                        pii_audits.push(r);
+                    }
+                }
+                let err = if code.starts_with("EGRESS_") {
+                    ExtensionSidecarError::EgressDenied { code, reason }
+                } else {
+                    ExtensionSidecarError::PlaintextSecretDenied { code, reason }
+                };
+                return (Err(err), egress_audits, pii_audits);
+            }
+            ToolInputGuardOutcome::Allow { receipts, .. } => {
+                for r in receipts {
+                    if r.guard_kind == ToolGuardKind::Egress {
+                        egress_audits.push(r);
+                    } else {
+                        pii_audits.push(r);
+                    }
+                }
+            }
+        }
+
+        // Enforce stricter manifest-scoped egress + SSRF/IMDS checks.
+        if let Err(err) = check_manifest_egress_for_request(manifest, request) {
+            return (Err(err), egress_audits, pii_audits);
+        }
+        (Ok(()), egress_audits, pii_audits)
+    }
+
+    fn postflight_raw_response(
+        &self,
+        manifest: &ExtensionManifest,
+        request: &ExtensionRpcRequest,
+        raw_bytes: &[u8],
+        pii_audits: &mut Vec<ToolGuardAuditReceipt>,
+    ) -> (
+        std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        bool,
+    ) {
+        let raw_text = String::from_utf8_lossy(raw_bytes);
+        // Check secret canary leakage BEFORE parsing or returning anything.
+        for canary in &self.secret_canaries {
+            if raw_text.contains(canary.as_str()) {
+                return (
+                    Err(ExtensionSidecarError::SecretCanaryLeaked {
+                        code: "SECRET_CANARY_LEAKED_IN_OUTPUT".to_string(),
+                        reason:
+                            "extension sidecar output leaked a registered secret canary; output suppressed"
+                                .to_string(),
+                    }),
+                    true,
+                );
+            }
+        }
+
+        let mut parsed: ExtensionRpcResponse = match serde_json::from_slice(raw_bytes) {
+            Ok(resp) => resp,
+            Err(err) => {
+                return (
+                    Err(ExtensionSidecarError::InvalidRpcEnvelope {
+                        reason: format!("failed to parse decapod.plugin.rpc.v1 response: {err}"),
+                    }),
+                    false,
+                );
+            }
+        };
+
+        if parsed.jsonrpc != "2.0"
+            || parsed.protocol != PLUGIN_RPC_SCHEMA_VERSION
+            || parsed.id != request.id
+        {
+            return (
+                Err(ExtensionSidecarError::InvalidRpcEnvelope {
+                    reason: "response jsonrpc/protocol/id does not match request envelope"
+                        .to_string(),
+                }),
+                false,
+            );
+        }
+        if parsed.grants_readiness {
+            return (
+                Err(ExtensionSidecarError::InvalidRpcEnvelope {
+                    reason:
+                        "READINESS_ESCALATION_DENIED: extension response cannot claim grants_readiness=true"
+                            .to_string(),
+                }),
+                false,
+            );
+        }
+
+        // Scan output payload through Wave 1 PII/secret guard.
+        let tool_name = format!("extension:{}", manifest.extension_id);
+        let payload_to_scan = parsed
+            .result
+            .clone()
+            .unwrap_or_else(|| serde_json::json!({}));
+        match self
+            .guard
+            .evaluate_tool_output(&tool_name, &request.id, payload_to_scan)
+        {
+            ToolOutputGuardOutcome::Allow { payload, receipts } => {
+                pii_audits.extend(receipts);
+                if parsed.result.is_some() {
+                    parsed.result = Some(payload);
+                }
+                (Ok(parsed), false)
+            }
+            ToolOutputGuardOutcome::Redacted { payload, receipts } => {
+                pii_audits.extend(receipts);
+                if parsed.result.is_some() {
+                    parsed.result = Some(payload);
+                }
+                (Ok(parsed), false)
+            }
+            ToolOutputGuardOutcome::Blocked {
+                code,
+                reason,
+                receipts,
+            } => {
+                pii_audits.extend(receipts);
+                (
+                    Err(ExtensionSidecarError::PlaintextSecretDenied { code, reason }),
+                    false,
+                )
+            }
+        }
+    }
+
+    /// Execute a scrubbed stdio JSON-RPC 2.0 (`decapod.plugin.rpc.v1`) local sidecar process (#41).
+    pub async fn execute_stdio_jsonrpc(
+        &self,
+        manifest: &ExtensionManifest,
+        executable: &Path,
+        args: &[String],
+        request: &ExtensionRpcRequest,
+        extra_env: &BTreeMap<String, String>,
+    ) -> (
+        std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        ExtensionExecutionReceipt,
+    ) {
+        let started = Instant::now();
+        let (preflight, egress_audits, mut pii_audits) =
+            self.preflight_request(manifest, request, ExtensionCarrier::StdioJsonRpc);
+        if let Err(err) = preflight {
+            let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::PermissionDenied,
+                Vec::new(),
+                false,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                0,
+                None,
+            );
+            return (Err(err), receipt);
+        }
+
+        // Create ephemeral isolated HOME so ambient THIRD_PARTY_AUTH_PATHS are unreachable.
+        let sandbox_home = match tempfile::TempDir::new() {
+            Ok(dir) => dir,
+            Err(err) => {
+                let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let sidecar_err = ExtensionSidecarError::ProcessFailed {
+                    reason: format!("failed to allocate isolated sandbox home: {err}"),
+                };
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(sidecar_err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    Vec::new(),
+                    false,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    false,
+                    false,
+                    wall_ms,
+                    0,
+                    None,
+                );
+                return (Err(sidecar_err), receipt);
+            }
+        };
+
+        let scrubbed_env = match scrub_inherited_environment(sandbox_home.path(), extra_env) {
+            Ok(env) => env,
+            Err(err) => {
+                let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(err.code().to_string()),
+                    ExtensionObservationCoverage::PermissionDenied,
+                    Vec::new(),
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    false,
+                    false,
+                    wall_ms,
+                    0,
+                    None,
+                );
+                return (Err(err), receipt);
+            }
+        };
+        let env_keys: Vec<String> = scrubbed_env.keys().cloned().collect();
+
+        let mut cmd = Command::new(executable);
+        cmd.args(args)
+            .current_dir(sandbox_home.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .env_clear();
+        for (k, v) in &scrubbed_env {
+            cmd.env(k, v);
+        }
+
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let sidecar_err = ExtensionSidecarError::ProcessFailed {
+                    reason: format!("failed to spawn stdio extension sidecar: {err}"),
+                };
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(sidecar_err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    env_keys,
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    false,
+                    false,
+                    wall_ms,
+                    0,
+                    None,
+                );
+                return (Err(sidecar_err), receipt);
+            }
+        };
+
+        let req_bytes = match serde_json::to_vec(request) {
+            Ok(mut b) => {
+                b.push(b'\n');
+                b
+            }
+            Err(err) => {
+                let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let sidecar_err = ExtensionSidecarError::InvalidRpcEnvelope {
+                    reason: format!("failed to serialize request: {err}"),
+                };
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(sidecar_err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    env_keys,
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    false,
+                    false,
+                    wall_ms,
+                    0,
+                    None,
+                );
+                return (Err(sidecar_err), receipt);
+            }
+        };
+
+        let max_bytes = manifest.limits.max_output_bytes;
+        let timeout_ms = manifest.limits.max_wall_clock_ms;
+
+        let io_future = async {
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin.write_all(&req_bytes).await.map_err(|e| {
+                    ExtensionSidecarError::ProcessFailed {
+                        reason: format!("failed writing stdin: {e}"),
+                    }
+                })?;
+                drop(stdin);
+            }
+            let mut stdout_buf = Vec::new();
+            let mut truncated = false;
+            if let Some(stdout) = child.stdout.take() {
+                let mut limited = stdout.take((max_bytes as u64).saturating_add(1));
+                limited.read_to_end(&mut stdout_buf).await.map_err(|e| {
+                    ExtensionSidecarError::ProcessFailed {
+                        reason: format!("failed reading stdout: {e}"),
+                    }
+                })?;
+                if stdout_buf.len() > max_bytes {
+                    truncated = true;
+                    stdout_buf.truncate(max_bytes);
+                }
+            }
+            let status = child
+                .wait()
+                .await
+                .map_err(|e| ExtensionSidecarError::ProcessFailed {
+                    reason: format!("failed waiting on sidecar process: {e}"),
+                })?;
+            Ok::<(Vec<u8>, bool, std::process::ExitStatus), ExtensionSidecarError>((
+                stdout_buf, truncated, status,
+            ))
+        };
+
+        let exec_res = tokio::time::timeout(Duration::from_millis(timeout_ms), io_future).await;
+        let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+        let (stdout_buf, truncated, status) = match exec_res {
+            Err(_) => {
+                let _ = child.start_kill();
+                let err = ExtensionSidecarError::Timeout {
+                    limit_ms: timeout_ms,
+                };
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    env_keys,
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    true,
+                    false,
+                    wall_ms,
+                    0,
+                    None,
+                );
+                return (Err(err), receipt);
+            }
+            Ok(Err(err)) => {
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    env_keys,
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    false,
+                    false,
+                    wall_ms,
+                    0,
+                    None,
+                );
+                return (Err(err), receipt);
+            }
+            Ok(Ok(tuple)) => tuple,
+        };
+
+        let output_bytes = stdout_buf.len();
+        if truncated {
+            let err = ExtensionSidecarError::OutputLimitExceeded {
+                limit_bytes: max_bytes,
+            };
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::Degraded,
+                env_keys,
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                true,
+                wall_ms,
+                output_bytes,
+                None,
+            );
+            return (Err(err), receipt);
+        }
+
+        if !status.success() {
+            let err = ExtensionSidecarError::ProcessFailed {
+                reason: format!("sidecar exited with status {status}"),
+            };
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::Degraded,
+                env_keys,
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                output_bytes,
+                None,
+            );
+            return (Err(err), receipt);
+        }
+
+        let (parsed_res, canary_triggered) =
+            self.postflight_raw_response(manifest, request, &stdout_buf, &mut pii_audits);
+        match parsed_res {
+            Ok(resp) => {
+                let coverage = resp.observation_coverage;
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    resp.error.is_none(),
+                    resp.error.as_ref().map(|e| format!("RPC_ERROR_{}", e.code)),
+                    coverage,
+                    env_keys,
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    false,
+                    false,
+                    wall_ms,
+                    output_bytes,
+                    None,
+                );
+                (Ok(resp), receipt)
+            }
+            Err(err) => {
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    env_keys,
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    canary_triggered,
+                    false,
+                    false,
+                    wall_ms,
+                    output_bytes,
+                    None,
+                );
+                (Err(err), receipt)
+            }
+        }
+    }
+
+    /// Execute a bounded WASM Component (`wasm32-wasip2`) extension under fuel,
+    /// memory, output, egress, and `INV-ZERO-PLAINTEXT-SECRETS` limits (#41).
+    pub fn execute_wasm_component(
+        &self,
+        manifest: &ExtensionManifest,
+        wasm_bytes: &[u8],
+        request: &ExtensionRpcRequest,
+    ) -> (
+        std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        ExtensionExecutionReceipt,
+    ) {
+        let started = Instant::now();
+        let (preflight, egress_audits, mut pii_audits) =
+            self.preflight_request(manifest, request, ExtensionCarrier::WasmComponent);
+        if let Err(err) = preflight {
+            let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::PermissionDenied,
+                Vec::new(),
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                0,
+                None,
+            );
+            return (Err(err), receipt);
+        }
+
+        // Validate canonical WebAssembly binary magic header (`\0asm`) and non-empty module/component.
+        if wasm_bytes.len() < 8 || &wasm_bytes[..4] != b"\0asm" {
+            let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let err = ExtensionSidecarError::WasmBinaryInvalid {
+                reason: "WASM component bytes must begin with canonical `\\0asm` magic header"
+                    .to_string(),
+            };
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::Degraded,
+                Vec::new(),
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                0,
+                None,
+            );
+            return (Err(err), receipt);
+        }
+
+        let Some(ref host) = self.wasm_host else {
+            let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let err = ExtensionSidecarError::WasmRuntimeUnavailable {
+                reason: "no bounded WASM component host engine configured".to_string(),
+            };
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::Unconfigured,
+                Vec::new(),
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                0,
+                None,
+            );
+            return (Err(err), receipt);
+        };
+
+        let host_res = host.execute_component(wasm_bytes, manifest, request);
+        let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let (raw_bytes, fuel_consumed, peak_memory_bytes) = match host_res {
+            Ok(tuple) => tuple,
+            Err(err) => {
+                let timed_out = matches!(err, ExtensionSidecarError::Timeout { .. });
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    Vec::new(),
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    timed_out,
+                    false,
+                    wall_ms,
+                    0,
+                    None,
+                );
+                return (Err(err), receipt);
+            }
+        };
+
+        if fuel_consumed > manifest.limits.max_wasm_fuel {
+            let err = ExtensionSidecarError::FuelExhausted {
+                consumed: fuel_consumed,
+                limit: manifest.limits.max_wasm_fuel,
+            };
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::Degraded,
+                Vec::new(),
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                raw_bytes.len(),
+                Some(fuel_consumed),
+            );
+            return (Err(err), receipt);
+        }
+        if peak_memory_bytes > manifest.limits.max_memory_bytes {
+            let err = ExtensionSidecarError::MemoryLimitExceeded {
+                limit_bytes: manifest.limits.max_memory_bytes,
+            };
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::Degraded,
+                Vec::new(),
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                raw_bytes.len(),
+                Some(fuel_consumed),
+            );
+            return (Err(err), receipt);
+        }
+        if raw_bytes.len() > manifest.limits.max_output_bytes {
+            let err = ExtensionSidecarError::OutputLimitExceeded {
+                limit_bytes: manifest.limits.max_output_bytes,
+            };
+            let receipt = Self::build_receipt(
+                manifest,
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::Degraded,
+                Vec::new(),
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                true,
+                wall_ms,
+                raw_bytes.len(),
+                Some(fuel_consumed),
+            );
+            return (Err(err), receipt);
+        }
+
+        let output_bytes = raw_bytes.len();
+        let (parsed_res, canary_triggered) =
+            self.postflight_raw_response(manifest, request, &raw_bytes, &mut pii_audits);
+        match parsed_res {
+            Ok(resp) => {
+                let coverage = resp.observation_coverage;
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    resp.error.is_none(),
+                    resp.error.as_ref().map(|e| format!("RPC_ERROR_{}", e.code)),
+                    coverage,
+                    Vec::new(),
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    false,
+                    false,
+                    wall_ms,
+                    output_bytes,
+                    Some(fuel_consumed),
+                );
+                (Ok(resp), receipt)
+            }
+            Err(err) => {
+                let receipt = Self::build_receipt(
+                    manifest,
+                    request,
+                    false,
+                    Some(err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    Vec::new(),
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    canary_triggered,
+                    false,
+                    false,
+                    wall_ms,
+                    output_bytes,
+                    Some(fuel_consumed),
+                );
+                (Err(err), receipt)
+            }
         }
     }
 }

@@ -8,9 +8,12 @@
 
 pub mod adapter_envelopes;
 pub mod decapod;
+pub mod delivery_remediation;
+pub mod formal_benchmark;
 pub mod governed_run;
 pub mod host_contract;
 pub mod kernel_adapter;
+pub mod maintenance_fleet;
 pub mod provider;
 pub mod runtime;
 pub mod server;
@@ -25,11 +28,48 @@ pub use adapter_envelopes::{
     is_unsupported_rpc_error, parse_json_document, parse_rpc_envelope,
     translate_approval_envelopes, translate_context_envelope,
     translate_cross_repo_precondition_envelope, translate_custody_envelopes,
+    translate_extension_rpc_envelope, translate_formal_proof_envelope,
     translate_handoff_emission_envelope, translate_inquisition_handoff_envelope,
-    translate_inquisition_impact_envelope, translate_interlock_envelope,
+    translate_inquisition_impact_envelope, translate_inquisition_root_cause_envelope,
+    translate_inquisition_simulate_envelope, translate_interlock_envelope,
     translate_native_assurance_result, translate_native_effective_grant, translate_proof_readback,
     translate_sdlc_observations_envelope, translate_unsupported_or_error,
     translate_validate_envelope,
+};
+
+pub use delivery_remediation::{
+    ConfinedFeatureFlagKillSwitchExecutor, ConfinedRollbackExecutor,
+    ConfinedSecretRotationTriggerExecutor, CounterexampleReproduction,
+    DEFAULT_DELIVERY_VALIDATION_MAX_AGE_SECS, DELIVERY_ACTION_RECEIPT_SCHEMA_VERSION,
+    DELIVERY_POLICY_SCHEMA_VERSION, DeliveryActionClass, DeliveryActionCoordinator,
+    DeliveryActionError, DeliveryActionExecutor, DeliveryActionOutcome, DeliveryActionReceipt,
+    DeliveryActionRequest, DeliveryApprovalReceipt, DeliveryExecutionMode, DeliveryPolicy,
+    DeliveryReadbackObservation, DeliveryValidationProof, INSTITUTIONAL_LESSON_SCHEMA_VERSION,
+    IncidentSeverity, InquisitionRootCauseReport, InstitutionalLessonProposal,
+    REMEDIATION_RUN_SCHEMA_VERSION, RegressionTaskProposal, RemediationOutcomeStatus,
+    RemediationPostmortemReceipt, RemediationReproducer, RemediationRunProfile,
+    RemediationRunRequest, ReproductionStatus, RollbackMitigationPlan, RollbackMitigationStep,
+    RootCauseAttributionKind, RuntimeSignalRef,
+};
+
+pub use formal_benchmark::{
+    BenchmarkTaskSpec, CEGIS_LOOP_SCHEMA_VERSION, CegisCandidateRevision, CegisIterationRecord,
+    CegisLoopPolicy, CegisLoopReceipt, CegisLoopRunner, CegisRepairProposal,
+    ComparativeBenchmarkReport, ComparativeBenchmarkRunner, ComparativeHarnessBackend,
+    CounterexampleTraceStep, ExactRatio, FORMAL_PROOF_SCHEMA_VERSION, FormalCounterexample,
+    FormalProofArtifact, FormalProverKind, FormalVerificationOracle, FormalVerificationOutcome,
+    HarnessCohortScorecard, HarnessIdentity, HarnessTaskEvaluation, HarnessTaskExecution,
+    HarnessTaskOutcome, MULTI_HARNESS_BENCHMARK_SCHEMA_VERSION, ProofScopeKind,
+    SynthesisRepairStrategy, VERIFY_LANE_CLASS_FORMAL_PROOF, classify_harness_task_execution,
+};
+
+pub use maintenance_fleet::{
+    CircuitBreakerState, MAINTENANCE_PROGRAM_SCHEMA_VERSION, MAINTENANCE_RUNNER_SCHEMA_VERSION,
+    MAX_MAINTENANCE_CONCURRENT_WORKTREES, MaintenanceAttemptResult, MaintenanceCandidateItem,
+    MaintenanceCausalLineage, MaintenanceContractError, MaintenanceFleetRunReceipt,
+    MaintenanceFleetRunner, MaintenanceItemExecutor, MaintenanceItemOutcome, MaintenanceItemStatus,
+    MaintenanceLoopClass, MaintenanceProgramContract, MaintenanceTriggerPredicate,
+    PreMergeSimulationReport, SIMULATION_REPORT_SCHEMA_VERSION,
 };
 
 pub use governed_run::{
@@ -108,11 +148,19 @@ pub use provider::{
 
 pub use tools::{
     CidrRange, CommandExecOutput, DataGovernancePolicy, DataGovernancePolicyError,
-    DataGuardFinding, EgressPolicyMode, EgressTarget, PiiPolicyMode, SensitiveScanResult,
-    SensitivityClass, TOOL_GUARD_AUDIT_SCHEMA_VERSION, ToolExecutionGuard, ToolGuardAuditReceipt,
-    ToolGuardDecision, ToolGuardKind, ToolInputGuardOutcome, ToolOutputGuardOutcome,
+    DataGuardFinding, EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION,
+    EXTENSION_MANIFEST_SCHEMA_VERSION, EgressPolicyMode, EgressTarget, ExtensionCapability,
+    ExtensionCarrier, ExtensionExecutionMode, ExtensionExecutionReceipt, ExtensionManifest,
+    ExtensionObservationCoverage, ExtensionResourceLimits, ExtensionRpcError, ExtensionRpcRequest,
+    ExtensionRpcResponse, ExtensionSidecarError, LocalExtensionSidecarRunner,
+    MAX_EXTENSION_MEMORY_BYTES, MAX_EXTENSION_OUTPUT_BYTES, MAX_EXTENSION_WALL_CLOCK_MS,
+    MAX_EXTENSION_WASM_FUEL, PLUGIN_RPC_SCHEMA_VERSION, PiiPolicyMode, SECRET_REF_SCHEMA_VERSION,
+    SecretRefLocator, SensitiveScanResult, SensitivityClass, THIRD_PARTY_AUTH_PATHS,
+    TOOL_GUARD_AUDIT_SCHEMA_VERSION, ToolExecutionGuard, ToolGuardAuditReceipt, ToolGuardDecision,
+    ToolGuardKind, ToolInputGuardOutcome, ToolOutputGuardOutcome, WasmComponentHost,
     execute_guarded_read_file, execute_guarded_run_command, host_matches_allowlist,
-    passes_luhn_check, scan_and_redact_sensitive_data,
+    is_forbidden_ssrf_or_imds_host, is_third_party_auth_path, passes_luhn_check,
+    scan_and_redact_sensitive_data, scrub_inherited_environment,
 };
 
 pub use runtime::{

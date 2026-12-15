@@ -17,6 +17,8 @@
 - Genuine external permission denials (`is_external_permission_blocker`) halt immediately in `AutonomousOutcomeState::ExternalBlocked` (`no_progress: true`) with zero retries; ordinary check failures and `ACCEPTED_BASE_VERIFIER_FAILED` remain `Active` in `AutonomousOutcomeState::AutonomousRemediation` with automatic `specs.refresh` before follow-up repair commits.
 - If a provider endpoint fails transiently (`RateLimited`, `Timeout`, `Unavailable`, `StreamIncomplete`), bounded `RetryPolicy` budgets by `WorkClass` (`MAX_BOUNDED_RETRY_ATTEMPTS = 8`) execute deterministic retries while preserving `original_failure` / `original_error` and remediation guidance. Permanent errors and `UncertainEffect` failures never auto-retry without authoritative reconciliation (`EffectReconciler`).
 - Repeated failures crossing `PoisonPolicy` thresholds quarantine the run (`PoisonRecord`, `RUN_POISONED`) fail-closed until an operator inspects the preserved root cause and initiates a fresh work unit. Late cancellations racing terminal `Ready`, `Failed`, or `HandedOff` outcomes preserve terminal authority (`CancellationRaceOutcome::AlreadyTerminal`).
+- Governed incident-remediation runs (`pincher.remediation-run.v1`, `src/delivery_remediation.rs`) hydrate Inquisition context and `inquisition.root_cause` attribution, escalate cleanly on `CauseUnknown` or budget exhaustion with zero-transcript `HandoffEnvelopeV2` packets, emit closed-loop `InstitutionalLessonProposal` + `RegressionTaskProposal` artifacts, and never self-approve rollbacks or completion. Tri-mode delivery execution defaults to `ObserveOnly` (`DELIVERY_EXECUTION_DISABLED`) and requires commit-anchored unexpired `decapod validate` proofs plus independent post-action readback before emitting `proof.verified`.
+- Autonomous maintenance fleet waves (`pincher.maintenance-runner.v1`, `src/maintenance_fleet.rs`) bound concurrent worktrees, blast radius, retries, and exact resource budgets across CVE, flake, IaC-drift, and PQ-migration loops, automatically tripping circuit breakers on stale repository baselines or consecutive validation failures and emitting zero-transcript `HandoffEnvelopeV2` packets on every escalation. Local extension sidecars (`src/tools.rs`) execute inside ephemeral isolated `HOME` directories with strict wall-clock, output, memory, and WASM-fuel bounds.
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -47,7 +49,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (28 files), `tests/` (17 files)
+- Repository signal fingerprint: `2d7573732447a67d90d5614c4e4c1a2a76c74811fba96b2a3ef7f2bd2ba911f9`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (20 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
