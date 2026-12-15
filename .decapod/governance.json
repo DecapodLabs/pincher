@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "22744c20c7ade95fc4e8b6752641ba8d269ae849",
+    "accepted_commit": "65fa302cc293e36264710cbc2bfbd7603d4779b8",
     "unresolved": {
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
@@ -97,29 +97,37 @@
     }
   },
   "change": {
-    "id": "change_01M9TF7ANG79S8QZPKVDCT8WJW",
-    "base_commit": "22744c20c7ade95fc4e8b6752641ba8d269ae849",
+    "id": "change_01M9XGNXBA0R3VRC53F596DYA3",
+    "base_commit": "65fa302cc293e36264710cbc2bfbd7603d4779b8",
     "target_base": "origin/main"
+  },
+  "claims": {
+    "claim-40-inquisition-freshness-xrepo-handoff": {
+      "statement": "InquisitionContextCapsule hydration (grants_readiness=false), SDLC freshness verification (fresh|stale|missing|mismatch), CrossRepoPrecondition fail-closed evaluation keeping CustodyBinding single-repo, and <256KiB zero-transcript decapod.handoff-envelope.v2 replayable handoffs are implemented and verified",
+      "falsifier": "Fails if grants_readiness=true is accepted, stale/mismatched SDLC observation is marked fresh, unsatisfied cross-repo precondition runs inference, or handoff envelope embeds raw transcript or fails SHA-256 replay verification (tests/inquisition_handoff_40.rs)",
+      "status": "supported",
+      "proof_refs": [
+        "tests/inquisition_handoff_40.rs"
+      ]
+    },
+    "claim-42-exact-metering-egress-pii-guards": {
+      "statement": "Exact-integer u64/u128 ResourceMeterReceipt accounting (unobserved/incomplete/overflow truthful, zero floats, optional budget-cap escalation) and repo-root-bound [data_governance] deny-by-default egress allowlists + deterministic PII/PCI/PHI/secret tool execution guards with secret-free audit receipts are implemented and verified",
+      "falsifier": "Fails if unobserved/overflowed counter silently reports 0, floating-point drift enters metering, disallowed egress executes, raw PII/secret leaks in tool output/audit receipts, or worktree config weakens accepted repo_root policy (tests/metering_and_data_guards_42.rs)",
+      "status": "supported",
+      "proof_refs": [
+        "tests/metering_and_data_guards_42.rs"
+      ]
+    }
   },
   "checkpoints": [
     {
-      "id": "chk_todo_id_binding_37",
-      "summary": "Implement optional Decapod todo_id binding on POST /v1/intents and pincher run CLI with strict validation, elected backend parity without SQLite fallback, consistent surfacing across runs/detail/inbox/SSE, tests, and living specs (#37)",
-      "input_digest": "sha256:f00d2a3aded0cdf6556b03f9ea5c34ce555ad81dc88c58e58709268ad49ef64b"
-    },
-    {
-      "id": "chk-pincher-37-tests-clean",
-      "summary": "Fix unused qualification, borrow clone in runtime.rs, and todo_id_binding_37 test fixture (5/5 passing) and refresh canonical spec reviews (#37).",
-      "input_digest": "sha256:53c1ee64eea6f916715521c998452e43bcc45fbaa4f55733be87d4b534d487fd"
-    },
-    {
-      "id": "chk-pincher-37-clippy-clean",
-      "summary": "Collapse nested if in runtime.rs for clippy --all-targets --all-features -D warnings cleanliness and refresh canonical spec reviews (#37).",
-      "input_digest": "sha256:ff0f5116813a6cafae6b8775c4731d3de96f7c5b3d3db9edf30e4e377bfc8e11"
+      "id": "chk-wave1-inquisition-metering-guards",
+      "summary": "Implement Horizon-1 Wave 1 (#40 Inquisition context capsules, SDLC freshness checks, cross-repo preconditions, zero-transcript handoffs & #42 exact-integer resource metering receipts and repo-declared egress/PII tool execution guards)",
+      "input_digest": "sha256:b7f92344ad8605d43044c05ec94969f4428f2012a1ed3003c98ff135c39071e9"
     }
   ],
   "intents": {
-    "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW": {
+    "intent:change_01M9XGNXBA0R3VRC53F596DYA3": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -129,14 +137,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW",
+      "id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Bind intent runs to an existing Decapod todo ID (#37)\n\nImplement optional todo_id binding on Pincher intent submission (POST /v1/intents and CLI run entrypoints) with strict validation, elected backend verification without SQLite fallback, consistent surfacing across run status/detail/SSE events, tests, and living specs (#37).",
-      "refined_intent": "Bind intent runs to an existing Decapod todo ID (#37)\n\nImplement optional todo_id binding on Pincher intent submission (POST /v1/intents and CLI run entrypoints) with strict validation, elected backend verification without SQLite fallback, consistent surfacing across run status/detail/SSE events, tests, and living specs (#37).",
+      "raw_intent": "Implement Horizon-1 Wave 1: #40 inquisition-hydrated context capsules, SDLC freshness checks, cross-repo preconditions, zero-transcript handoffs & #42 exact-integer resource metering receipts and repo-declared egress/PII tool execution guards",
+      "refined_intent": "Implement Horizon-1 Wave 1: #40 inquisition-hydrated context capsules, SDLC freshness checks, cross-repo preconditions, zero-transcript handoffs & #42 exact-integer resource metering receipts and repo-declared egress/PII tool execution guards",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -149,99 +157,232 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Bind intent runs to an existing Decapod todo ID (#37)\n\nImplement optional todo_id binding on Pincher intent submission (POST /v1/intents and CLI run entrypoints) with strict validation, elected backend verification without SQLite fallback, consistent surfacing across run status/detail/SSE events, tests, and living specs (#37).",
+      "intent": "Deliver cohesive open-source Pincher runtime support for DecapodLabs/pincher#40 (read-only InquisitionContextCapsule hydration with grants_readiness=false, SDLC freshness checks tagging [STALE / ORIENTATION ONLY] and blocking unsafe transitions, CrossRepoPrecondition verification keeping CustodyBinding single-repo, and decapod.handoff-envelope.v2 zero-transcript handoffs with deterministic round-trip replay) and DecapodLabs/pincher#42 (exact-integer u64/u128 ResourceMeterReceipt accounting with incomplete/unobserved/overflow truthfulness and optional budget-cap escalation, plus repo-declared [data_governance] deny-by-default egress allowlist and deterministic PII/secret input/output tool guards with audit receipts).",
       "phases": [],
       "proof_hooks": [
-        "decapod validate"
+        "decapod validate",
+        "cargo fmt --check",
+        "cargo clippy --all-targets -- -D warnings",
+        "cargo test"
       ],
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated Execution Path and Risks/Mitigations to document optional todo_id validation, elected backend verification, existing-task claiming without duplicate todo creation, and zero silent SQLite fallback (#37).",
-          "reviewed_code_fingerprint": "0b2413252ac91746f35fec71739ce4ca75c4bbbf09757509fb2c4833d74a2a54",
-          "reviewed_diff_fingerprint": "35902050f32ab40508e667b191e813c80504d309ffa3dc19f787055cd9d246b2",
-          "spec_material_hash": "ce04475e971dbacbe1f824cf7fa7073bf484cf28517e0a37d60627250b6e8abc"
+          "reason": "Documented Horizon-1 Wave 1 Inquisition hydration, SDLC freshness verification, cross-repo preconditions, zero-transcript handoffs (#40), exact-integer resource metering, and repo-root-bound [data_governance] egress/PII tool execution guards (#42).",
+          "reviewed_code_fingerprint": "2151a9809ae1feec3c1d44500bc20f765edd6c3b8d5878f90375c63a016d9a40",
+          "reviewed_diff_fingerprint": "75e1dbfdb8c9909f58d4dea1701cbce063591c5ca625dba077d21caf21fdbd58",
+          "spec_material_hash": "bad5f08f7774ed9b31906887c7a0e9e962c1f5ab3ed2d1c466b0a057fd2b09fb"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented CLI pincher run --todo-id/--prompt/--json flags, POST /v1/intents todo_id contract, validate_decapod_todo_id, TodoBindingError HTTP status mapping, and consistent todo_id surfacing across runs, detail, inbox, and SSE (#37).",
-          "reviewed_code_fingerprint": "0b2413252ac91746f35fec71739ce4ca75c4bbbf09757509fb2c4833d74a2a54",
-          "reviewed_diff_fingerprint": "35902050f32ab40508e667b191e813c80504d309ffa3dc19f787055cd9d246b2",
-          "spec_material_hash": "c3a1bb350c51e7bd11ec408b2e73276cf77e1fa94cfc092a94c5437ea86f5ca2"
+          "reason": "Documented new public types, RPC adapters, host events, RunDetail projections, and HTTP SubmitIntentBody fields for #40 and #42.",
+          "reviewed_code_fingerprint": "2151a9809ae1feec3c1d44500bc20f765edd6c3b8d5878f90375c63a016d9a40",
+          "reviewed_diff_fingerprint": "75e1dbfdb8c9909f58d4dea1701cbce063591c5ca625dba077d21caf21fdbd58",
+          "spec_material_hash": "384ccdfd3f54ed276f41c6d9106a0acf70e97c863024c78422ea1f48625ddfc9"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Packaging, build, SLO, monitoring, and incident-response workflows remain unchanged; optional todo_id binding reuses existing Decapod lease reconciliation and pincher.host.v1 event telemetry without altering runtime deployment or recovery procedures (#37).",
-          "reviewed_code_fingerprint": "0b2413252ac91746f35fec71739ce4ca75c4bbbf09757509fb2c4833d74a2a54",
-          "reviewed_diff_fingerprint": "35902050f32ab40508e667b191e813c80504d309ffa3dc19f787055cd9d246b2",
+          "reason": "Runtime deployment, process model, and operational SLO topology remain unchanged; new observability events and handoff/metering receipts flow over existing pincher.host.v1 JSONL/SSE surfaces.",
+          "reviewed_code_fingerprint": "2151a9809ae1feec3c1d44500bc20f765edd6c3b8d5878f90375c63a016d9a40",
+          "reviewed_diff_fingerprint": "75e1dbfdb8c9909f58d4dea1701cbce063591c5ca625dba077d21caf21fdbd58",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented fail-closed validate_decapod_todo_id input validation, elected backend parity without SQLite fallback, closed/foreign-claimed todo rejection, and preserved read-only escalation guard when todo_id is bound without a worktree (#37).",
-          "reviewed_code_fingerprint": "0b2413252ac91746f35fec71739ce4ca75c4bbbf09757509fb2c4833d74a2a54",
-          "reviewed_diff_fingerprint": "35902050f32ab40508e667b191e813c80504d309ffa3dc19f787055cd9d246b2",
-          "spec_material_hash": "39c9c89f38640998de3da22338512b7a6ba9de453cde80b3fda2928b148ce9eb"
+          "reason": "Documented fail-closed grants_readiness=false enforcement, cross-repo authority-spoofing denial, zero-transcript handoff verification, deny-by-default egress allowlists, and deterministic PII/PCI/PHI/secret tool guards.",
+          "reviewed_code_fingerprint": "2151a9809ae1feec3c1d44500bc20f765edd6c3b8d5878f90375c63a016d9a40",
+          "reviewed_diff_fingerprint": "75e1dbfdb8c9909f58d4dea1701cbce063591c5ca625dba077d21caf21fdbd58",
+          "spec_material_hash": "c7b3d271187674893ead9c90a03f36300932e0e5bafe1c0b27e1a16bf8298cec"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Bind intent runs to an existing Decapod todo ID (#37)",
+      "title": "Horizon-1 Wave 1: Inquisition context capsules, SDLC freshness, cross-repo preconditions, zero-transcript handoffs (#40) & exact-integer resource metering and egress/PII guards (#42)",
       "todo_ids": [
-        "bend_01m9tf6j9bxkgwm0"
+        "feat_01m9xgmnxe0kwdna"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797260137Z"
+      "updated_at": "1797363665Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:16e2f7b3a345f8f9bbcb530105028d05c9d464a254297e332e7747d941cad876",
-      "checks": [],
-      "current_phase": "intent",
+      "artifact_hash": "sha256:e2e768c01183708563cc42645cf09eddb3624932c5f71662e4e0c9260cb6da01",
+      "checks": [
+        {
+          "name": "inquisition_handoff_40",
+          "status": "passed"
+        },
+        {
+          "name": "metering_and_data_guards_42",
+          "status": "passed"
+        }
+      ],
+      "current_phase": "implementation",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW",
+            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW",
+            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01M9XGNXFED53WWTBE8PFA8GDK",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01M9XGNXFED53WWTBE8PFA8GDK",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01M9XGNXFED53WWTBE8PFA8GDK": {
+            "evidence_only": true,
+            "id": "branch_01M9XGNXFED53WWTBE8PFA8GDK",
+            "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+            "steps": [
+              {
+                "action": "implementation",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "src/lib.rs",
+                  "src/adapter_envelopes.rs",
+                  "src/host_contract.rs",
+                  "src/governed_run.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "src/provider.rs",
+                  "src/kernel_adapter.rs",
+                  "src/decapod/native.rs",
+                  "src/decapod/process.rs",
+                  "src/decapod/control_plane.rs",
+                  "src/server.rs",
+                  "src/main.rs"
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "src/host_contract.rs",
+                  "src/governed_run.rs",
+                  "src/adapter_envelopes.rs",
+                  "src/decapod/native.rs",
+                  "src/decapod/process.rs",
+                  "src/kernel_adapter.rs",
+                  "src/tools.rs",
+                  "src/provider.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/lib.rs",
+                  "tests/inquisition_handoff_40.rs",
+                  "tests/metering_and_data_guards_42.rs",
+                  "tests/decision_recovery.rs",
+                  "tests/resume_cancel_retry_idempotency.rs",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "tests/inquisition_handoff_40.rs (5 passed, 0 failed)",
+                  "tests/metering_and_data_guards_42.rs (5 passed, 0 failed)"
+                ],
+                "proof_refs": [
+                  "inquisition_handoff_40",
+                  "metering_and_data_guards_42"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [],
-      "intent_id": "intent:change_01M9TF7ANG79S8QZPKVDCT8WJW",
-      "modified_files": [],
+      "evidence": [
+        "tests/inquisition_handoff_40.rs (5 passed, 0 failed)",
+        "tests/metering_and_data_guards_42.rs (5 passed, 0 failed)"
+      ],
+      "inspected_files": [
+        "src/adapter_envelopes.rs",
+        "src/decapod/control_plane.rs",
+        "src/decapod/native.rs",
+        "src/decapod/process.rs",
+        "src/governed_run.rs",
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/provider.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "src/tools.rs"
+      ],
+      "intent_id": "intent:change_01M9XGNXBA0R3VRC53F596DYA3",
+      "modified_files": [
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/SECURITY.md",
+        "src/adapter_envelopes.rs",
+        "src/decapod/native.rs",
+        "src/decapod/process.rs",
+        "src/governed_run.rs",
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/lib.rs",
+        "src/provider.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "src/tools.rs",
+        "tests/decision_recovery.rs",
+        "tests/inquisition_handoff_40.rs",
+        "tests/metering_and_data_guards_42.rs",
+        "tests/resume_cancel_retry_idempotency.rs"
+      ],
       "next_transitions": [
+        "Implement #40 and #42 contracts, runtime integration, and comprehensive test suites",
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01M9TF7ASEHSE23Z7RZCYA4XK9",
+      "run_id": "branch_01M9XGNXFED53WWTBE8PFA8GDK",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "bend_01m9tf6j9bxkgwm0",
+      "task_id": "feat_01m9xgmnxe0kwdna",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

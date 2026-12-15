@@ -5,23 +5,32 @@
 //! tool execution, human decision pauses/resumes, cooperative cancellation,
 //! validation & self-correction, and authoritative Decapod reconciliation.
 
-use crate::governed_run::{PoisonPolicy, RetryPolicy, WorkClass};
+use crate::governed_run::{
+    BudgetCapAction, CrossRepoPrecondition, CrossRepoPreconditionOutcome, CustodyBinding,
+    DecapodPortError, MeteredValue, PoisonPolicy, RepositoryRef, ResourceBudgetCap,
+    ResourceMeterAccumulator, ResourceMeterReceipt, RetryPolicy, SessionRef, TaskRef, WorkClass,
+    WorkUnitRef, WorkspaceRef, evaluate_cross_repo_preconditions,
+};
 use crate::host_contract::{
     AuthorityStatus, AutonomousOutcomeState, ComparisonContext, ComparisonTurnRecord,
     ComparisonVerdictCompleteness, ConversationMessage, DecisionOption, DecisionReceipt,
-    DeniedActionRecord, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, HostFreshness,
-    HostRunState, HostSourceType, InboxCategory, InboxItem, InboxResponse, IndependentAssessment,
-    InitRepoReceipt, PendingDecision, ProgressDeltaKind, ProgressObservation,
-    ProgressObservationKind, ProofApplicability, ProviderErrorKind, RepoBackendClassification,
-    RequestMode, RunDetail, RunEventStore, RunInferenceBinding, RunSummary, SelectionContext,
-    event_types, reconcile_context_renewal, redact_secrets,
+    DeniedActionRecord, EgressScope, HANDOFF_ENVELOPE_V2_SCHEMA_VERSION,
+    HOST_CONTRACT_SCHEMA_VERSION, HandoffEnvelopeV2, HostEvent, HostFreshness, HostRunState,
+    HostSourceType, InboxCategory, InboxItem, InboxResponse, IndependentAssessment,
+    InitRepoReceipt, InquisitionContextCapsule, PendingDecision, ProgressDeltaKind,
+    ProgressObservation, ProgressObservationKind, ProofApplicability, ProviderErrorKind,
+    RejectedHypothesisRecord, RepoBackendClassification, RequestMode, RunDetail, RunEventStore,
+    RunInferenceBinding, RunSummary, SdlcFreshnessExpectation, SdlcFreshnessStatus,
+    SdlcObservationEntry, SdlcRevisionAnchor, SelectionContext, event_types,
+    reconcile_context_renewal_with_sdlc, redact_secrets,
 };
 use crate::kernel_adapter::{
     ActionAdmissionOutcome, BoundedContextBundle, CheckpointValidationOutcome,
     CloudDecisionEvidence, GovernanceKernel, GovernanceTransport, ProposedAction, TodoBindingError,
-    git_rev_parse_head, git_rev_parse_tree, init_local_repository, is_external_permission_blocker,
-    list_modified_files, path_within_scope, validate_and_canonicalize_path_scope,
-    validate_decapod_todo_id, verify_effective_backend_parity, verify_expected_base_matches,
+    git_exact_tag, git_rev_parse_head, git_rev_parse_tree, init_local_repository,
+    is_external_permission_blocker, list_modified_files, path_within_scope,
+    validate_and_canonicalize_path_scope, validate_decapod_todo_id,
+    verify_effective_backend_parity, verify_expected_base_matches,
     verify_validation_outcome_freshness,
 };
 use crate::provider::{
@@ -29,9 +38,10 @@ use crate::provider::{
 };
 use crate::tools::{
     DEFAULT_COMMAND_TIMEOUT_SECS, EditFileArgs, ListFilesArgs, ReadFileArgs,
-    RequestHumanDecisionArgs, ReviewSpecArgs, RunCommandArgs, SearchFilesArgs,
-    ValidateAndCommitArgs, WriteFileArgs, execute_list_files, execute_read_file,
-    execute_run_command, execute_search_files, runtime_tool_definitions,
+    RequestHumanDecisionArgs, ReviewSpecArgs, RunCommandArgs, SearchFilesArgs, ToolExecutionGuard,
+    ToolGuardAuditReceipt, ToolGuardDecision, ToolGuardKind, ToolInputGuardOutcome,
+    ToolOutputGuardOutcome, ValidateAndCommitArgs, WriteFileArgs, execute_list_files,
+    execute_read_file, execute_run_command, execute_search_files, runtime_tool_definitions,
 };
 use anyhow::{Context, Result, anyhow};
 use chrono::Utc;
@@ -215,6 +225,11 @@ pub struct StartIntentOptions {
     /// Optional existing Decapod todo ID to verify and bind instead of creating a
     /// duplicate task (#37).
     pub todo_id: Option<String>,
+    /// Optional upstream cross-repo input preconditions verified via Decapod BEFORE
+    /// execution while keeping repository custody strictly single-repository (#40).
+    pub cross_repo_preconditions: Vec<CrossRepoPrecondition>,
+    /// Optional exact-integer local resource budget cap for this run (#42).
+    pub resource_budget_cap: Option<ResourceBudgetCap>,
 }
 
 impl StartIntentOptions {
@@ -241,11 +256,26 @@ impl StartIntentOptions {
             path_scope: Vec::new(),
             intent_confirmed: true,
             todo_id: None,
+            cross_repo_preconditions: Vec::new(),
+            resource_budget_cap: None,
         }
     }
 
     pub fn with_todo_id(mut self, todo_id: impl Into<String>) -> Self {
         self.todo_id = Some(todo_id.into());
+        self
+    }
+
+    pub fn with_cross_repo_preconditions(
+        mut self,
+        preconditions: Vec<CrossRepoPrecondition>,
+    ) -> Self {
+        self.cross_repo_preconditions = preconditions;
+        self
+    }
+
+    pub fn with_resource_budget_cap(mut self, cap: ResourceBudgetCap) -> Self {
+        self.resource_budget_cap = Some(cap);
         self
     }
 }
@@ -304,6 +334,18 @@ struct PersistedLoopState {
     /// Last worktree HEAD SHA observed/committed by Pincher so external drift is rejected on resume (#33).
     #[serde(default)]
     last_known_head_sha: Option<String>,
+    /// Upstream cross-repo preconditions bound to this run (#40).
+    #[serde(default)]
+    cross_repo_preconditions: Vec<CrossRepoPrecondition>,
+    /// Optional exact-integer local resource budget cap bound to this run (#42).
+    #[serde(default)]
+    resource_budget_cap: Option<ResourceBudgetCap>,
+    /// Bounded SDLC observations hydrated with the Inquisition capsule for context renewal (#40).
+    #[serde(default)]
+    sdlc_observations: Vec<SdlcObservationEntry>,
+    /// Rejected hypotheses accumulated during the run for zero-transcript handoff emission (#40).
+    #[serde(default)]
+    rejected_hypotheses: Vec<RejectedHypothesisRecord>,
 }
 
 struct ActiveRunControl {
@@ -1308,6 +1350,13 @@ impl PincherRuntime {
                 HostFreshness::Fresh,
                 pause_payload,
             )?;
+            let _ = self.emit_zero_transcript_handoff(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "interrupted",
+                Some("paused"),
+            );
             self.persist_state(&repo_root, &detail, &loop_state)?;
         }
 
@@ -1922,6 +1971,13 @@ impl PincherRuntime {
                 HostFreshness::Fresh,
                 interrupt_payload,
             )?;
+            let _ = self.emit_zero_transcript_handoff(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                "interrupted",
+                Some("cancelled"),
+            );
             self.persist_state(&repo_root, &detail, &loop_state)?;
         }
 
@@ -2005,7 +2061,7 @@ impl PincherRuntime {
                     })
                     .flat_map(|p| p.evidence_refs.iter().cloned())
                     .collect();
-                let renewal = reconcile_context_renewal(
+                let renewal = reconcile_context_renewal_with_sdlc(
                     format!("ren_{}", ulid::Ulid::new().to_string().to_lowercase()),
                     "resume_with_message_reconciliation",
                     detail.summary.todo_id.clone(),
@@ -2020,6 +2076,10 @@ impl PincherRuntime {
                     Vec::new(),
                     verified_refs,
                     loop_state.completed_tool_calls.len(),
+                    Some(detail.summary.repo_path.as_str()),
+                    &loop_state.sdlc_observations,
+                    None,
+                    Utc::now(),
                 );
                 let renewal_freshness = if renewal.stale_context_rejected {
                     HostFreshness::Stale
@@ -2191,7 +2251,7 @@ impl PincherRuntime {
                     verified_refs.extend(p.evidence_refs.iter().cloned());
                 }
             }
-            let renewal = reconcile_context_renewal(
+            let renewal = reconcile_context_renewal_with_sdlc(
                 format!("ren_{}", ulid::Ulid::new().to_string().to_lowercase()),
                 "resume_reconciliation",
                 detail.summary.todo_id.clone(),
@@ -2206,6 +2266,10 @@ impl PincherRuntime {
                 Vec::new(),
                 verified_refs,
                 loop_state.completed_tool_calls.len(),
+                Some(detail.summary.repo_path.as_str()),
+                &loop_state.sdlc_observations,
+                None,
+                Utc::now(),
             );
             let renewal_freshness = if renewal.stale_context_rejected {
                 HostFreshness::Stale
@@ -2660,6 +2724,10 @@ impl PincherRuntime {
             modified_files: Vec::new(),
             comparisons: Vec::new(),
             assessments: Vec::new(),
+            inquisition_capsule: None,
+            handoff_envelopes: Vec::new(),
+            resource_meters: Vec::new(),
+            tool_guard_audits: Vec::new(),
             last_assistant_message: None,
         };
 
@@ -2689,6 +2757,10 @@ impl PincherRuntime {
             path_scope: Vec::new(),
             boundary_verified: false,
             last_known_head_sha: None,
+            cross_repo_preconditions: opts.cross_repo_preconditions.clone(),
+            resource_budget_cap: opts.resource_budget_cap.clone(),
+            sdlc_observations: Vec::new(),
+            rejected_hypotheses: Vec::new(),
         };
 
         let intent_payload = serde_json::json!({
@@ -2921,6 +2993,111 @@ impl PincherRuntime {
             return Ok((detail, loop_state, repo_root));
         }
 
+        // 1d. Cross-repo input preconditions (#40) — verified fail-closed via Decapod
+        //     BEFORE task/worktree creation or inference while keeping repository custody
+        //     strictly single-repository. Abstentions and conflicts NEVER default to allow.
+        if !opts.cross_repo_preconditions.is_empty() {
+            let eval = evaluate_cross_repo_preconditions(&opts.cross_repo_preconditions, |pre| {
+                self.kernel
+                    .verify_cross_repo_precondition(&repo_root, pre)
+                    .map_err(|e| DecapodPortError::Incomplete {
+                        operation: "federation.verify_precondition".to_string(),
+                        reason: e.to_string(),
+                    })
+            });
+            let eval_freshness = if eval.all_satisfied {
+                HostFreshness::Fresh
+            } else {
+                HostFreshness::Stale
+            };
+            self.emit(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                event_types::CROSS_REPO_PRECONDITION_EVALUATED,
+                HostSourceType::Decapod,
+                eval_freshness,
+                serde_json::to_value(&eval).unwrap_or_default(),
+            )?;
+            if !eval.all_satisfied {
+                let mut reasons = Vec::new();
+                for outcome in &eval.outcomes {
+                    match outcome {
+                        CrossRepoPreconditionOutcome::Verified { .. } => {}
+                        CrossRepoPreconditionOutcome::Conflict {
+                            precondition,
+                            code,
+                            reason,
+                            conflicting_refs,
+                        } => {
+                            reasons.push(format!("{code}: {reason}"));
+                            loop_state
+                                .rejected_hypotheses
+                                .push(RejectedHypothesisRecord {
+                                    hypothesis_id: format!(
+                                        "hyp_{}",
+                                        ulid::Ulid::new().to_string().to_lowercase()
+                                    ),
+                                    summary: format!(
+                                        "Cross-repo precondition conflict on `{}`",
+                                        precondition.upstream_repo_id
+                                    ),
+                                    failure_reason: format!("{code}: {reason}"),
+                                    evidence_refs: conflicting_refs.clone(),
+                                    recorded_at: Utc::now(),
+                                });
+                        }
+                        CrossRepoPreconditionOutcome::Abstained {
+                            precondition,
+                            code,
+                            reason,
+                        }
+                        | CrossRepoPreconditionOutcome::Failed {
+                            precondition,
+                            code,
+                            reason,
+                        } => {
+                            reasons.push(format!("{code}: {reason}"));
+                            loop_state
+                                .rejected_hypotheses
+                                .push(RejectedHypothesisRecord {
+                                    hypothesis_id: format!(
+                                        "hyp_{}",
+                                        ulid::Ulid::new().to_string().to_lowercase()
+                                    ),
+                                    summary: format!(
+                                        "Unsatisfied cross-repo precondition on `{}`",
+                                        precondition.upstream_repo_id
+                                    ),
+                                    failure_reason: format!("{code}: {reason}"),
+                                    evidence_refs: vec![precondition.canonical_xrepo_ref()],
+                                    recorded_at: Utc::now(),
+                                });
+                        }
+                    }
+                }
+                let code = if eval.has_conflicts {
+                    "CROSS_REPO_PRECONDITION_CONFLICT"
+                } else if eval.has_abstentions {
+                    "CROSS_REPO_PRECONDITION_ABSTAINED"
+                } else {
+                    "CROSS_REPO_PRECONDITION_FAILED"
+                };
+                self.fail_prepare_precondition(
+                    &repo_root,
+                    &mut detail,
+                    &mut loop_state,
+                    "cross_repo_precondition",
+                    code,
+                    &reasons.join("; "),
+                    opts.cross_repo_preconditions
+                        .first()
+                        .map(|p| p.canonical_xrepo_ref()),
+                )?;
+                return Ok((detail, loop_state, repo_root));
+            }
+        }
+
         // Strict Read-Only inquiry path: NEVER creates tasks, NEVER mutates the
         // repository or branches, and refuses all mutating tool calls at admission.
         if opts.request_mode == RequestMode::ReadOnly {
@@ -3005,11 +3182,22 @@ impl PincherRuntime {
                 }),
             )?;
 
-            let ctx_bundle = self.kernel.resolve_bounded_context(
+            let mut ctx_bundle = self.kernel.resolve_bounded_context(
                 &repo_root,
                 &agent_id,
                 "read_only_inquiry",
                 &opts.intent,
+            )?;
+            self.hydrate_inquisition_for_run(
+                &repo_root,
+                &repo_root,
+                &agent_id,
+                "read_only_inquiry",
+                &opts.intent,
+                ro_head.as_deref(),
+                &mut detail,
+                &mut loop_state,
+                &mut ctx_bundle,
             )?;
             self.emit(
                 &repo_root,
@@ -3279,12 +3467,23 @@ impl PincherRuntime {
             run_started_payload,
         )?;
 
-        // 5. Resolve bounded context before calling the model provider.
-        let ctx_bundle = self.kernel.resolve_bounded_context(
+        // 5. Resolve bounded context and hydrate read-only Inquisition capsule (#40) before calling the model provider.
+        let mut ctx_bundle = self.kernel.resolve_bounded_context(
             &wt.worktree_path,
             &agent_id,
             &task.task_id,
             &opts.intent,
+        )?;
+        self.hydrate_inquisition_for_run(
+            &repo_root,
+            &wt.worktree_path,
+            &agent_id,
+            &task.task_id,
+            &opts.intent,
+            Some(wt.head_sha.as_str()),
+            &mut detail,
+            &mut loop_state,
+            &mut ctx_bundle,
         )?;
         self.emit(
             &repo_root,
@@ -3373,6 +3572,13 @@ impl PincherRuntime {
             HostRunState::Blocked,
             HostSourceType::Decapod,
         )?;
+        let _ = self.emit_zero_transcript_handoff(
+            repo_root,
+            detail,
+            loop_state,
+            "blocked",
+            Some(&clean_reason),
+        );
         self.persist_state(repo_root, detail, loop_state)?;
         Ok(())
     }
@@ -3395,13 +3601,61 @@ impl PincherRuntime {
             );
         }
 
+        let worktree_for_meter = detail
+            .summary
+            .worktree_path
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| repo_root.to_path_buf());
+        let (model_id, provider_id) = loop_state
+            .inference_binding
+            .as_ref()
+            .map(|b| (b.model.clone(), b.provider.clone()))
+            .unwrap_or_else(|| {
+                let st = self.provider.status();
+                (st.model, st.provider_name)
+            });
+        let run_started = std::time::Instant::now();
+        let mut meter = ResourceMeterAccumulator::new(
+            &detail.summary.run_id,
+            self.build_custody_binding(&detail),
+            model_id,
+            provider_id,
+        )
+        .with_git_anchor(
+            detail.summary.head_sha.clone(),
+            detail.summary.branch.clone(),
+            git_exact_tag(&worktree_for_meter),
+        );
+        let mut meter_emitted_in_loop = false;
+
         let result = self
-            .execute_turns_inner(repo_root, &mut detail, &mut loop_state, &cancelled)
+            .execute_turns_inner(
+                repo_root,
+                &mut detail,
+                &mut loop_state,
+                &cancelled,
+                run_started,
+                &mut meter,
+                &mut meter_emitted_in_loop,
+            )
             .await;
 
         {
             let mut guard = self.active_controls.lock().expect("active_controls lock");
             guard.remove(&run_id);
+        }
+
+        if !meter_emitted_in_loop {
+            let elapsed_ms = u64::try_from(run_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            meter.wall_clock_ms = MeteredValue::observed(elapsed_ms);
+            let _ = self.record_meter_receipt(
+                repo_root,
+                &worktree_for_meter,
+                &mut detail,
+                &mut loop_state,
+                &mut meter,
+            );
         }
 
         match result {
@@ -3438,6 +3692,24 @@ impl PincherRuntime {
                             "custody_preserved": true,
                         }),
                     );
+                    let _ = self.emit_zero_transcript_handoff(
+                        repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "interrupted",
+                        Some("cancelled_after_step"),
+                    );
+                } else if detail.summary.state == HostRunState::Blocked
+                    && detail.handoff_envelopes.is_empty()
+                {
+                    let reason = detail.summary.error_message.clone();
+                    let _ = self.emit_zero_transcript_handoff(
+                        repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "blocked",
+                        reason.as_deref(),
+                    );
                 }
                 self.persist_state(repo_root, &detail, &loop_state)?;
                 Ok(detail)
@@ -3466,6 +3738,13 @@ impl PincherRuntime {
                             "reason": "cancelled",
                             "custody_preserved": true,
                         }),
+                    );
+                    let _ = self.emit_zero_transcript_handoff(
+                        repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "interrupted",
+                        Some("cancelled"),
                     );
                 } else {
                     let safe_err = redact_secrets(&err.to_string());
@@ -3517,6 +3796,13 @@ impl PincherRuntime {
                         HostFreshness::Fresh,
                         fail_payload,
                     );
+                    let _ = self.emit_zero_transcript_handoff(
+                        repo_root,
+                        &mut detail,
+                        &mut loop_state,
+                        "failed",
+                        Some(&safe_err),
+                    );
                 }
                 let _ = self.persist_state(repo_root, &detail, &loop_state);
                 Ok(detail)
@@ -3524,12 +3810,16 @@ impl PincherRuntime {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn execute_turns_inner(
         &self,
         repo_root: &Path,
         detail: &mut RunDetail,
         loop_state: &mut PersistedLoopState,
         cancelled: &AtomicBool,
+        run_started: std::time::Instant,
+        meter: &mut ResourceMeterAccumulator,
+        meter_emitted_in_loop: &mut bool,
     ) -> Result<()> {
         let tools = runtime_tool_definitions();
         let worktree_root = PathBuf::from(
@@ -3544,7 +3834,14 @@ impl PincherRuntime {
         // execute it immediately before calling the provider again.
         if let Some(deferred) = loop_state.deferred_tool_call.take() {
             let outcome = self
-                .handle_tool_call(repo_root, &worktree_root, detail, loop_state, &deferred)
+                .handle_tool_call(
+                    repo_root,
+                    &worktree_root,
+                    detail,
+                    loop_state,
+                    &deferred,
+                    meter,
+                )
                 .await?;
             match outcome {
                 ToolStepOutcome::Continue(tool_msg) => {
@@ -3594,9 +3891,13 @@ impl PincherRuntime {
             let provider_budget = self.retry_policy.budget(WorkClass::ProviderInference);
             let max_provider_attempts = provider_budget.max_attempts.max(1);
             let mut completion_opt = None;
+            let mut succeeded_on_retry = false;
             for attempt in 1..=max_provider_attempts {
                 if cancelled.load(Ordering::Acquire) {
                     return Err(anyhow!("run cancelled"));
+                }
+                if attempt > 1 {
+                    meter.record_retry();
                 }
                 match self
                     .provider
@@ -3611,6 +3912,7 @@ impl PincherRuntime {
                 {
                     Ok(c) => {
                         loop_state.consecutive_provider_failures = 0;
+                        succeeded_on_retry = attempt > 1;
                         completion_opt = Some(c);
                         break;
                     }
@@ -3645,6 +3947,135 @@ impl PincherRuntime {
             }
             let completion = completion_opt
                 .ok_or_else(|| anyhow!("provider inference exhausted bounded retry attempts"))?;
+
+            // Record exact-integer provider token usage (#42) — NEVER fabricate 0 on omission!
+            if let Some(ref usage) = completion.usage {
+                meter.record_token_usage(
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    usage.cached_input_tokens,
+                    usage.reasoning_tokens,
+                    succeeded_on_retry,
+                );
+            } else {
+                meter.record_token_usage_unobserved(
+                    "provider omitted token usage telemetry",
+                    succeeded_on_retry,
+                );
+            }
+            meter.wall_clock_ms = MeteredValue::observed(
+                u64::try_from(run_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            );
+
+            // Evaluate optional local resource budget cap (#42) before executing any tools.
+            if let Some(cap) = loop_state.resource_budget_cap.clone()
+                && let Some(escalation) = meter.evaluate_budget_cap(&cap)
+            {
+                let _ = self.record_meter_receipt(
+                    repo_root,
+                    &worktree_root,
+                    detail,
+                    loop_state,
+                    meter,
+                )?;
+                *meter_emitted_in_loop = true;
+                match escalation.action {
+                    BudgetCapAction::EscalateHumanDecision => {
+                        let decision = PendingDecision {
+                            decision_id: format!(
+                                "dec_{}",
+                                ulid::Ulid::new().to_string().to_lowercase()
+                            ),
+                            run_id: detail.summary.run_id.clone(),
+                            title: "Local resource budget cap exceeded".to_string(),
+                            rationale: escalation.summary.clone(),
+                            category: "resource_budget_cap".to_string(),
+                            options: vec![
+                                DecisionOption {
+                                    id: "approve".to_string(),
+                                    label: "Approve continuation".to_string(),
+                                    description: Some(
+                                        "Allow this governed run to exceed the local resource budget cap"
+                                            .to_string(),
+                                    ),
+                                },
+                                DecisionOption {
+                                    id: "deny".to_string(),
+                                    label: "Halt run".to_string(),
+                                    description: Some(
+                                        "Stop execution and preserve custody handoff".to_string(),
+                                    ),
+                                },
+                            ],
+                            requested_at: Utc::now(),
+                            proposed_action: Some("continue_over_budget".to_string()),
+                            target_path: None,
+                            target_repo: Some(detail.summary.repo_path.clone()),
+                            scope: detail.summary.branch.clone(),
+                            candidate_sha: detail.summary.head_sha.clone(),
+                            base_sha: detail.summary.accepted_base_sha.clone(),
+                            consequences: Some(escalation.summary.clone()),
+                            authority_required: Some("human_operator_decision".to_string()),
+                            expires_at: Some(Utc::now() + chrono::Duration::hours(1)),
+                            consent_channel: Some("local".to_string()),
+                            consent_url: None,
+                            cloud_request_id: None,
+                            expected_revision: None,
+                            authority_generation: None,
+                            resolved: false,
+                        };
+                        detail.pending_decisions.push(decision.clone());
+                        detail.summary.pending_decisions = detail
+                            .pending_decisions
+                            .iter()
+                            .filter(|d| !d.resolved)
+                            .count();
+                        detail.summary.disposition =
+                            Some("resource_budget_cap_exceeded".to_string());
+                        detail.summary.error_message = Some(escalation.summary.clone());
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::APPROVAL_REQUESTED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({
+                                "decision": decision,
+                                "budget_escalation": escalation,
+                            }),
+                        )?;
+                        self.transition_state(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            HostRunState::AwaitingApproval,
+                            HostSourceType::Decapod,
+                        )?;
+                        return Ok(());
+                    }
+                    BudgetCapAction::HaltBlocked => {
+                        detail.summary.disposition =
+                            Some("resource_budget_cap_exceeded".to_string());
+                        detail.summary.error_message = Some(escalation.summary.clone());
+                        self.transition_state(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            HostRunState::Blocked,
+                            HostSourceType::Decapod,
+                        )?;
+                        let _ = self.emit_zero_transcript_handoff(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            "blocked",
+                            Some(&escalation.summary),
+                        );
+                        return Ok(());
+                    }
+                }
+            }
 
             if cancelled.load(Ordering::Acquire) {
                 return Err(anyhow!("run cancelled"));
@@ -3766,7 +4197,7 @@ impl PincherRuntime {
                     return Err(anyhow!("run cancelled"));
                 }
                 let step = self
-                    .handle_tool_call(repo_root, &worktree_root, detail, loop_state, tc)
+                    .handle_tool_call(repo_root, &worktree_root, detail, loop_state, tc, meter)
                     .await?;
                 match step {
                     ToolStepOutcome::Continue(msg) => {
@@ -3791,6 +4222,7 @@ impl PincherRuntime {
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn handle_tool_call(
         &self,
         repo_root: &Path,
@@ -3798,6 +4230,7 @@ impl PincherRuntime {
         detail: &mut RunDetail,
         loop_state: &mut PersistedLoopState,
         tc: &ModelToolCall,
+        meter: &mut ResourceMeterAccumulator,
     ) -> Result<ToolStepOutcome> {
         self.emit(
             repo_root,
@@ -4022,6 +4455,153 @@ impl PincherRuntime {
             }
         }
 
+        // Fail-closed repo-declared `[data_governance]` egress & PII/secret pre-execution guard (#42).
+        // Loaded strictly from accepted `repo_root` so an untrusted worktree cannot weaken policy.
+        let data_guard = match ToolExecutionGuard::from_repo(repo_root) {
+            Ok(g) => g,
+            Err(err) => {
+                let code = "DATA_GOVERNANCE_POLICY_INVALID".to_string();
+                let reason = err.to_string();
+                let audit = ToolGuardAuditReceipt::new(
+                    &tc.name,
+                    &tc.id,
+                    ToolGuardKind::PolicyLoad,
+                    ToolGuardDecision::Deny,
+                    &code,
+                    &reason,
+                    raw_target.clone(),
+                    Vec::new(),
+                    "sha256:invalid_policy",
+                );
+                detail.tool_guard_audits.push(audit.clone());
+                self.emit(
+                    repo_root,
+                    detail,
+                    loop_state,
+                    event_types::TOOL_GUARD_AUDIT,
+                    HostSourceType::Decapod,
+                    HostFreshness::Fresh,
+                    serde_json::json!({ "audit": audit }),
+                )?;
+                let denial = DeniedActionRecord {
+                    denial_id: format!("den_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                    tool: tc.name.clone(),
+                    code: code.clone(),
+                    reason: reason.clone(),
+                    target: raw_target.clone(),
+                    occurred_at: Utc::now(),
+                    source_type: HostSourceType::Decapod,
+                };
+                detail.denied_actions.push(denial.clone());
+                detail.summary.denied_actions = detail.denied_actions.len();
+                self.emit(
+                    repo_root,
+                    detail,
+                    loop_state,
+                    event_types::ACTION_DENIED,
+                    HostSourceType::Decapod,
+                    HostFreshness::Fresh,
+                    serde_json::json!({
+                        "denial": denial,
+                        "tool_call_id": tc.id,
+                    }),
+                )?;
+                let payload = serde_json::json!({
+                    "ok": false,
+                    "denied": true,
+                    "code": code,
+                    "reason": reason,
+                });
+                return Ok(ToolStepOutcome::Continue(ChatMessage::tool_result(
+                    &tc.id,
+                    &tc.name,
+                    payload.to_string(),
+                )));
+            }
+        };
+
+        let effective_tc: ModelToolCall =
+            match data_guard.evaluate_tool_input(&tc.name, &tc.id, &tc.arguments_json) {
+                ToolInputGuardOutcome::Allow {
+                    redacted_arguments_json,
+                    receipts,
+                } => {
+                    for audit in receipts {
+                        detail.tool_guard_audits.push(audit.clone());
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::TOOL_GUARD_AUDIT,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({ "audit": audit }),
+                        )?;
+                    }
+                    match redacted_arguments_json {
+                        Some(redacted_args) => ModelToolCall {
+                            id: tc.id.clone(),
+                            name: tc.name.clone(),
+                            arguments_json: redacted_args,
+                        },
+                        None => tc.clone(),
+                    }
+                }
+                ToolInputGuardOutcome::Deny {
+                    code,
+                    reason,
+                    target,
+                    receipts,
+                } => {
+                    for audit in receipts {
+                        detail.tool_guard_audits.push(audit.clone());
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::TOOL_GUARD_AUDIT,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({ "audit": audit }),
+                        )?;
+                    }
+                    let denial = DeniedActionRecord {
+                        denial_id: format!("den_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                        tool: tc.name.clone(),
+                        code: code.clone(),
+                        reason: reason.clone(),
+                        target: target.or_else(|| raw_target.clone()),
+                        occurred_at: Utc::now(),
+                        source_type: HostSourceType::Decapod,
+                    };
+                    detail.denied_actions.push(denial.clone());
+                    detail.summary.denied_actions = detail.denied_actions.len();
+                    self.emit(
+                        repo_root,
+                        detail,
+                        loop_state,
+                        event_types::ACTION_DENIED,
+                        HostSourceType::Decapod,
+                        HostFreshness::Fresh,
+                        serde_json::json!({
+                            "denial": denial,
+                            "tool_call_id": tc.id,
+                        }),
+                    )?;
+                    let payload = serde_json::json!({
+                        "ok": false,
+                        "denied": true,
+                        "code": code,
+                        "reason": reason,
+                    });
+                    return Ok(ToolStepOutcome::Continue(ChatMessage::tool_result(
+                        &tc.id,
+                        &tc.name,
+                        payload.to_string(),
+                    )));
+                }
+            };
+
         let admission =
             self.kernel
                 .admit_action(worktree_root, &proposed, &loop_state.approved_targets);
@@ -4183,11 +4763,13 @@ impl PincherRuntime {
                         canonical_target.as_deref(),
                         detail,
                         loop_state,
-                        tc,
+                        &effective_tc,
                     )
                     .await;
 
-                let (ok, payload) = match result_val {
+                meter.record_tool_invocation();
+
+                let (mut ok, raw_payload) = match result_val {
                     Ok(v) => (v.get("ok").and_then(|b| b.as_bool()).unwrap_or(true), v),
                     Err(err) => (
                         false,
@@ -4196,6 +4778,110 @@ impl PincherRuntime {
                             "error": redact_secrets(&err.to_string()),
                         }),
                     ),
+                };
+
+                // Record exact-integer byte I/O and sandbox CPU metrics (#42).
+                if let Some(content) = raw_payload.get("content").and_then(|v| v.as_str()) {
+                    meter.record_bytes_read(content.len() as u128);
+                }
+                if let Some(bytes_written) =
+                    raw_payload.get("bytes_written").and_then(|v| v.as_u64())
+                {
+                    meter.record_bytes_written(u128::from(bytes_written));
+                }
+                if effective_tc.name == "run_command" {
+                    let stdout_len = raw_payload
+                        .get("stdout")
+                        .and_then(|v| v.as_str())
+                        .map_or(0, str::len);
+                    let stderr_len = raw_payload
+                        .get("stderr")
+                        .and_then(|v| v.as_str())
+                        .map_or(0, str::len);
+                    meter.record_bytes_read((stdout_len + stderr_len) as u128);
+                    if let Some(cpu_ms) = raw_payload.get("sandbox_cpu_ms").and_then(|v| v.as_u64())
+                    {
+                        meter.record_sandbox_cpu_ms(cpu_ms);
+                    } else {
+                        meter.record_sandbox_cpu_unobserved(
+                            "host subprocess did not report confined sandbox_cpu_ms",
+                        );
+                    }
+                }
+
+                // Fail-closed post-execution PII/PCI/PHI/secret output guard (#42).
+                let payload = match data_guard.evaluate_tool_output(
+                    &effective_tc.name,
+                    &effective_tc.id,
+                    raw_payload,
+                ) {
+                    ToolOutputGuardOutcome::Allow { payload, receipts }
+                    | ToolOutputGuardOutcome::Redacted { payload, receipts } => {
+                        for audit in receipts {
+                            detail.tool_guard_audits.push(audit.clone());
+                            self.emit(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                event_types::TOOL_GUARD_AUDIT,
+                                HostSourceType::Decapod,
+                                HostFreshness::Fresh,
+                                serde_json::json!({ "audit": audit }),
+                            )?;
+                        }
+                        payload
+                    }
+                    ToolOutputGuardOutcome::Blocked {
+                        code,
+                        reason,
+                        receipts,
+                    } => {
+                        ok = false;
+                        for audit in receipts {
+                            detail.tool_guard_audits.push(audit.clone());
+                            self.emit(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                event_types::TOOL_GUARD_AUDIT,
+                                HostSourceType::Decapod,
+                                HostFreshness::Fresh,
+                                serde_json::json!({ "audit": audit }),
+                            )?;
+                        }
+                        let denial = DeniedActionRecord {
+                            denial_id: format!(
+                                "den_{}",
+                                ulid::Ulid::new().to_string().to_lowercase()
+                            ),
+                            tool: effective_tc.name.clone(),
+                            code: code.clone(),
+                            reason: reason.clone(),
+                            target: raw_target.clone(),
+                            occurred_at: Utc::now(),
+                            source_type: HostSourceType::Decapod,
+                        };
+                        detail.denied_actions.push(denial.clone());
+                        detail.summary.denied_actions = detail.denied_actions.len();
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::ACTION_DENIED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({
+                                "denial": denial,
+                                "tool_call_id": effective_tc.id,
+                            }),
+                        )?;
+                        serde_json::json!({
+                            "ok": false,
+                            "denied": true,
+                            "code": code,
+                            "reason": reason,
+                        })
+                    }
                 };
 
                 let paused_for_decision = payload
@@ -4472,6 +5158,8 @@ impl PincherRuntime {
                     "ok": out.success,
                     "exit_code": out.exit_code,
                     "timed_out": out.timed_out,
+                    "wall_clock_ms": out.wall_clock_ms,
+                    "sandbox_cpu_ms": out.sandbox_cpu_ms,
                     "stdout": out.stdout,
                     "stderr": out.stderr,
                 }))
@@ -4984,6 +5672,9 @@ impl PincherRuntime {
                         "PROMPT_BLOCKED"
                             | "LOCAL_ONLY_EGRESS_VIOLATION"
                             | "READ_ONLY_INQUIRY_MUTATION_DENIED"
+                            | "CROSS_REPO_PRECONDITION_FAILED"
+                            | "CROSS_REPO_PRECONDITION_CONFLICT"
+                            | "CROSS_REPO_PRECONDITION_ABSTAINED"
                     )
                 })))
         {
@@ -5158,6 +5849,308 @@ impl PincherRuntime {
         detail.summary.updated_at = event.source_timestamp;
         let _ = self.event_tx.send(event);
         Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn hydrate_inquisition_for_run(
+        &self,
+        repo_root: &Path,
+        ctx_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        _intent: &str,
+        current_head_sha: Option<&str>,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        ctx_bundle: &mut BoundedContextBundle,
+    ) -> Result<()> {
+        let mut capsule = match self
+            .kernel
+            .hydrate_inquisition_capsule(ctx_root, agent_id, task_id)
+        {
+            Ok(cap) => cap,
+            Err(err) => {
+                let anchor = current_head_sha.map(|sha| {
+                    SdlcRevisionAnchor::new(detail.summary.repo_path.clone(), sha, "sha1")
+                });
+                InquisitionContextCapsule::unavailable(
+                    anchor,
+                    format!(
+                        "inquisition hydration failed: {}",
+                        redact_secrets(&err.to_string())
+                    ),
+                )
+            }
+        };
+
+        // Strict non-readiness invariant (#40): Inquisition capsules NEVER grant readiness.
+        capsule.grants_readiness = false;
+        let verdict = current_head_sha.map(|head| {
+            let expectation = SdlcFreshnessExpectation {
+                expected_repo_id: detail.summary.repo_path.clone(),
+                expected_commit_sha: head.to_string(),
+                expected_hash_alg: "sha1".to_string(),
+                max_ttl_seconds: None,
+                evaluated_at: Utc::now(),
+            };
+            capsule.reconcile_freshness(&expectation)
+        });
+
+        let capsule_freshness = match capsule.freshness {
+            SdlcFreshnessStatus::Fresh => HostFreshness::Fresh,
+            SdlcFreshnessStatus::Unavailable => HostFreshness::Unavailable,
+            SdlcFreshnessStatus::Stale
+            | SdlcFreshnessStatus::Missing
+            | SdlcFreshnessStatus::Mismatch => HostFreshness::Stale,
+        };
+
+        loop_state.sdlc_observations = capsule.sdlc_observations.clone();
+        detail.inquisition_capsule = Some(capsule.clone());
+        ctx_bundle.inquisition_capsule = Some(capsule.clone());
+
+        self.emit(
+            repo_root,
+            detail,
+            loop_state,
+            event_types::INQUISITION_CAPSULE_HYDRATED,
+            HostSourceType::Decapod,
+            capsule_freshness,
+            serde_json::json!({
+                "capsule_digest": capsule.capsule_digest,
+                "freshness": capsule.freshness,
+                "handoff_status": capsule.handoff.status,
+                "impact_status": capsule.impact.status,
+                "observation_count": capsule.sdlc_observations.len(),
+                "unavailable_surfaces": capsule.unavailable_surfaces,
+                "has_stale_or_mismatched_sdlc": capsule.has_stale_or_mismatched_sdlc(),
+                "grants_readiness": false,
+            }),
+        )?;
+
+        if !capsule.sdlc_observations.is_empty() {
+            let fresh_count = capsule
+                .sdlc_observations
+                .iter()
+                .filter(|o| o.freshness == SdlcFreshnessStatus::Fresh)
+                .count();
+            let stale_count = capsule
+                .sdlc_observations
+                .iter()
+                .filter(|o| o.freshness == SdlcFreshnessStatus::Stale)
+                .count();
+            let missing_count = capsule
+                .sdlc_observations
+                .iter()
+                .filter(|o| o.freshness == SdlcFreshnessStatus::Missing)
+                .count();
+            let mismatch_count = capsule
+                .sdlc_observations
+                .iter()
+                .filter(|o| o.freshness == SdlcFreshnessStatus::Mismatch)
+                .count();
+            let sdlc_freshness = if stale_count > 0 || missing_count > 0 || mismatch_count > 0 {
+                HostFreshness::Stale
+            } else {
+                HostFreshness::Fresh
+            };
+            self.emit(
+                repo_root,
+                detail,
+                loop_state,
+                event_types::SDLC_FRESHNESS_CHECKED,
+                HostSourceType::Decapod,
+                sdlc_freshness,
+                serde_json::json!({
+                    "expected_commit_sha": current_head_sha,
+                    "verdict": verdict,
+                    "fresh": fresh_count,
+                    "stale": stale_count,
+                    "missing": missing_count,
+                    "mismatch": mismatch_count,
+                    "unsafe_transition_blocked": stale_count > 0 || missing_count > 0 || mismatch_count > 0,
+                }),
+            )?;
+        }
+
+        Ok(())
+    }
+
+    fn build_custody_binding(&self, detail: &RunDetail) -> CustodyBinding {
+        CustodyBinding {
+            repository: RepositoryRef::new(detail.summary.repo_path.clone()).ok(),
+            session: SessionRef::new(format!("sess_{}", detail.summary.agent_id)).ok(),
+            task: TaskRef::new(
+                detail
+                    .summary
+                    .todo_id
+                    .clone()
+                    .unwrap_or_else(|| "unbound".to_string()),
+            )
+            .ok(),
+            work_unit: WorkUnitRef::new(
+                detail
+                    .summary
+                    .work_unit_id
+                    .clone()
+                    .unwrap_or_else(|| format!("wu_{}", detail.summary.run_id)),
+            )
+            .ok(),
+            workspace: WorkspaceRef::new(
+                detail
+                    .summary
+                    .worktree_path
+                    .clone()
+                    .unwrap_or_else(|| detail.summary.repo_path.clone()),
+            )
+            .ok(),
+        }
+    }
+
+    fn emit_zero_transcript_handoff(
+        &self,
+        repo_root: &Path,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        terminal_state: &str,
+        trigger_reason: Option<&str>,
+    ) -> Result<()> {
+        let mut evidence_refs = Vec::new();
+        for p in &detail.proofs {
+            evidence_refs.extend(p.evidence_refs.iter().cloned());
+        }
+        for v in &detail.validations {
+            if let Some(ref rcpt) = v.kernel_receipt_id {
+                evidence_refs.push(format!("validation:{rcpt}"));
+            }
+        }
+        for r in &detail.decision_receipts {
+            evidence_refs.push(format!("decision_receipt:{}", r.receipt_id));
+        }
+        for m in &detail.resource_meters {
+            evidence_refs.push(format!(
+                "resource_meter:{}:{}",
+                m.receipt_id, m.receipt_digest
+            ));
+        }
+        for a in &detail.tool_guard_audits {
+            if a.decision != ToolGuardDecision::Allow {
+                evidence_refs.push(format!("tool_guard:{}:{}", a.audit_id, a.code));
+            }
+        }
+
+        let mut unresolved_assumptions = Vec::new();
+        if let Some(reason) = trigger_reason {
+            unresolved_assumptions.push(reason.to_string());
+        } else if let Some(ref err_msg) = detail.summary.error_message {
+            unresolved_assumptions.push(err_msg.clone());
+        }
+        if let Some(ref cap) = detail.inquisition_capsule
+            && cap.has_stale_or_mismatched_sdlc()
+        {
+            unresolved_assumptions.push(
+                "One or more hydrated SDLC observations were stale, missing, or revision-mismatched"
+                    .to_string(),
+            );
+        }
+
+        let mut open_obligations = Vec::new();
+        for d in detail.pending_decisions.iter().filter(|d| !d.resolved) {
+            open_obligations.push(format!("resolve_decision:{}:{}", d.decision_id, d.title));
+        }
+        for d in &detail.denied_actions {
+            open_obligations.push(format!("address_denial:{}:{}", d.code, d.tool));
+        }
+        for f in &detail.modified_files {
+            open_obligations.push(format!("verify_modified_file:{f}"));
+        }
+
+        let consumed_capsule_digests = detail
+            .inquisition_capsule
+            .iter()
+            .map(|c| c.capsule_digest.clone())
+            .collect();
+
+        let envelope = HandoffEnvelopeV2 {
+            schema_version: HANDOFF_ENVELOPE_V2_SCHEMA_VERSION.to_string(),
+            envelope_id: format!("hnd2_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            run_id: detail.summary.run_id.clone(),
+            intent_id: detail.summary.intent_id.clone(),
+            correlation_id: format!("corr_{}", detail.summary.run_id),
+            converged_intent: detail.summary.intent.clone(),
+            terminal_state: terminal_state.to_string(),
+            repo_id: detail.summary.repo_path.clone(),
+            branch: detail.summary.branch.clone(),
+            commit_sha: detail.summary.head_sha.clone(),
+            base_sha: detail
+                .summary
+                .accepted_base_sha
+                .clone()
+                .or_else(|| detail.summary.expected_base_sha.clone()),
+            task_id: detail.summary.todo_id.clone(),
+            work_unit_id: detail.summary.work_unit_id.clone(),
+            lease_generation: loop_state.bound_lease_generation,
+            evidence_refs,
+            unresolved_assumptions,
+            open_obligations,
+            rejected_hypotheses: loop_state.rejected_hypotheses.clone(),
+            consumed_capsule_digests,
+            raw_transcript_included: false,
+            grants_readiness: false,
+            envelope_digest: String::new(),
+            created_at: Utc::now(),
+        }
+        .finalize()
+        .map_err(|e| anyhow!("{e}"))?;
+
+        let wt_opt = detail.summary.worktree_path.as_deref().map(Path::new);
+        let rpc_receipt = self
+            .kernel
+            .emit_handoff_envelope(repo_root, wt_opt, &envelope)
+            .ok();
+        detail.handoff_envelopes.push(envelope.clone());
+        self.emit(
+            repo_root,
+            detail,
+            loop_state,
+            event_types::HANDOFF_ENVELOPE_EMITTED,
+            HostSourceType::Decapod,
+            HostFreshness::Fresh,
+            serde_json::json!({
+                "envelope": envelope,
+                "decapod_receipt": rpc_receipt,
+            }),
+        )?;
+        Ok(())
+    }
+
+    fn record_meter_receipt(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        meter: &mut ResourceMeterAccumulator,
+    ) -> Result<ResourceMeterReceipt> {
+        meter.update_git_anchor(
+            detail.summary.head_sha.clone(),
+            detail.summary.branch.clone(),
+            git_exact_tag(worktree_root),
+        );
+        let receipt = meter.finalize_receipt(loop_state.resource_budget_cap.as_ref());
+        detail.resource_meters.push(receipt.clone());
+        let _ = self
+            .kernel
+            .record_resource_meter(repo_root, Some(worktree_root), &receipt);
+        self.emit(
+            repo_root,
+            detail,
+            loop_state,
+            event_types::RESOURCE_METER_RECORDED,
+            HostSourceType::Pincher,
+            HostFreshness::Fresh,
+            serde_json::json!({ "receipt": receipt }),
+        )?;
+        Ok(receipt)
     }
 }
 
@@ -5479,6 +6472,11 @@ fn build_system_prompt(
     if let Some(ref spec) = ctx.specs_excerpt {
         prompt.push_str("\nIntent spec excerpt:\n");
         prompt.push_str(spec);
+        prompt.push('\n');
+    }
+    if let Some(ref inq) = ctx.inquisition_capsule {
+        prompt.push('\n');
+        prompt.push_str(&inq.to_bounded_orientation_text());
         prompt.push('\n');
     }
     prompt

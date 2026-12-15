@@ -7,6 +7,7 @@
 //! - Enforces canonical repository allowlist when `--allowed-repo` is supplied.
 //! - NEVER returns API keys or bearer tokens in any response or error payload.
 
+use crate::governed_run::{CrossRepoPrecondition, ResourceBudgetCap};
 use crate::host_contract::{
     ComparisonContext, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt,
     ModelCatalogSnapshot, RequestMode, SelectionContext, redact_secrets,
@@ -259,6 +260,10 @@ struct SubmitIntentBody {
     intent_confirmed: bool,
     #[serde(default)]
     todo_id: Option<String>,
+    #[serde(default)]
+    cross_repo_preconditions: Vec<CrossRepoPrecondition>,
+    #[serde(default)]
+    resource_budget_cap: Option<ResourceBudgetCap>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -574,6 +579,8 @@ async fn handle_submit_intent(
         path_scope: body.path_scope,
         intent_confirmed: body.intent_confirmed,
         todo_id: validated_todo_id,
+        cross_repo_preconditions: body.cross_repo_preconditions,
+        resource_budget_cap: body.resource_budget_cap,
     };
     let detail = if body.synchronous {
         state

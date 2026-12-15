@@ -16,6 +16,10 @@
 //! - Fresh exact-candidate HEAD + tree + canonical `ValidationReceipt` binding
 //!   between `validate` and `obtain_proof`.
 
+use crate::adapter_envelopes::{
+    hydrate_inquisition_context_capsule, translate_cross_repo_precondition_envelope,
+    translate_handoff_emission_envelope,
+};
 use crate::decapod::control_plane::{
     AdapterProvenance, ControlPlaneProbeReport, DecapodTransport, ProviderEvidenceKind,
     SCRUBBED_PROVIDER_ENV_VARS, TaskCreationOutcome, ValidatedCandidateRecord,
@@ -24,12 +28,16 @@ use crate::decapod::control_plane::{
     unpack_custody_binding, verify_canonical_receipt_if_present, verify_task_ownership_in_list,
 };
 use crate::governed_run::{
-    ApprovalInterlockRef, ApprovalStatus, ContextEvidence, ContextEvidenceRef, CustodyBinding,
-    CustodyEvidence, CustodyFailure, CustodyReceiptRef, DecapodControlPlane, DecapodPortError,
-    IntentId, InterlockDecision, ProofEvidence, ProofEvidenceRef, ProviderProposal, Remediation,
-    ValidationEvidence, ValidationEvidenceRef,
+    ApprovalInterlockRef, ApprovalStatus, ContextEvidence, ContextEvidenceRef,
+    CrossRepoPrecondition, CrossRepoPreconditionOutcome, CustodyBinding, CustodyEvidence,
+    CustodyFailure, CustodyReceiptRef, DecapodControlPlane, DecapodPortError,
+    HandoffEmissionReceipt, IntentId, InterlockDecision, ProofEvidence, ProofEvidenceRef,
+    ProviderProposal, Remediation, ResourceMeterReceipt, ValidationEvidence, ValidationEvidenceRef,
 };
-use crate::host_contract::redact_secrets;
+use crate::host_contract::{
+    HandoffEnvelopeV2, InquisitionContextCapsule, SdlcFreshnessExpectation, SdlcRevisionAnchor,
+    redact_secrets,
+};
 use serde_json::{Value, json};
 use std::fmt;
 use std::io::Write;
@@ -984,6 +992,166 @@ impl DecapodControlPlane for ProcessDecapodControlPlane {
             reference,
             backed: true,
         })
+    }
+
+    fn hydrate_inquisition_capsule(
+        &self,
+        custody: &CustodyEvidence,
+        _context: &ContextEvidence,
+    ) -> Result<Option<InquisitionContextCapsule>, DecapodPortError> {
+        check_cancelled(self.cancelled.as_deref(), "hydrate_inquisition_capsule")?;
+        let workspace_path = Path::new(custody.workspace.as_str());
+        let head_sha = capture_candidate_snapshot(workspace_path)
+            .ok()
+            .map(|s| s.head_sha);
+        let anchor = head_sha
+            .as_ref()
+            .map(|sha| SdlcRevisionAnchor::new(custody.repository.as_str(), sha.clone(), "sha1"));
+        let expectation = head_sha.as_ref().map(|sha| SdlcFreshnessExpectation {
+            expected_repo_id: custody.repository.as_str().to_string(),
+            expected_commit_sha: sha.clone(),
+            expected_hash_alg: "sha1".to_string(),
+            max_ttl_seconds: Some(3600),
+            evaluated_at: chrono::Utc::now(),
+        });
+
+        let try_optional_rpc = |op: &str| -> Option<String> {
+            match self.execute_rpc(
+                workspace_path,
+                op,
+                json!({ "task_id": custody.task.as_str() }),
+            ) {
+                Ok(val) => serde_json::to_string(&val).ok(),
+                Err(_) => None,
+            }
+        };
+
+        let handoff_json = try_optional_rpc("inquisition.handoff");
+        let impact_json = try_optional_rpc("inquisition.impact");
+        let obs_json = try_optional_rpc("observe.sdlc");
+        let version = self.detect_binary_version();
+
+        let (capsule, _audits) = hydrate_inquisition_context_capsule(
+            custody,
+            "process-cli-rpc",
+            &version,
+            anchor,
+            handoff_json.as_deref(),
+            impact_json.as_deref(),
+            obs_json.as_deref(),
+            expectation.as_ref(),
+            &[],
+        )?;
+        Ok(Some(capsule))
+    }
+
+    fn verify_cross_repo_precondition(
+        &self,
+        custody: &CustodyEvidence,
+        precondition: &CrossRepoPrecondition,
+    ) -> Result<CrossRepoPreconditionOutcome, DecapodPortError> {
+        check_cancelled(self.cancelled.as_deref(), "verify_cross_repo_precondition")?;
+        let workspace_path = Path::new(custody.workspace.as_str());
+        let version = self.detect_binary_version();
+        match self.execute_rpc(
+            workspace_path,
+            "federation.verify_precondition",
+            json!({
+                "upstream_repo_id": precondition.upstream_repo_id,
+                "upstream_receipt_digest": precondition.upstream_receipt_digest,
+                "correlation_id": precondition.correlation_id,
+                "upstream_commit_sha": precondition.upstream_commit_sha,
+                "artifact_ref": precondition.artifact_ref,
+                "required_check": precondition.required_check,
+            }),
+        ) {
+            Ok(val) => {
+                let raw =
+                    serde_json::to_string(&val).map_err(|e| DecapodPortError::Incomplete {
+                        operation: "verify_cross_repo_precondition".to_string(),
+                        reason: e.to_string(),
+                    })?;
+                let (outcome, _audit) = translate_cross_repo_precondition_envelope(
+                    custody,
+                    precondition,
+                    "process-cli-rpc",
+                    &version,
+                    &raw,
+                    &[],
+                )?;
+                Ok(outcome)
+            }
+            Err(DecapodPortError::Unsupported { remediation, .. }) => {
+                Ok(CrossRepoPreconditionOutcome::Abstained {
+                    precondition: precondition.clone(),
+                    code: "CROSS_REPO_PRECONDITION_UNSUPPORTED".to_string(),
+                    reason: remediation.action,
+                })
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    fn emit_handoff_envelope(
+        &self,
+        custody: &CustodyEvidence,
+        envelope: &HandoffEnvelopeV2,
+    ) -> Result<HandoffEmissionReceipt, DecapodPortError> {
+        check_cancelled(self.cancelled.as_deref(), "emit_handoff_envelope")?;
+        let workspace_path = Path::new(custody.workspace.as_str());
+        let version = self.detect_binary_version();
+        let payload = serde_json::to_value(envelope).map_err(|e| DecapodPortError::Incomplete {
+            operation: "emit_handoff_envelope".to_string(),
+            reason: e.to_string(),
+        })?;
+        match self.execute_rpc(workspace_path, "handoff.emit", payload) {
+            Ok(val) => {
+                let raw =
+                    serde_json::to_string(&val).map_err(|e| DecapodPortError::Incomplete {
+                        operation: "emit_handoff_envelope".to_string(),
+                        reason: e.to_string(),
+                    })?;
+                let (receipt, _audit) = translate_handoff_emission_envelope(
+                    custody,
+                    &envelope.envelope_id,
+                    &envelope.envelope_digest,
+                    "process-cli-rpc",
+                    &version,
+                    &raw,
+                    &[],
+                )?;
+                Ok(receipt)
+            }
+            Err(DecapodPortError::Unsupported { remediation, .. }) => Ok(HandoffEmissionReceipt {
+                envelope_id: envelope.envelope_id.clone(),
+                envelope_digest: envelope.envelope_digest.clone(),
+                emitted_via_rpc: false,
+                rpc_op: "handoff.emit".to_string(),
+                note: format!(
+                    "handoff.emit RPC unavailable on process binary {version}: {}",
+                    remediation.action
+                ),
+            }),
+            Err(err) => Err(err),
+        }
+    }
+
+    fn record_resource_meter(
+        &self,
+        custody: &CustodyEvidence,
+        receipt: &ResourceMeterReceipt,
+    ) -> Result<bool, DecapodPortError> {
+        check_cancelled(self.cancelled.as_deref(), "record_resource_meter")?;
+        let workspace_path = Path::new(custody.workspace.as_str());
+        let payload = serde_json::to_value(receipt).map_err(|e| DecapodPortError::Incomplete {
+            operation: "record_resource_meter".to_string(),
+            reason: e.to_string(),
+        })?;
+        match self.execute_rpc(workspace_path, "meter.record", payload) {
+            Ok(val) => Ok(val.get("success").and_then(Value::as_bool).unwrap_or(false)),
+            Err(DecapodPortError::Unsupported { .. }) => Ok(false),
+            Err(err) => Err(err),
+        }
     }
 }
 

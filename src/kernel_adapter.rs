@@ -21,15 +21,18 @@ use crate::adapter_envelopes::{
     translate_native_effective_grant, translate_proof_readback,
 };
 use crate::governed_run::{
-    ApprovalStatus, ContextEvidence, ContextEvidenceRef, CustodyBinding, CustodyEvidence,
-    CustodyFailure, CustodyReceiptRef, DecapodControlPlane, DecapodPortError, IntentId,
-    InterlockDecision, ProofEvidence, ProviderProposal, ValidationEvidence, ValidationEvidenceRef,
+    ApprovalStatus, ContextEvidence, ContextEvidenceRef, CrossRepoPrecondition,
+    CrossRepoPreconditionOutcome, CustodyBinding, CustodyEvidence, CustodyFailure,
+    CustodyReceiptRef, DecapodControlPlane, DecapodPortError, HandoffEmissionReceipt, IntentId,
+    InterlockDecision, ProofEvidence, ProviderProposal, ResourceMeterReceipt, ValidationEvidence,
+    ValidationEvidenceRef,
 };
 use crate::host_contract::{
     AdmittedBoundaryVerification, AuthorityStatus, AutonomousOutcomeState, CommandCheckResult,
-    DecisionOption, DecisionReceipt, ExternalAgentHandoff, HostFreshness, HostSourceType,
-    INIT_REPO_RECEIPT_SCHEMA_VERSION, InitRepoReceipt, PendingDecision, ProofApplicability,
-    ProofRecord, RepoBackendClassification, RepoDirectoryState, ValidationRecord, redact_secrets,
+    DecisionOption, DecisionReceipt, ExternalAgentHandoff, HandoffEnvelopeV2, HostFreshness,
+    HostSourceType, INIT_REPO_RECEIPT_SCHEMA_VERSION, InitRepoReceipt, InquisitionContextCapsule,
+    PendingDecision, ProofApplicability, ProofRecord, RepoBackendClassification,
+    RepoDirectoryState, SdlcRevisionAnchor, ValidationRecord, redact_secrets,
     redact_secrets_with_extra,
 };
 use anyhow::{Context, Result, anyhow};
@@ -130,6 +133,9 @@ pub struct BoundedContextBundle {
     pub config_excerpt: Option<String>,
     pub specs_excerpt: Option<String>,
     pub proof_commands: Vec<String>,
+    /// Bounded read-only Inquisition context capsule (`grants_readiness == false`) (#40).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inquisition_capsule: Option<InquisitionContextCapsule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -747,6 +753,78 @@ pub trait GovernanceKernel: Send + Sync {
             worktree_base_sha,
             transport: self.transport().as_str().to_string(),
         })
+    }
+
+    /// Hydrate a bounded, read-only [`InquisitionContextCapsule`] (`grants_readiness == false`)
+    /// from Decapod's read-only Inquisition and SDLC observation surfaces (#40).
+    ///
+    /// Truthfully surfaces `Unavailable` when optional Inquisition RPCs are absent on the
+    /// active kernel without fabricating `Fresh`.
+    fn hydrate_inquisition_capsule(
+        &self,
+        worktree_root: &Path,
+        _agent_id: &str,
+        _task_id: &str,
+    ) -> Result<InquisitionContextCapsule> {
+        let canonical =
+            fs::canonicalize(worktree_root).unwrap_or_else(|_| worktree_root.to_path_buf());
+        let anchor = git_rev_parse_head(&canonical).ok().map(|sha| {
+            SdlcRevisionAnchor::new(canonical.to_string_lossy().to_string(), sha, "sha1")
+        });
+        Ok(InquisitionContextCapsule::unavailable(
+            anchor,
+            format!(
+                "optional Decapod Inquisition RPCs unavailable on kernel {}",
+                self.kernel_version()
+            ),
+        ))
+    }
+
+    /// Verify an optional [`CrossRepoPrecondition`] before entering execution (#40).
+    /// Fail-closed default: returns explicit `Abstained` (NEVER defaults to allow).
+    fn verify_cross_repo_precondition(
+        &self,
+        _repo_root: &Path,
+        precondition: &CrossRepoPrecondition,
+    ) -> Result<CrossRepoPreconditionOutcome> {
+        Ok(CrossRepoPreconditionOutcome::Abstained {
+            precondition: precondition.clone(),
+            code: "CROSS_REPO_PRECONDITION_UNSUPPORTED".to_string(),
+            reason: format!(
+                "Decapod kernel {} does not expose federation.verify_precondition",
+                self.kernel_version()
+            ),
+        })
+    }
+
+    /// Emit a `decapod.handoff-envelope.v2` zero-transcript custody packet back through
+    /// Decapod RPCs on `Blocked`, `Failed`, or `Interrupted` runs (#40).
+    fn emit_handoff_envelope(
+        &self,
+        _repo_root: &Path,
+        _worktree_root: Option<&Path>,
+        envelope: &HandoffEnvelopeV2,
+    ) -> Result<HandoffEmissionReceipt> {
+        Ok(HandoffEmissionReceipt {
+            envelope_id: envelope.envelope_id.clone(),
+            envelope_digest: envelope.envelope_digest.clone(),
+            emitted_via_rpc: false,
+            rpc_op: "handoff.emit".to_string(),
+            note: format!(
+                "retained decapod.handoff-envelope.v2 locally; handoff.emit RPC unavailable on kernel {}",
+                self.kernel_version()
+            ),
+        })
+    }
+
+    /// Record an exact-integer [`ResourceMeterReceipt`] back through Decapod (#42).
+    fn record_resource_meter(
+        &self,
+        _repo_root: &Path,
+        _worktree_root: Option<&Path>,
+        _receipt: &ResourceMeterReceipt,
+    ) -> Result<bool> {
+        Ok(false)
     }
 }
 
@@ -7282,6 +7360,15 @@ fn resolve_bounded_context_common(
         short_digest(&format!("{}:{}:{}:{}", head_sha, task_id, branch, intent))
     );
 
+    let inquisition_capsule = Some(InquisitionContextCapsule::unavailable(
+        Some(SdlcRevisionAnchor::new(
+            canonical.to_string_lossy().to_string(),
+            head_sha.clone(),
+            "sha1",
+        )),
+        "optional Decapod Inquisition surfaces not hydrated during static context scan",
+    ));
+
     Ok(BoundedContextBundle {
         context_ref,
         repo_summary,
@@ -7292,7 +7379,25 @@ fn resolve_bounded_context_common(
         config_excerpt,
         specs_excerpt,
         proof_commands,
+        inquisition_capsule,
     })
+}
+
+/// Read the exact Git tag pointing at `HEAD` (if any) for `(commit_sha, branch, tag)` binding (#42).
+pub fn git_exact_tag(dir: &Path) -> Option<String> {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .args(["describe", "--tags", "--exact-match", "HEAD"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let tag = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if tag.is_empty() { None } else { Some(tag) }
 }
 
 pub fn collect_bounded_files(
