@@ -185,6 +185,64 @@ fn resource_meter_enforces_exact_integers_incomplete_unobserved_and_checked_over
     assert_eq!(r_complete.tag.as_deref(), Some("v1.2.3"));
     assert_eq!(r_complete.receipt_digest, r_complete.compute_digest());
 
+    // Exact-integer JSON round-trip MUST preserve u64 and full 128-bit u128 counters
+    // across both `serde_json::from_str` AND `serde_json::to_value`/`from_value`
+    // (including values exceeding u64::MAX), while rejecting floats and negative numbers.
+    let mut big_receipt = r_complete.clone();
+    big_receipt.bytes_read = MeteredValue::observed(u128::MAX);
+    big_receipt.bytes_written = MeteredValue::incomplete(u128::MAX - 7, "partial stream");
+    big_receipt.micro_cost = Some(
+        ExactMicroCost::new(
+            MeteredValue::observed(u128::MAX - 99),
+            1_000_000_000_000_000_000_000_000u128,
+            "pico_unit",
+        )
+        .unwrap(),
+    );
+    big_receipt.receipt_digest = big_receipt.compute_digest();
+
+    let receipt_json = serde_json::to_string(&big_receipt).expect("serialize receipt");
+    let roundtrip_str: pincher::ResourceMeterReceipt =
+        serde_json::from_str(&receipt_json).expect("deserialize receipt from str");
+    assert_eq!(roundtrip_str, big_receipt);
+    assert_eq!(roundtrip_str.receipt_digest, roundtrip_str.compute_digest());
+
+    let receipt_val = serde_json::to_value(&big_receipt).expect("serialize receipt to value");
+    let roundtrip_val: pincher::ResourceMeterReceipt =
+        serde_json::from_value(receipt_val).expect("deserialize receipt from value");
+    assert_eq!(roundtrip_val, big_receipt);
+
+    // Deserialization accepts either JSON integer or exact base-10 string for u128,
+    // and rejects floats and negative integers.
+    let from_int: MeteredValue<u128> =
+        serde_json::from_str(r#"{"status":"observed","value":4096}"#).expect("u128 from int");
+    assert_eq!(from_int, MeteredValue::observed(4096u128));
+    let from_str_u128: MeteredValue<u128> = serde_json::from_str(
+        r#"{"value":"340282366920938463463374607431768211455","status":"observed"}"#,
+    )
+    .expect("u128 from exact decimal string with reordered keys");
+    assert_eq!(from_str_u128, MeteredValue::observed(u128::MAX));
+    assert!(
+        serde_json::from_str::<MeteredValue<u128>>(r#"{"status":"observed","value":12.5}"#)
+            .is_err()
+    );
+    assert!(
+        serde_json::from_str::<MeteredValue<u128>>(r#"{"status":"observed","value":-1}"#).is_err()
+    );
+    assert!(
+        serde_json::from_str::<MeteredValue<u64>>(r#"{"status":"observed","value":12.5}"#).is_err()
+    );
+
+    let cap_json = serde_json::to_string(&ResourceBudgetCap {
+        max_bytes_written: Some(u128::MAX),
+        max_micro_cost_units: Some(42_000),
+        ..Default::default()
+    })
+    .expect("serialize cap");
+    let cap_rt: ResourceBudgetCap = serde_json::from_str(&cap_json).expect("deserialize cap");
+    assert_eq!(cap_rt.max_bytes_written, Some(u128::MAX));
+    assert_eq!(cap_rt.max_micro_cost_units, Some(42_000));
+
     // ExactMicroCost rejects denominator == 0 and mismatched denominators.
     assert!(ExactMicroCost::new(MeteredValue::observed(10), 0, "usd_micro").is_err());
     assert!(acc.set_or_add_micro_cost(50, 100, "usd_micro").is_err());

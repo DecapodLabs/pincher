@@ -477,17 +477,259 @@ pub struct HandoffEmissionReceipt {
 // Exact-integer resource metering receipts & local budget-cap escalation (#42)
 // ---------------------------------------------------------------------------
 
+/// Exact-integer serialization contract for [`MeteredValue<T>`] (#42).
+///
+/// - `u64` serializes as a standard JSON unsigned integer and accepts JSON `u64`
+///   or an exact base-10 unsigned string.
+/// - `u128` serializes as a canonical base-10 decimal string so `serde_json`
+///   (including `serde_json::Value` and tagged enum objects without
+///   `arbitrary_precision`) and IEEE-754 JSON consumers preserve all 128 bits
+///   losslessly, and accepts either a JSON integer or an exact base-10 decimal
+///   string.
+pub trait ExactMeterInt: Copy + Eq + Sized {
+    fn serialize_meter_int<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error>;
+    fn deserialize_meter_int<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error>;
+}
+
+impl ExactMeterInt for u64 {
+    fn serialize_meter_int<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(*self)
+    }
+
+    fn deserialize_meter_int<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        struct U64Visitor;
+        impl<'de> serde::de::Visitor<'de> for U64Visitor {
+            type Value = u64;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("an exact unsigned 64-bit integer or base-10 string")
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(v)
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                u64::try_from(v)
+                    .map_err(|_| E::custom(format!("negative integer {v} invalid for exact u64")))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse::<u64>()
+                    .map_err(|e| E::custom(format!("invalid exact u64 string '{v}': {e}")))
+            }
+        }
+        deserializer.deserialize_any(U64Visitor)
+    }
+}
+
+impl ExactMeterInt for u128 {
+    fn serialize_meter_int<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+
+    fn deserialize_meter_int<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        struct U128Visitor;
+        impl<'de> serde::de::Visitor<'de> for U128Visitor {
+            type Value = u128;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("an exact unsigned 128-bit integer or base-10 string")
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(u128::from(v))
+            }
+            fn visit_u128<E: serde::de::Error>(self, v: u128) -> Result<Self::Value, E> {
+                Ok(v)
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                u128::try_from(v)
+                    .map_err(|_| E::custom(format!("negative integer {v} invalid for exact u128")))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse::<u128>()
+                    .map_err(|e| E::custom(format!("invalid exact u128 string '{v}': {e}")))
+            }
+        }
+        deserializer.deserialize_any(U128Visitor)
+    }
+}
+
+struct MeterIntSerialize<'a, T: ExactMeterInt>(&'a T);
+impl<T: ExactMeterInt> Serialize for MeterIntSerialize<'_, T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize_meter_int(serializer)
+    }
+}
+
+struct MeterIntDeserialize<T: ExactMeterInt>(T);
+impl<'de, T: ExactMeterInt> Deserialize<'de> for MeterIntDeserialize<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        T::deserialize_meter_int(deserializer).map(Self)
+    }
+}
+
+mod exact_u128_serde {
+    use super::ExactMeterInt;
+    use serde::{Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(val: &u128, serializer: S) -> Result<S::Ok, S::Error> {
+        val.serialize_meter_int(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u128, D::Error> {
+        u128::deserialize_meter_int(deserializer)
+    }
+}
+
+mod exact_opt_u128_serde {
+    use super::{MeterIntDeserialize, MeterIntSerialize};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(val: &Option<u128>, serializer: S) -> Result<S::Ok, S::Error> {
+        match val {
+            Some(v) => serializer.serialize_some(&MeterIntSerialize(v)),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<u128>, D::Error> {
+        let opt = Option::<MeterIntDeserialize<u128>>::deserialize(deserializer)?;
+        Ok(opt.map(|wrapped| wrapped.0))
+    }
+}
+
 /// Truthful exact-integer counter state (#42).
 ///
 /// Guarantees ZERO floating-point drift and NEVER coerces unobserved,
 /// incomplete, or overflowed counters to silent `0`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MeteredValue<T> {
     Observed { value: T },
     Incomplete { partial_value: T, reason: String },
     Unobserved { reason: String },
     Overflow { reason: String },
+}
+
+impl<T: ExactMeterInt> Serialize for MeteredValue<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Self::Observed { value } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("status", "observed")?;
+                map.serialize_entry("value", &MeterIntSerialize(value))?;
+                map.end()
+            }
+            Self::Incomplete {
+                partial_value,
+                reason,
+            } => {
+                let mut map = serializer.serialize_map(Some(3))?;
+                map.serialize_entry("status", "incomplete")?;
+                map.serialize_entry("partial_value", &MeterIntSerialize(partial_value))?;
+                map.serialize_entry("reason", reason)?;
+                map.end()
+            }
+            Self::Unobserved { reason } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("status", "unobserved")?;
+                map.serialize_entry("reason", reason)?;
+                map.end()
+            }
+            Self::Overflow { reason } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("status", "overflow")?;
+                map.serialize_entry("reason", reason)?;
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de, T: ExactMeterInt> Deserialize<'de> for MeteredValue<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct MeteredValueVisitor<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: ExactMeterInt> serde::de::Visitor<'de> for MeteredValueVisitor<T> {
+            type Value = MeteredValue<T>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a tagged MeteredValue object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut status: Option<String> = None;
+                let mut value: Option<T> = None;
+                let mut partial_value: Option<T> = None;
+                let mut reason: Option<String> = None;
+
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "status" => {
+                            if status.is_some() {
+                                return Err(serde::de::Error::duplicate_field("status"));
+                            }
+                            status = Some(map.next_value()?);
+                        }
+                        "value" => {
+                            if value.is_some() {
+                                return Err(serde::de::Error::duplicate_field("value"));
+                            }
+                            let parsed: MeterIntDeserialize<T> = map.next_value()?;
+                            value = Some(parsed.0);
+                        }
+                        "partial_value" => {
+                            if partial_value.is_some() {
+                                return Err(serde::de::Error::duplicate_field("partial_value"));
+                            }
+                            let parsed: MeterIntDeserialize<T> = map.next_value()?;
+                            partial_value = Some(parsed.0);
+                        }
+                        "reason" => {
+                            if reason.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reason"));
+                            }
+                            reason = Some(map.next_value()?);
+                        }
+                        _ => {
+                            let _: serde::de::IgnoredAny = map.next_value()?;
+                        }
+                    }
+                }
+
+                let status = status.ok_or_else(|| serde::de::Error::missing_field("status"))?;
+                match status.as_str() {
+                    "observed" => Ok(MeteredValue::Observed {
+                        value: value.ok_or_else(|| serde::de::Error::missing_field("value"))?,
+                    }),
+                    "incomplete" => Ok(MeteredValue::Incomplete {
+                        partial_value: partial_value
+                            .ok_or_else(|| serde::de::Error::missing_field("partial_value"))?,
+                        reason: reason.ok_or_else(|| serde::de::Error::missing_field("reason"))?,
+                    }),
+                    "unobserved" => Ok(MeteredValue::Unobserved {
+                        reason: reason.ok_or_else(|| serde::de::Error::missing_field("reason"))?,
+                    }),
+                    "overflow" => Ok(MeteredValue::Overflow {
+                        reason: reason.ok_or_else(|| serde::de::Error::missing_field("reason"))?,
+                    }),
+                    other => Err(serde::de::Error::unknown_variant(
+                        other,
+                        &["observed", "incomplete", "unobserved", "overflow"],
+                    )),
+                }
+            }
+        }
+
+        deserializer.deserialize_map(MeteredValueVisitor(std::marker::PhantomData))
+    }
 }
 
 impl<T: Copy> MeteredValue<T> {
@@ -640,6 +882,7 @@ pub enum MeterCompleteness {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExactMicroCost {
     pub micro_units: MeteredValue<u128>,
+    #[serde(with = "exact_u128_serde")]
     pub denominator: u128,
     pub unit: String,
 }
@@ -697,9 +940,17 @@ pub struct ResourceBudgetCap {
     pub max_sandbox_cpu_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_tool_invocations: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "exact_opt_u128_serde"
+    )]
     pub max_bytes_written: Option<u128>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "exact_opt_u128_serde"
+    )]
     pub max_micro_cost_units: Option<u128>,
     #[serde(default)]
     pub action: BudgetCapAction,
