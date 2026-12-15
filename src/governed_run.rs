@@ -4,14 +4,22 @@
 //! implementation.  It is the narrow boundary between a host such as Amnion,
 //! the Pincher loop, and the Decapod control plane.
 
+use crate::host_contract::{
+    HANDOFF_ENVELOPE_V2_SCHEMA_VERSION, HandoffEnvelopeV2, InquisitionContextCapsule,
+    RejectedHypothesisRecord, redact_secrets,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use thiserror::Error;
+
+/// Canonical schema version for exact-integer resource metering receipts (#42).
+pub const RESOURCE_METER_RECEIPT_SCHEMA_VERSION: &str = "decapod.resource-meter-receipt.v1";
 
 /// Maximum attempts any single work class may configure in [`RetryPolicy`].
 /// Enforces the explicit non-goal of no unbounded retries.
@@ -153,6 +161,1339 @@ pub enum CustodyField {
     Workspace,
 }
 
+/// Optional cross-repo input precondition verified via Decapod BEFORE `Executing` (#40).
+///
+/// Hard non-spoofing invariant: an upstream repo's verified receipt acts strictly as an
+/// input precondition and NEVER modifies single-repository [`CustodyBinding`], NEVER
+/// grants downstream readiness, and NEVER weakens downstream validation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrossRepoPrecondition {
+    pub upstream_repo_id: String,
+    pub upstream_receipt_digest: String,
+    pub correlation_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_commit_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_check: Option<String>,
+}
+
+impl CrossRepoPrecondition {
+    pub fn new(
+        upstream_repo_id: impl Into<String>,
+        upstream_receipt_digest: impl Into<String>,
+        correlation_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            upstream_repo_id: upstream_repo_id.into(),
+            upstream_receipt_digest: upstream_receipt_digest.into(),
+            correlation_id: correlation_id.into(),
+            upstream_commit_sha: None,
+            artifact_ref: None,
+            required_check: None,
+        }
+    }
+
+    pub fn with_upstream_commit_sha(mut self, commit_sha: impl Into<String>) -> Self {
+        self.upstream_commit_sha = Some(commit_sha.into());
+        self
+    }
+
+    pub fn with_artifact_ref(mut self, artifact_ref: impl Into<String>) -> Self {
+        self.artifact_ref = Some(artifact_ref.into());
+        self
+    }
+
+    pub fn with_required_check(mut self, check: impl Into<String>) -> Self {
+        self.required_check = Some(check.into());
+        self
+    }
+
+    /// Canonical Decapod federated provenance reference (`xrepo:<repo>:receipt:<digest>`).
+    pub fn canonical_xrepo_ref(&self) -> String {
+        format!(
+            "xrepo:{}:receipt:{}",
+            self.upstream_repo_id.trim(),
+            self.upstream_receipt_digest.trim()
+        )
+    }
+
+    /// Validate required fields fail-closed.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.upstream_repo_id.trim().is_empty() {
+            return Err("upstream_repo_id must not be empty".to_string());
+        }
+        if self.upstream_receipt_digest.trim().is_empty() {
+            return Err("upstream_receipt_digest must not be empty".to_string());
+        }
+        if self.correlation_id.trim().is_empty() {
+            return Err("correlation_id must not be empty".to_string());
+        }
+        Ok(())
+    }
+}
+
+/// Truthful verification outcome for one [`CrossRepoPrecondition`] (#40).
+/// Abstentions and conflicts are preserved explicitly and NEVER coerced to allow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum CrossRepoPreconditionOutcome {
+    Verified {
+        precondition: CrossRepoPrecondition,
+        upstream_ref: String,
+        verified_at: DateTime<Utc>,
+        /// Always `false`: verified upstream preconditions NEVER grant downstream authority.
+        grants_downstream_authority: bool,
+    },
+    Failed {
+        precondition: CrossRepoPrecondition,
+        code: String,
+        reason: String,
+    },
+    Conflict {
+        precondition: CrossRepoPrecondition,
+        code: String,
+        reason: String,
+        conflicting_refs: Vec<String>,
+    },
+    Abstained {
+        precondition: CrossRepoPrecondition,
+        code: String,
+        reason: String,
+    },
+}
+
+impl CrossRepoPreconditionOutcome {
+    pub fn is_verified(&self) -> bool {
+        matches!(
+            self,
+            Self::Verified {
+                grants_downstream_authority: false,
+                ..
+            }
+        )
+    }
+
+    pub fn precondition(&self) -> &CrossRepoPrecondition {
+        match self {
+            Self::Verified { precondition, .. }
+            | Self::Failed { precondition, .. }
+            | Self::Conflict { precondition, .. }
+            | Self::Abstained { precondition, .. } => precondition,
+        }
+    }
+}
+
+/// Aggregated fail-closed evaluation of all declared [`CrossRepoPrecondition`]s (#40).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrossRepoPreconditionEvaluation {
+    pub outcomes: Vec<CrossRepoPreconditionOutcome>,
+    pub all_satisfied: bool,
+    pub has_conflicts: bool,
+    pub has_abstentions: bool,
+    /// Always `false`: upstream verification NEVER substitutes for downstream validation.
+    pub grants_downstream_authority: bool,
+}
+
+/// Evaluate declared cross-repo preconditions fail-closed before execution (#40).
+///
+/// Guarantees:
+/// - Invalid/empty fields fail closed as `Failed`.
+/// - Conflicting declarations for the same `(upstream_repo_id, correlation_id)` or
+///   `(upstream_repo_id, artifact_ref)` / `(upstream_repo_id, required_check)` surface
+///   as `Conflict` without invoking the verifier or defaulting to allow.
+/// - Unsupported/unavailable control-plane checks preserve explicit `Abstained`.
+/// - Any verifier attempting to set `grants_downstream_authority = true` is rejected
+///   fail-closed (`CROSS_REPO_AUTHORITY_SPOOFING_DENIED`).
+pub fn evaluate_cross_repo_preconditions<F>(
+    preconditions: &[CrossRepoPrecondition],
+    verifier: F,
+) -> CrossRepoPreconditionEvaluation
+where
+    F: Fn(&CrossRepoPrecondition) -> Result<CrossRepoPreconditionOutcome, DecapodPortError>,
+{
+    if preconditions.is_empty() {
+        return CrossRepoPreconditionEvaluation {
+            outcomes: Vec::new(),
+            all_satisfied: true,
+            has_conflicts: false,
+            has_abstentions: false,
+            grants_downstream_authority: false,
+        };
+    }
+
+    // Detect intra-request conflicts before calling external verifiers.
+    let mut by_scope_key: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (idx, pre) in preconditions.iter().enumerate() {
+        let corr_key = format!(
+            "corr:{}::{}",
+            pre.upstream_repo_id.trim(),
+            pre.correlation_id.trim()
+        );
+        by_scope_key.entry(corr_key).or_default().push(idx);
+        if let Some(ref art) = pre.artifact_ref
+            && !art.trim().is_empty()
+        {
+            let art_key = format!("art:{}::{}", pre.upstream_repo_id.trim(), art.trim());
+            by_scope_key.entry(art_key).or_default().push(idx);
+        }
+        if let Some(ref chk) = pre.required_check
+            && !chk.trim().is_empty()
+        {
+            let chk_key = format!("chk:{}::{}", pre.upstream_repo_id.trim(), chk.trim());
+            by_scope_key.entry(chk_key).or_default().push(idx);
+        }
+    }
+
+    let mut conflict_map: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for indices in by_scope_key.values() {
+        if indices.len() < 2 {
+            continue;
+        }
+        let first = &preconditions[indices[0]];
+        let diverges = indices.iter().skip(1).any(|&i| {
+            let other = &preconditions[i];
+            other.upstream_receipt_digest.trim() != first.upstream_receipt_digest.trim()
+                || other.upstream_commit_sha.as_deref().map(str::trim)
+                    != first.upstream_commit_sha.as_deref().map(str::trim)
+        });
+        if diverges {
+            let refs: Vec<String> = indices
+                .iter()
+                .map(|&i| preconditions[i].canonical_xrepo_ref())
+                .collect();
+            for &i in indices {
+                conflict_map
+                    .entry(i)
+                    .or_default()
+                    .extend(refs.iter().cloned());
+            }
+        }
+    }
+
+    let mut outcomes = Vec::with_capacity(preconditions.len());
+    for (idx, pre) in preconditions.iter().enumerate() {
+        if let Err(msg) = pre.validate() {
+            outcomes.push(CrossRepoPreconditionOutcome::Failed {
+                precondition: pre.clone(),
+                code: "INVALID_CROSS_REPO_PRECONDITION".to_string(),
+                reason: msg,
+            });
+            continue;
+        }
+        if let Some(mut refs) = conflict_map.remove(&idx) {
+            refs.sort();
+            refs.dedup();
+            outcomes.push(CrossRepoPreconditionOutcome::Conflict {
+                precondition: pre.clone(),
+                code: "CROSS_REPO_PRECONDITION_CONFLICT".to_string(),
+                reason: format!(
+                    "conflicting upstream precondition declarations for `{}` ({})",
+                    pre.upstream_repo_id,
+                    refs.join(" vs ")
+                ),
+                conflicting_refs: refs,
+            });
+            continue;
+        }
+        match verifier(pre) {
+            Ok(CrossRepoPreconditionOutcome::Verified {
+                precondition,
+                upstream_ref,
+                verified_at,
+                grants_downstream_authority,
+            }) => {
+                if grants_downstream_authority {
+                    outcomes.push(CrossRepoPreconditionOutcome::Failed {
+                        precondition,
+                        code: "CROSS_REPO_AUTHORITY_SPOOFING_DENIED".to_string(),
+                        reason: "upstream precondition attempted to claim grants_downstream_authority=true".to_string(),
+                    });
+                } else {
+                    outcomes.push(CrossRepoPreconditionOutcome::Verified {
+                        precondition,
+                        upstream_ref,
+                        verified_at,
+                        grants_downstream_authority: false,
+                    });
+                }
+            }
+            Ok(other) => outcomes.push(other),
+            Err(DecapodPortError::Unsupported { remediation, .. }) => {
+                outcomes.push(CrossRepoPreconditionOutcome::Abstained {
+                    precondition: pre.clone(),
+                    code: "CROSS_REPO_PRECONDITION_UNSUPPORTED".to_string(),
+                    reason: remediation.action,
+                });
+            }
+            Err(DecapodPortError::ContextUnavailable { reason }) => {
+                outcomes.push(CrossRepoPreconditionOutcome::Abstained {
+                    precondition: pre.clone(),
+                    code: "CROSS_REPO_UPSTREAM_UNAVAILABLE".to_string(),
+                    reason,
+                });
+            }
+            Err(err) => {
+                outcomes.push(CrossRepoPreconditionOutcome::Failed {
+                    precondition: pre.clone(),
+                    code: "CROSS_REPO_PRECONDITION_ERROR".to_string(),
+                    reason: err.to_string(),
+                });
+            }
+        }
+    }
+
+    let has_conflicts = outcomes
+        .iter()
+        .any(|o| matches!(o, CrossRepoPreconditionOutcome::Conflict { .. }));
+    let has_abstentions = outcomes
+        .iter()
+        .any(|o| matches!(o, CrossRepoPreconditionOutcome::Abstained { .. }));
+    let all_satisfied = outcomes
+        .iter()
+        .all(CrossRepoPreconditionOutcome::is_verified);
+
+    CrossRepoPreconditionEvaluation {
+        outcomes,
+        all_satisfied,
+        has_conflicts,
+        has_abstentions,
+        grants_downstream_authority: false,
+    }
+}
+
+/// Receipt returned when emitting a `decapod.handoff-envelope.v2` packet to Decapod (#40).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandoffEmissionReceipt {
+    pub envelope_id: String,
+    pub envelope_digest: String,
+    pub emitted_via_rpc: bool,
+    pub rpc_op: String,
+    pub note: String,
+}
+
+// ---------------------------------------------------------------------------
+// Exact-integer resource metering receipts & local budget-cap escalation (#42)
+// ---------------------------------------------------------------------------
+
+/// Exact-integer serialization contract for [`MeteredValue<T>`] (#42).
+///
+/// - `u64` serializes as a standard JSON unsigned integer and accepts JSON `u64`
+///   or an exact base-10 unsigned string.
+/// - `u128` serializes as a canonical base-10 decimal string so `serde_json`
+///   (including `serde_json::Value` and tagged enum objects without
+///   `arbitrary_precision`) and IEEE-754 JSON consumers preserve all 128 bits
+///   losslessly, and accepts either a JSON integer or an exact base-10 decimal
+///   string.
+pub trait ExactMeterInt: Copy + Eq + Sized {
+    fn serialize_meter_int<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error>;
+    fn deserialize_meter_int<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error>;
+}
+
+impl ExactMeterInt for u64 {
+    fn serialize_meter_int<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(*self)
+    }
+
+    fn deserialize_meter_int<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        struct U64Visitor;
+        impl<'de> serde::de::Visitor<'de> for U64Visitor {
+            type Value = u64;
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("an exact unsigned 64-bit integer or base-10 string")
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(v)
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                u64::try_from(v)
+                    .map_err(|_| E::custom(format!("negative integer {v} invalid for exact u64")))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse::<u64>()
+                    .map_err(|e| E::custom(format!("invalid exact u64 string '{v}': {e}")))
+            }
+        }
+        deserializer.deserialize_any(U64Visitor)
+    }
+}
+
+impl ExactMeterInt for u128 {
+    fn serialize_meter_int<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+
+    fn deserialize_meter_int<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        struct U128Visitor;
+        impl<'de> serde::de::Visitor<'de> for U128Visitor {
+            type Value = u128;
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("an exact unsigned 128-bit integer or base-10 string")
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(u128::from(v))
+            }
+            fn visit_u128<E: serde::de::Error>(self, v: u128) -> Result<Self::Value, E> {
+                Ok(v)
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                u128::try_from(v)
+                    .map_err(|_| E::custom(format!("negative integer {v} invalid for exact u128")))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse::<u128>()
+                    .map_err(|e| E::custom(format!("invalid exact u128 string '{v}': {e}")))
+            }
+        }
+        deserializer.deserialize_any(U128Visitor)
+    }
+}
+
+struct MeterIntSerialize<'a, T: ExactMeterInt>(&'a T);
+impl<T: ExactMeterInt> Serialize for MeterIntSerialize<'_, T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize_meter_int(serializer)
+    }
+}
+
+struct MeterIntDeserialize<T: ExactMeterInt>(T);
+impl<'de, T: ExactMeterInt> Deserialize<'de> for MeterIntDeserialize<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        T::deserialize_meter_int(deserializer).map(Self)
+    }
+}
+
+mod exact_u128_serde {
+    use super::ExactMeterInt;
+    use serde::{Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(val: &u128, serializer: S) -> Result<S::Ok, S::Error> {
+        val.serialize_meter_int(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u128, D::Error> {
+        u128::deserialize_meter_int(deserializer)
+    }
+}
+
+mod exact_opt_u128_serde {
+    use super::{MeterIntDeserialize, MeterIntSerialize};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(val: &Option<u128>, serializer: S) -> Result<S::Ok, S::Error> {
+        match val {
+            Some(v) => serializer.serialize_some(&MeterIntSerialize(v)),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<u128>, D::Error> {
+        let opt = Option::<MeterIntDeserialize<u128>>::deserialize(deserializer)?;
+        Ok(opt.map(|wrapped| wrapped.0))
+    }
+}
+
+/// Truthful exact-integer counter state (#42).
+///
+/// Guarantees ZERO floating-point drift and NEVER coerces unobserved,
+/// incomplete, or overflowed counters to silent `0`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MeteredValue<T> {
+    Observed { value: T },
+    Incomplete { partial_value: T, reason: String },
+    Unobserved { reason: String },
+    Overflow { reason: String },
+}
+
+impl<T: ExactMeterInt> Serialize for MeteredValue<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Self::Observed { value } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("status", "observed")?;
+                map.serialize_entry("value", &MeterIntSerialize(value))?;
+                map.end()
+            }
+            Self::Incomplete {
+                partial_value,
+                reason,
+            } => {
+                let mut map = serializer.serialize_map(Some(3))?;
+                map.serialize_entry("status", "incomplete")?;
+                map.serialize_entry("partial_value", &MeterIntSerialize(partial_value))?;
+                map.serialize_entry("reason", reason)?;
+                map.end()
+            }
+            Self::Unobserved { reason } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("status", "unobserved")?;
+                map.serialize_entry("reason", reason)?;
+                map.end()
+            }
+            Self::Overflow { reason } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("status", "overflow")?;
+                map.serialize_entry("reason", reason)?;
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de, T: ExactMeterInt> Deserialize<'de> for MeteredValue<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct MeteredValueVisitor<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: ExactMeterInt> serde::de::Visitor<'de> for MeteredValueVisitor<T> {
+            type Value = MeteredValue<T>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a tagged MeteredValue object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut status: Option<String> = None;
+                let mut value: Option<T> = None;
+                let mut partial_value: Option<T> = None;
+                let mut reason: Option<String> = None;
+
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "status" => {
+                            if status.is_some() {
+                                return Err(serde::de::Error::duplicate_field("status"));
+                            }
+                            status = Some(map.next_value()?);
+                        }
+                        "value" => {
+                            if value.is_some() {
+                                return Err(serde::de::Error::duplicate_field("value"));
+                            }
+                            let parsed: MeterIntDeserialize<T> = map.next_value()?;
+                            value = Some(parsed.0);
+                        }
+                        "partial_value" => {
+                            if partial_value.is_some() {
+                                return Err(serde::de::Error::duplicate_field("partial_value"));
+                            }
+                            let parsed: MeterIntDeserialize<T> = map.next_value()?;
+                            partial_value = Some(parsed.0);
+                        }
+                        "reason" => {
+                            if reason.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reason"));
+                            }
+                            reason = Some(map.next_value()?);
+                        }
+                        _ => {
+                            let _: serde::de::IgnoredAny = map.next_value()?;
+                        }
+                    }
+                }
+
+                let status = status.ok_or_else(|| serde::de::Error::missing_field("status"))?;
+                match status.as_str() {
+                    "observed" => Ok(MeteredValue::Observed {
+                        value: value.ok_or_else(|| serde::de::Error::missing_field("value"))?,
+                    }),
+                    "incomplete" => Ok(MeteredValue::Incomplete {
+                        partial_value: partial_value
+                            .ok_or_else(|| serde::de::Error::missing_field("partial_value"))?,
+                        reason: reason.ok_or_else(|| serde::de::Error::missing_field("reason"))?,
+                    }),
+                    "unobserved" => Ok(MeteredValue::Unobserved {
+                        reason: reason.ok_or_else(|| serde::de::Error::missing_field("reason"))?,
+                    }),
+                    "overflow" => Ok(MeteredValue::Overflow {
+                        reason: reason.ok_or_else(|| serde::de::Error::missing_field("reason"))?,
+                    }),
+                    other => Err(serde::de::Error::unknown_variant(
+                        other,
+                        &["observed", "incomplete", "unobserved", "overflow"],
+                    )),
+                }
+            }
+        }
+
+        deserializer.deserialize_map(MeteredValueVisitor(std::marker::PhantomData))
+    }
+}
+
+impl<T: Copy> MeteredValue<T> {
+    pub fn observed(value: T) -> Self {
+        Self::Observed { value }
+    }
+
+    pub fn unobserved(reason: impl Into<String>) -> Self {
+        Self::Unobserved {
+            reason: reason.into(),
+        }
+    }
+
+    pub fn incomplete(partial_value: T, reason: impl Into<String>) -> Self {
+        Self::Incomplete {
+            partial_value,
+            reason: reason.into(),
+        }
+    }
+
+    /// Record that an expected observation sample was missing/unavailable.
+    pub fn mark_unobserved(&mut self, missing_reason: impl Into<String>) {
+        let r = missing_reason.into();
+        match self {
+            Self::Observed { value } => {
+                *self = Self::Incomplete {
+                    partial_value: *value,
+                    reason: r,
+                };
+            }
+            Self::Incomplete { .. } | Self::Unobserved { .. } | Self::Overflow { .. } => {}
+        }
+    }
+
+    pub fn exact_observed(&self) -> Option<T> {
+        match self {
+            Self::Observed { value } => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn observed_or_partial(&self) -> Option<T> {
+        match self {
+            Self::Observed { value } => Some(*value),
+            Self::Incomplete { partial_value, .. } => Some(*partial_value),
+            Self::Unobserved { .. } | Self::Overflow { .. } => None,
+        }
+    }
+
+    pub fn is_overflow(&self) -> bool {
+        matches!(self, Self::Overflow { .. })
+    }
+
+    pub fn is_complete(&self) -> bool {
+        matches!(self, Self::Observed { .. })
+    }
+}
+
+impl MeteredValue<u64> {
+    /// Add an exact observed `u64` delta using checked integer arithmetic.
+    /// Transitions cleanly to `Overflow` if `u64::MAX` would be exceeded.
+    pub fn add_observed(&mut self, delta: u64) {
+        match self {
+            Self::Observed { value } => match value.checked_add(delta) {
+                Some(sum) => *value = sum,
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: u64 counter overflow adding {delta} to {value}"
+                        ),
+                    };
+                }
+            },
+            Self::Incomplete {
+                partial_value,
+                reason,
+            } => match partial_value.checked_add(delta) {
+                Some(sum) => *partial_value = sum,
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: incomplete u64 counter overflow ({reason})"
+                        ),
+                    };
+                }
+            },
+            Self::Unobserved { reason } => {
+                let prev_reason = reason.clone();
+                *self = Self::Incomplete {
+                    partial_value: delta,
+                    reason: format!("partially unobserved: {prev_reason}"),
+                };
+            }
+            Self::Overflow { .. } => {}
+        }
+    }
+}
+
+impl MeteredValue<u128> {
+    /// Add an exact observed `u128` delta using checked integer arithmetic.
+    pub fn add_observed(&mut self, delta: u128) {
+        match self {
+            Self::Observed { value } => match value.checked_add(delta) {
+                Some(sum) => *value = sum,
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: u128 counter overflow adding {delta} to {value}"
+                        ),
+                    };
+                }
+            },
+            Self::Incomplete {
+                partial_value,
+                reason,
+            } => match partial_value.checked_add(delta) {
+                Some(sum) => *partial_value = sum,
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: incomplete u128 counter overflow ({reason})"
+                        ),
+                    };
+                }
+            },
+            Self::Unobserved { reason } => {
+                let prev_reason = reason.clone();
+                *self = Self::Incomplete {
+                    partial_value: delta,
+                    reason: format!("partially unobserved: {prev_reason}"),
+                };
+            }
+            Self::Overflow { .. } => {}
+        }
+    }
+}
+
+/// Overall completeness summary across all counters in a [`ResourceMeterReceipt`] (#42).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MeterCompleteness {
+    Complete,
+    Incomplete,
+    Unobserved,
+    Overflowed,
+}
+
+/// Optional vendor-neutral exact-integer micro-unit cost representation (#42).
+/// Uses strictly `u128` numerator and exact integer denominator (ZERO floats).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExactMicroCost {
+    pub micro_units: MeteredValue<u128>,
+    #[serde(with = "exact_u128_serde")]
+    pub denominator: u128,
+    pub unit: String,
+}
+
+impl ExactMicroCost {
+    /// Construct an exact-integer micro-unit cost value (`denominator` must be >= 1).
+    pub fn new(
+        micro_units: MeteredValue<u128>,
+        denominator: u128,
+        unit: impl Into<String>,
+    ) -> Result<Self, String> {
+        if denominator == 0 {
+            return Err("EXACT_COST_INVALID_DENOMINATOR: denominator must be >= 1".to_string());
+        }
+        let unit_str = unit.into();
+        if unit_str.trim().is_empty() {
+            return Err("EXACT_COST_INVALID_UNIT: unit must not be empty".to_string());
+        }
+        Ok(Self {
+            micro_units,
+            denominator,
+            unit: unit_str,
+        })
+    }
+
+    /// Add exact integer micro-units with checked `u128` overflow handling.
+    pub fn add_micro_units(&mut self, delta: u128) {
+        self.micro_units.add_observed(delta);
+    }
+}
+
+/// Action taken when an optional local [`ResourceBudgetCap`] is exceeded (#42).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BudgetCapAction {
+    #[default]
+    EscalateHumanDecision,
+    HaltBlocked,
+}
+
+/// Optional exact-integer local budget caps for a governed run (#42).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ResourceBudgetCap {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_total_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_retry_waste_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_wall_clock_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_sandbox_cpu_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tool_invocations: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "exact_opt_u128_serde"
+    )]
+    pub max_bytes_written: Option<u128>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "exact_opt_u128_serde"
+    )]
+    pub max_micro_cost_units: Option<u128>,
+    #[serde(default)]
+    pub action: BudgetCapAction,
+}
+
+/// Structured escalation record emitted when a local [`ResourceBudgetCap`] is crossed (#42).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetCapEscalation {
+    pub exceeded_dimensions: Vec<String>,
+    pub action: BudgetCapAction,
+    pub summary: String,
+}
+
+fn default_resource_meter_schema_version() -> String {
+    RESOURCE_METER_RECEIPT_SCHEMA_VERSION.to_string()
+}
+
+/// Exact-integer resource metering receipt bound to [`CustodyBinding`] and exact
+/// `(commit_sha, branch, tag)` (#42).
+///
+/// Guarantees:
+/// - Strictly exact `u64` / `u128` counters (ZERO floating-point types or drift).
+/// - Incomplete, unobserved, and overflowed counters are surfaced explicitly
+///   via [`MeteredValue`] — NEVER silently reported as `0`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceMeterReceipt {
+    #[serde(default = "default_resource_meter_schema_version")]
+    pub schema_version: String,
+    pub receipt_id: String,
+    pub run_id: String,
+    pub custody: CustodyBinding,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    pub model_id: String,
+    pub provider_id: String,
+    pub input_tokens: MeteredValue<u64>,
+    pub output_tokens: MeteredValue<u64>,
+    pub cached_input_tokens: MeteredValue<u64>,
+    pub reasoning_tokens: MeteredValue<u64>,
+    pub retry_waste_tokens: MeteredValue<u64>,
+    pub wall_clock_ms: MeteredValue<u64>,
+    pub sandbox_cpu_ms: MeteredValue<u64>,
+    pub bytes_read: MeteredValue<u128>,
+    pub bytes_written: MeteredValue<u128>,
+    pub tool_invocations: MeteredValue<u64>,
+    pub retry_count: MeteredValue<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub micro_cost: Option<ExactMicroCost>,
+    pub completeness: MeterCompleteness,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_escalation: Option<BudgetCapEscalation>,
+    pub receipt_digest: String,
+    pub recorded_at: DateTime<Utc>,
+}
+
+impl ResourceMeterReceipt {
+    /// Compute deterministic SHA-256 digest over all metered dimensions and custody anchors.
+    pub fn compute_digest(&self) -> String {
+        let canonical = serde_json::json!({
+            "schema_version": &self.schema_version,
+            "receipt_id": &self.receipt_id,
+            "run_id": &self.run_id,
+            "custody": &self.custody,
+            "commit_sha": &self.commit_sha,
+            "branch": &self.branch,
+            "tag": &self.tag,
+            "model_id": &self.model_id,
+            "provider_id": &self.provider_id,
+            "input_tokens": &self.input_tokens,
+            "output_tokens": &self.output_tokens,
+            "cached_input_tokens": &self.cached_input_tokens,
+            "reasoning_tokens": &self.reasoning_tokens,
+            "retry_waste_tokens": &self.retry_waste_tokens,
+            "wall_clock_ms": &self.wall_clock_ms,
+            "sandbox_cpu_ms": &self.sandbox_cpu_ms,
+            "bytes_read": &self.bytes_read,
+            "bytes_written": &self.bytes_written,
+            "tool_invocations": &self.tool_invocations,
+            "retry_count": &self.retry_count,
+            "micro_cost": &self.micro_cost,
+            "completeness": self.completeness,
+            "budget_escalation": &self.budget_escalation,
+            "recorded_at": self.recorded_at.to_rfc3339(),
+        });
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.to_string().as_bytes());
+        format!("sha256:{:x}", hasher.finalize())
+    }
+}
+
+/// Deterministic exact-integer accumulator producing [`ResourceMeterReceipt`]s (#42).
+#[derive(Debug, Clone)]
+pub struct ResourceMeterAccumulator {
+    pub run_id: String,
+    pub custody: CustodyBinding,
+    pub commit_sha: Option<String>,
+    pub branch: Option<String>,
+    pub tag: Option<String>,
+    pub model_id: String,
+    pub provider_id: String,
+    pub input_tokens: MeteredValue<u64>,
+    pub output_tokens: MeteredValue<u64>,
+    pub cached_input_tokens: MeteredValue<u64>,
+    pub reasoning_tokens: MeteredValue<u64>,
+    pub retry_waste_tokens: MeteredValue<u64>,
+    pub wall_clock_ms: MeteredValue<u64>,
+    pub sandbox_cpu_ms: MeteredValue<u64>,
+    pub bytes_read: MeteredValue<u128>,
+    pub bytes_written: MeteredValue<u128>,
+    pub tool_invocations: MeteredValue<u64>,
+    pub retry_count: MeteredValue<u64>,
+    pub micro_cost: Option<ExactMicroCost>,
+    any_provider_sample_recorded: bool,
+    any_sandbox_sample_recorded: bool,
+}
+
+impl ResourceMeterAccumulator {
+    pub fn new(
+        run_id: impl Into<String>,
+        custody: CustodyBinding,
+        model_id: impl Into<String>,
+        provider_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            run_id: run_id.into(),
+            custody,
+            commit_sha: None,
+            branch: None,
+            tag: None,
+            model_id: model_id.into(),
+            provider_id: provider_id.into(),
+            input_tokens: MeteredValue::unobserved("no provider token usage observed yet"),
+            output_tokens: MeteredValue::unobserved("no provider token usage observed yet"),
+            cached_input_tokens: MeteredValue::unobserved(
+                "no cached input token usage observed yet",
+            ),
+            reasoning_tokens: MeteredValue::unobserved("no reasoning token usage observed yet"),
+            retry_waste_tokens: MeteredValue::observed(0),
+            wall_clock_ms: MeteredValue::observed(0),
+            sandbox_cpu_ms: MeteredValue::unobserved("no confined sandbox CPU sample recorded"),
+            bytes_read: MeteredValue::observed(0),
+            bytes_written: MeteredValue::observed(0),
+            tool_invocations: MeteredValue::observed(0),
+            retry_count: MeteredValue::observed(0),
+            micro_cost: None,
+            any_provider_sample_recorded: false,
+            any_sandbox_sample_recorded: false,
+        }
+    }
+
+    pub fn with_git_anchor(
+        mut self,
+        commit_sha: Option<String>,
+        branch: Option<String>,
+        tag: Option<String>,
+    ) -> Self {
+        self.commit_sha = commit_sha;
+        self.branch = branch;
+        self.tag = tag;
+        self
+    }
+
+    pub fn update_git_anchor(
+        &mut self,
+        commit_sha: Option<String>,
+        branch: Option<String>,
+        tag: Option<String>,
+    ) {
+        if commit_sha.is_some() {
+            self.commit_sha = commit_sha;
+        }
+        if branch.is_some() {
+            self.branch = branch;
+        }
+        if tag.is_some() {
+            self.tag = tag;
+        }
+    }
+
+    /// Record exact token counts reported by a model provider turn.
+    pub fn record_token_usage(
+        &mut self,
+        input_tokens: Option<u64>,
+        output_tokens: Option<u64>,
+        cached_input_tokens: Option<u64>,
+        reasoning_tokens: Option<u64>,
+        is_retry_attempt: bool,
+    ) {
+        let first = !self.any_provider_sample_recorded;
+        self.any_provider_sample_recorded = true;
+
+        let apply = |counter: &mut MeteredValue<u64>, sample: Option<u64>, label: &str| match sample
+        {
+            Some(n) => {
+                if first && matches!(counter, MeteredValue::Unobserved { .. }) {
+                    *counter = MeteredValue::observed(n);
+                } else {
+                    counter.add_observed(n);
+                }
+            }
+            None => {
+                counter.mark_unobserved(format!("provider omitted {label} count"));
+            }
+        };
+
+        apply(&mut self.input_tokens, input_tokens, "input_tokens");
+        apply(&mut self.output_tokens, output_tokens, "output_tokens");
+        apply(
+            &mut self.cached_input_tokens,
+            cached_input_tokens,
+            "cached_input_tokens",
+        );
+        apply(
+            &mut self.reasoning_tokens,
+            reasoning_tokens,
+            "reasoning_tokens",
+        );
+
+        if is_retry_attempt {
+            match (input_tokens, output_tokens) {
+                (Some(i), Some(o)) => match i.checked_add(o) {
+                    Some(waste) => self.retry_waste_tokens.add_observed(waste),
+                    None => {
+                        self.retry_waste_tokens = MeteredValue::Overflow {
+                            reason: "EXACT_METER_OVERFLOW: retry_waste_tokens overflow".to_string(),
+                        };
+                    }
+                },
+                (Some(i), None) => {
+                    self.retry_waste_tokens.add_observed(i);
+                    self.retry_waste_tokens
+                        .mark_unobserved("retry attempt omitted output_tokens");
+                }
+                (None, Some(o)) => {
+                    self.retry_waste_tokens.add_observed(o);
+                    self.retry_waste_tokens
+                        .mark_unobserved("retry attempt omitted input_tokens");
+                }
+                (None, None) => {
+                    self.retry_waste_tokens
+                        .mark_unobserved("retry attempt omitted provider token usage");
+                }
+            }
+        }
+    }
+
+    /// Record a provider turn where usage telemetry was completely omitted.
+    pub fn record_token_usage_unobserved(&mut self, reason: impl Into<String>, is_retry: bool) {
+        let r = reason.into();
+        self.any_provider_sample_recorded = true;
+        self.input_tokens.mark_unobserved(r.clone());
+        self.output_tokens.mark_unobserved(r.clone());
+        self.cached_input_tokens.mark_unobserved(r.clone());
+        self.reasoning_tokens.mark_unobserved(r.clone());
+        if is_retry {
+            self.retry_waste_tokens.mark_unobserved(r);
+        }
+    }
+
+    pub fn record_wall_clock_ms(&mut self, ms: u64) {
+        self.wall_clock_ms.add_observed(ms);
+    }
+
+    pub fn record_sandbox_cpu_ms(&mut self, ms: u64) {
+        if !self.any_sandbox_sample_recorded
+            && matches!(self.sandbox_cpu_ms, MeteredValue::Unobserved { .. })
+        {
+            self.sandbox_cpu_ms = MeteredValue::observed(ms);
+        } else {
+            self.sandbox_cpu_ms.add_observed(ms);
+        }
+        self.any_sandbox_sample_recorded = true;
+    }
+
+    pub fn record_sandbox_cpu_unobserved(&mut self, reason: impl Into<String>) {
+        self.any_sandbox_sample_recorded = true;
+        self.sandbox_cpu_ms.mark_unobserved(reason);
+    }
+
+    pub fn record_tool_invocation(&mut self) {
+        self.tool_invocations.add_observed(1);
+    }
+
+    pub fn record_retry(&mut self) {
+        self.retry_count.add_observed(1);
+    }
+
+    pub fn record_bytes_read(&mut self, bytes: u128) {
+        self.bytes_read.add_observed(bytes);
+    }
+
+    pub fn record_bytes_written(&mut self, bytes: u128) {
+        self.bytes_written.add_observed(bytes);
+    }
+
+    pub fn set_or_add_micro_cost(
+        &mut self,
+        micro_units: u128,
+        denominator: u128,
+        unit: impl Into<String>,
+    ) -> Result<(), String> {
+        if let Some(ref mut existing) = self.micro_cost {
+            if existing.denominator != denominator {
+                return Err(format!(
+                    "EXACT_COST_DENOMINATOR_MISMATCH: expected {}, got {denominator}",
+                    existing.denominator
+                ));
+            }
+            existing.add_micro_units(micro_units);
+            Ok(())
+        } else {
+            self.micro_cost = Some(ExactMicroCost::new(
+                MeteredValue::observed(micro_units),
+                denominator,
+                unit,
+            )?);
+            Ok(())
+        }
+    }
+
+    /// Evaluate optional local [`ResourceBudgetCap`] against exact-integer counters.
+    /// Overflowed counters fail closed and trigger escalation whenever a cap exists on that dimension.
+    pub fn evaluate_budget_cap(&self, cap: &ResourceBudgetCap) -> Option<BudgetCapEscalation> {
+        let mut exceeded = Vec::new();
+        let check_u64 =
+            |name: &str, meter: &MeteredValue<u64>, limit: Option<u64>, out: &mut Vec<String>| {
+                let Some(max_val) = limit else {
+                    return;
+                };
+                match meter {
+                    MeteredValue::Observed { value } if *value > max_val => {
+                        out.push(format!("{name}={value} > cap={max_val}"));
+                    }
+                    MeteredValue::Incomplete { partial_value, .. } if *partial_value > max_val => {
+                        out.push(format!(
+                            "{name}>={partial_value} (incomplete) > cap={max_val}"
+                        ));
+                    }
+                    MeteredValue::Overflow { .. } => {
+                        out.push(format!("{name}=overflow > cap={max_val}"));
+                    }
+                    _ => {}
+                }
+            };
+
+        check_u64(
+            "input_tokens",
+            &self.input_tokens,
+            cap.max_input_tokens,
+            &mut exceeded,
+        );
+        check_u64(
+            "output_tokens",
+            &self.output_tokens,
+            cap.max_output_tokens,
+            &mut exceeded,
+        );
+        check_u64(
+            "retry_waste_tokens",
+            &self.retry_waste_tokens,
+            cap.max_retry_waste_tokens,
+            &mut exceeded,
+        );
+        check_u64(
+            "wall_clock_ms",
+            &self.wall_clock_ms,
+            cap.max_wall_clock_ms,
+            &mut exceeded,
+        );
+        check_u64(
+            "sandbox_cpu_ms",
+            &self.sandbox_cpu_ms,
+            cap.max_sandbox_cpu_ms,
+            &mut exceeded,
+        );
+        check_u64(
+            "tool_invocations",
+            &self.tool_invocations,
+            cap.max_tool_invocations,
+            &mut exceeded,
+        );
+
+        if let Some(max_total) = cap.max_total_tokens {
+            if self.input_tokens.is_overflow() || self.output_tokens.is_overflow() {
+                exceeded.push(format!("total_tokens=overflow > cap={max_total}"));
+            } else if let (Some(i), Some(o)) = (
+                self.input_tokens.observed_or_partial(),
+                self.output_tokens.observed_or_partial(),
+            ) {
+                match i.checked_add(o) {
+                    Some(total) if total > max_total => {
+                        exceeded.push(format!("total_tokens={total} > cap={max_total}"));
+                    }
+                    None => {
+                        exceeded.push(format!("total_tokens=overflow > cap={max_total}"));
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        if let Some(max_bytes) = cap.max_bytes_written {
+            match &self.bytes_written {
+                MeteredValue::Observed { value } if *value > max_bytes => {
+                    exceeded.push(format!("bytes_written={value} > cap={max_bytes}"));
+                }
+                MeteredValue::Incomplete { partial_value, .. } if *partial_value > max_bytes => {
+                    exceeded.push(format!(
+                        "bytes_written>={partial_value} (incomplete) > cap={max_bytes}"
+                    ));
+                }
+                MeteredValue::Overflow { .. } => {
+                    exceeded.push(format!("bytes_written=overflow > cap={max_bytes}"));
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(max_cost) = cap.max_micro_cost_units
+            && let Some(ref cost) = self.micro_cost
+        {
+            match &cost.micro_units {
+                MeteredValue::Observed { value } if *value > max_cost => {
+                    exceeded.push(format!(
+                        "micro_cost={value}/{} > cap={max_cost}",
+                        cost.denominator
+                    ));
+                }
+                MeteredValue::Incomplete { partial_value, .. } if *partial_value > max_cost => {
+                    exceeded.push(format!(
+                        "micro_cost>={partial_value}/{} > cap={max_cost}",
+                        cost.denominator
+                    ));
+                }
+                MeteredValue::Overflow { .. } => {
+                    exceeded.push(format!("micro_cost=overflow > cap={max_cost}"));
+                }
+                _ => {}
+            }
+        }
+
+        if exceeded.is_empty() {
+            None
+        } else {
+            let summary = format!("RESOURCE_BUDGET_CAP_EXCEEDED: {}", exceeded.join(", "));
+            Some(BudgetCapEscalation {
+                exceeded_dimensions: exceeded,
+                action: cap.action,
+                summary,
+            })
+        }
+    }
+
+    /// Derive truthful aggregate completeness across all exact-integer counters.
+    pub fn completeness(&self) -> MeterCompleteness {
+        let u64_meters = [
+            &self.input_tokens,
+            &self.output_tokens,
+            &self.cached_input_tokens,
+            &self.reasoning_tokens,
+            &self.retry_waste_tokens,
+            &self.wall_clock_ms,
+            &self.sandbox_cpu_ms,
+            &self.tool_invocations,
+            &self.retry_count,
+        ];
+        let u128_meters = [&self.bytes_read, &self.bytes_written];
+
+        if u64_meters.iter().any(|m| m.is_overflow())
+            || u128_meters.iter().any(|m| m.is_overflow())
+            || self
+                .micro_cost
+                .as_ref()
+                .is_some_and(|c| c.micro_units.is_overflow())
+        {
+            return MeterCompleteness::Overflowed;
+        }
+        let all_complete = u64_meters.iter().all(|m| m.is_complete())
+            && u128_meters.iter().all(|m| m.is_complete())
+            && self
+                .micro_cost
+                .as_ref()
+                .is_none_or(|c| c.micro_units.is_complete());
+        if all_complete {
+            return MeterCompleteness::Complete;
+        }
+        let any_observed = u64_meters.iter().any(|m| {
+            matches!(
+                m,
+                MeteredValue::Observed { .. } | MeteredValue::Incomplete { .. }
+            )
+        }) || u128_meters.iter().any(|m| {
+            matches!(
+                m,
+                MeteredValue::Observed { .. } | MeteredValue::Incomplete { .. }
+            )
+        });
+        if any_observed {
+            MeterCompleteness::Incomplete
+        } else {
+            MeterCompleteness::Unobserved
+        }
+    }
+
+    /// Finalize into a digest-bound [`ResourceMeterReceipt`].
+    pub fn finalize_receipt(&self, budget_cap: Option<&ResourceBudgetCap>) -> ResourceMeterReceipt {
+        let escalation = budget_cap.and_then(|c| self.evaluate_budget_cap(c));
+        let mut receipt = ResourceMeterReceipt {
+            schema_version: RESOURCE_METER_RECEIPT_SCHEMA_VERSION.to_string(),
+            receipt_id: format!("rmr_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            run_id: self.run_id.clone(),
+            custody: self.custody.clone(),
+            commit_sha: self.commit_sha.clone(),
+            branch: self.branch.clone(),
+            tag: self.tag.clone(),
+            model_id: self.model_id.clone(),
+            provider_id: self.provider_id.clone(),
+            input_tokens: self.input_tokens.clone(),
+            output_tokens: self.output_tokens.clone(),
+            cached_input_tokens: self.cached_input_tokens.clone(),
+            reasoning_tokens: self.reasoning_tokens.clone(),
+            retry_waste_tokens: self.retry_waste_tokens.clone(),
+            wall_clock_ms: self.wall_clock_ms.clone(),
+            sandbox_cpu_ms: self.sandbox_cpu_ms.clone(),
+            bytes_read: self.bytes_read.clone(),
+            bytes_written: self.bytes_written.clone(),
+            tool_invocations: self.tool_invocations.clone(),
+            retry_count: self.retry_count.clone(),
+            micro_cost: self.micro_cost.clone(),
+            completeness: self.completeness(),
+            budget_escalation: escalation,
+            receipt_digest: String::new(),
+            recorded_at: Utc::now(),
+        };
+        receipt.receipt_digest = receipt.compute_digest();
+        receipt
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRequest {
     pub contract: ContractIdentity,
@@ -161,6 +1502,13 @@ pub struct RunRequest {
     pub correlation_id: CorrelationId,
     pub idempotency_key: IdempotencyKey,
     pub custody: CustodyBinding,
+    /// Optional upstream cross-repo input preconditions verified via Decapod before
+    /// `Executing` while keeping [`CustodyBinding`] strictly single-repository (#40).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cross_repo_preconditions: Vec<CrossRepoPrecondition>,
+    /// Optional exact-integer local resource budget cap for this run (#42).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_budget_cap: Option<ResourceBudgetCap>,
 }
 
 impl RunRequest {
@@ -178,7 +1526,27 @@ impl RunRequest {
             correlation_id,
             idempotency_key,
             custody,
+            cross_repo_preconditions: Vec::new(),
+            resource_budget_cap: None,
         }
+    }
+
+    pub fn with_cross_repo_precondition(mut self, precondition: CrossRepoPrecondition) -> Self {
+        self.cross_repo_preconditions.push(precondition);
+        self
+    }
+
+    pub fn with_cross_repo_preconditions(
+        mut self,
+        preconditions: Vec<CrossRepoPrecondition>,
+    ) -> Self {
+        self.cross_repo_preconditions = preconditions;
+        self
+    }
+
+    pub fn with_resource_budget_cap(mut self, cap: ResourceBudgetCap) -> Self {
+        self.resource_budget_cap = Some(cap);
+        self
     }
 
     pub fn validate(&self) -> Result<(), RunFailure> {
@@ -304,6 +1672,62 @@ pub trait DecapodControlPlane {
         custody: &CustodyEvidence,
         validation: &ValidationEvidence,
     ) -> Result<ProofEvidence, DecapodPortError>;
+
+    /// Optionally hydrate bounded, read-only Inquisition (`inquisition.handoff`,
+    /// `inquisition.impact`) and `sdlc_observations` capsules during `ContextResolved` (#40).
+    ///
+    /// Default returns `Ok(None)` so minimal/legacy control-plane mocks preserve
+    /// their exact event sequence while real adapters return explicit `Some(capsule)`
+    /// (with truthful `unavailable`/`stale` surfaces when optional RPCs are absent).
+    fn hydrate_inquisition_capsule(
+        &self,
+        _custody: &CustodyEvidence,
+        _context: &ContextEvidence,
+    ) -> Result<Option<InquisitionContextCapsule>, DecapodPortError> {
+        Ok(None)
+    }
+
+    /// Verify a single upstream [`CrossRepoPrecondition`] via Decapod BEFORE `Executing` (#40).
+    ///
+    /// Fail-closed default: returns explicit `Abstained` (NEVER defaults to allow).
+    fn verify_cross_repo_precondition(
+        &self,
+        _custody: &CustodyEvidence,
+        precondition: &CrossRepoPrecondition,
+    ) -> Result<CrossRepoPreconditionOutcome, DecapodPortError> {
+        Ok(CrossRepoPreconditionOutcome::Abstained {
+            precondition: precondition.clone(),
+            code: "CROSS_REPO_PRECONDITION_UNSUPPORTED".to_string(),
+            reason: "control-plane adapter does not implement cross-repo precondition verification"
+                .to_string(),
+        })
+    }
+
+    /// Emit a `decapod.handoff-envelope.v2` zero-transcript custody packet back through
+    /// Decapod RPCs on `Blocked`, `Failed`, or `Cancelled` runs (#40).
+    fn emit_handoff_envelope(
+        &self,
+        _custody: &CustodyEvidence,
+        envelope: &HandoffEnvelopeV2,
+    ) -> Result<HandoffEmissionReceipt, DecapodPortError> {
+        Ok(HandoffEmissionReceipt {
+            envelope_id: envelope.envelope_id.clone(),
+            envelope_digest: envelope.envelope_digest.clone(),
+            emitted_via_rpc: false,
+            rpc_op: "handoff.emit".to_string(),
+            note: "control-plane adapter retained handoff envelope locally without remote RPC"
+                .to_string(),
+        })
+    }
+
+    /// Record an exact-integer [`ResourceMeterReceipt`] back through Decapod (#42).
+    fn record_resource_meter(
+        &self,
+        _custody: &CustodyEvidence,
+        _receipt: &ResourceMeterReceipt,
+    ) -> Result<bool, DecapodPortError> {
+        Ok(false)
+    }
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -410,6 +1834,9 @@ pub struct GovernedInferenceRequest {
     pub correlation_id: CorrelationId,
     pub custody: CustodyEvidence,
     pub context: ContextEvidence,
+    /// Bounded read-only Inquisition context capsule (`grants_readiness == false`) (#40).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inquisition_capsule: Option<InquisitionContextCapsule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -848,7 +2275,8 @@ impl ResumeRequest {
             expected_interlock_ref: snapshot.blocked.as_ref().map(|reason| match reason {
                 BlockedReason::Interlock { reference, .. }
                 | BlockedReason::ApprovalPending { reference, .. }
-                | BlockedReason::ApprovalDenied { reference, .. } => reference.clone(),
+                | BlockedReason::ApprovalDenied { reference, .. }
+                | BlockedReason::CrossRepoPrecondition { reference, .. } => reference.clone(),
             }),
             consumed_approval_refs: Vec::new(),
             reconciliation: None,
@@ -976,6 +2404,26 @@ impl IdempotencyLedger {
                 .map_or("", WorkspaceRef::as_str)
                 .as_bytes(),
         );
+        for pre in &request.cross_repo_preconditions {
+            hasher.update(b"|xrepo:");
+            hasher.update(pre.upstream_repo_id.as_bytes());
+            hasher.update(b":");
+            hasher.update(pre.upstream_receipt_digest.as_bytes());
+            hasher.update(b":");
+            hasher.update(pre.correlation_id.as_bytes());
+            if let Some(ref sha) = pre.upstream_commit_sha {
+                hasher.update(b":sha:");
+                hasher.update(sha.as_bytes());
+            }
+            if let Some(ref art) = pre.artifact_ref {
+                hasher.update(b":art:");
+                hasher.update(art.as_bytes());
+            }
+            if let Some(ref chk) = pre.required_check {
+                hasher.update(b":chk:");
+                hasher.update(chk.as_bytes());
+            }
+        }
         format!("sha256:{:x}", hasher.finalize())
     }
 
@@ -1378,6 +2826,11 @@ pub enum BlockedReason {
         reference: ApprovalInterlockRef,
         remediation: Remediation,
     },
+    CrossRepoPrecondition {
+        reference: ApprovalInterlockRef,
+        upstream_repo_id: String,
+        remediation: Remediation,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1409,6 +2862,24 @@ pub struct RunSnapshot {
     pub poison: Option<PoisonRecord>,
     #[serde(default)]
     pub attempt_count: u32,
+    /// Bounded read-only Inquisition context capsule hydrated during `ContextResolved` (#40).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inquisition_capsule: Option<InquisitionContextCapsule>,
+    /// Evaluation of optional cross-repo preconditions verified before `Executing` (#40).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cross_repo_preconditions: Option<CrossRepoPreconditionEvaluation>,
+    /// Zero-transcript custody handoff envelope emitted on `Blocked`/`Failed`/`Cancelled` (#40).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_envelope: Option<HandoffEnvelopeV2>,
+    /// Structured receipt from emitting the handoff envelope via Decapod RPC (#40).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_emission_receipt: Option<HandoffEmissionReceipt>,
+    /// Rejected hypotheses captured across blocked/failed attempts (#40).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected_hypotheses: Vec<RejectedHypothesisRecord>,
+    /// Exact-integer resource metering receipt bound to custody and revision (#42).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_meter: Option<ResourceMeterReceipt>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1485,6 +2956,34 @@ impl RunOutcome {
                     remediation: Some(remediation.clone()),
                     can_resume_independently: false,
                 },
+                Some(BlockedReason::CrossRepoPrecondition {
+                    reference,
+                    remediation,
+                    ..
+                }) => {
+                    let has_conflicts = snapshot
+                        .cross_repo_preconditions
+                        .as_ref()
+                        .is_some_and(|e| e.has_conflicts);
+                    let only_abstentions =
+                        snapshot.cross_repo_preconditions.as_ref().is_some_and(|e| {
+                            e.has_abstentions
+                                && !e.has_conflicts
+                                && !e.outcomes.iter().any(|o| {
+                                    matches!(o, CrossRepoPreconditionOutcome::Failed { .. })
+                                })
+                        });
+                    EscalationOutcome {
+                        disposition: EscalationDisposition::Blocked,
+                        actionable_missing_authority: false,
+                        terminal_blocker: !only_abstentions || has_conflicts,
+                        unresolved_decision_ref: Some(reference.clone()),
+                        remediation: Some(remediation.clone()),
+                        can_resume_independently: only_abstentions
+                            && snapshot.state != RunState::HandedOff
+                            && snapshot.poison.is_none(),
+                    }
+                }
                 None => EscalationOutcome {
                     disposition: EscalationDisposition::Blocked,
                     actionable_missing_authority: false,
@@ -2124,7 +3623,8 @@ where
             approval_ref: snapshot.blocked.as_ref().map(|reason| match reason {
                 BlockedReason::Interlock { reference, .. }
                 | BlockedReason::ApprovalPending { reference, .. }
-                | BlockedReason::ApprovalDenied { reference, .. } => reference.clone(),
+                | BlockedReason::ApprovalDenied { reference, .. }
+                | BlockedReason::CrossRepoPrecondition { reference, .. } => reference.clone(),
             }),
             approval_evidence_ref: snapshot
                 .approval
@@ -2149,24 +3649,36 @@ where
         resume_request: Option<&ResumeRequest>,
         cancel: &CancellationToken,
     ) -> Result<RunOutcome, RunError> {
+        let pipeline_started = Instant::now();
         // 1. Fresh authoritative custody readback.
         let custody = match Self::read_custody_bounded(ctx, &mut session, cancel)? {
             StepResult::Ok(custody) => custody,
-            StepResult::Done(outcome) => return Ok(*outcome),
+            StepResult::Done(outcome) => {
+                return Ok(Self::attach_handoff_and_meter(
+                    ctx.control_plane,
+                    *outcome,
+                    pipeline_started,
+                ));
+            }
         };
         if let Err(failure) = Self::verify_custody_evidence_matches_binding(
             &session.snapshot.request.custody,
             &custody,
         ) {
-            return session.finish_failure(
+            let outcome = session.finish_failure(
                 WorkClass::ControlPlaneRead,
                 ErrorDisposition::Permanent,
                 failure,
                 ctx.poison_policy,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
         if !custody.workspace_allowed {
-            return session.finish_failure(
+            let outcome = session.finish_failure(
                 WorkClass::ControlPlaneRead,
                 ErrorDisposition::Permanent,
                 RunFailure::Custody {
@@ -2179,24 +3691,40 @@ where
                     )),
                 },
                 ctx.poison_policy,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
 
         if cancel.is_cancelled() {
             session.snapshot.custody = Some(custody);
-            return session.finish_cancelled(
+            let outcome = session.finish_cancelled(
                 CancellationStage::Custody,
                 cancel
                     .reason()
                     .unwrap_or_else(|| "cancelled after custody validation".to_string()),
                 CancellationRaceOutcome::CancelledBeforeEffect,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
 
         // 2. Fresh authoritative context readback.
         let context = match Self::read_context_bounded(ctx, &mut session, &custody, cancel)? {
             StepResult::Ok(context) => context,
-            StepResult::Done(outcome) => return Ok(*outcome),
+            StepResult::Done(outcome) => {
+                return Ok(Self::attach_handoff_and_meter(
+                    ctx.control_plane,
+                    *outcome,
+                    pipeline_started,
+                ));
+            }
         };
 
         session.snapshot.custody = Some(custody.clone());
@@ -2204,14 +3732,172 @@ where
         session.transition(RunState::ContextResolved)?;
         session.emit_state(RunState::ContextResolved)?;
 
+        // 2b. Optional bounded read-only Inquisition context capsule hydration (#40).
+        // `grants_readiness == false` is strictly enforced fail-closed; unavailable optional
+        // surfaces stay honestly `unavailable` / `stale`.
+        match ctx
+            .control_plane
+            .hydrate_inquisition_capsule(&custody, &context)
+        {
+            Ok(Some(capsule)) => {
+                if capsule.grants_readiness
+                    || capsule.handoff.grants_readiness
+                    || capsule.impact.grants_readiness
+                    || capsule.sdlc_observations.iter().any(|o| o.grants_readiness)
+                {
+                    let failure = RunFailure::Context {
+                        reason: "READINESS_ESCALATION_DENIED: Inquisition context capsule attempted to claim grants_readiness=true".to_string(),
+                        remediation: Some(Remediation::new(
+                            "ensure Decapod Inquisition context capsules strictly enforce grants_readiness=false",
+                        )),
+                    };
+                    let outcome = session.finish_failure(
+                        WorkClass::ControlPlaneRead,
+                        ErrorDisposition::Permanent,
+                        failure,
+                        ctx.poison_policy,
+                    )?;
+                    return Ok(Self::attach_handoff_and_meter(
+                        ctx.control_plane,
+                        outcome,
+                        pipeline_started,
+                    ));
+                }
+                session.snapshot.inquisition_capsule = Some(capsule.clone());
+                session.emit_activity(
+                    EventKind::activity("inquisition_hydrated"),
+                    serde_json::json!({
+                        "capsule_digest": capsule.capsule_digest,
+                        "freshness": capsule.freshness,
+                        "grants_readiness": false,
+                        "unavailable_surfaces": capsule.unavailable_surfaces,
+                        "sdlc_observation_count": capsule.sdlc_observations.len(),
+                    }),
+                )?;
+            }
+            Ok(None) => {}
+            Err(err) => {
+                let fallback = InquisitionContextCapsule::unavailable(
+                    None,
+                    format!("inquisition hydration unavailable: {err}"),
+                );
+                session.snapshot.inquisition_capsule = Some(fallback.clone());
+                session.emit_activity(
+                    EventKind::activity("inquisition_hydrated"),
+                    serde_json::json!({
+                        "capsule_digest": fallback.capsule_digest,
+                        "freshness": fallback.freshness,
+                        "grants_readiness": false,
+                        "unavailable_surfaces": fallback.unavailable_surfaces,
+                    }),
+                )?;
+            }
+        }
+
         if cancel.is_cancelled() {
-            return session.finish_cancelled(
+            let outcome = session.finish_cancelled(
                 CancellationStage::Context,
                 cancel
                     .reason()
                     .unwrap_or_else(|| "cancelled after context resolution".to_string()),
                 CancellationRaceOutcome::CancelledBeforeEffect,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
+        }
+
+        // 2c. Optional cross-repo input preconditions verified via Decapod BEFORE Executing (#40).
+        // CustodyBinding remains strictly single-repository; abstentions/conflicts NEVER default to allow.
+        if !session.snapshot.request.cross_repo_preconditions.is_empty() {
+            let preconditions = session.snapshot.request.cross_repo_preconditions.clone();
+            let evaluation = evaluate_cross_repo_preconditions(&preconditions, |pre| {
+                ctx.control_plane
+                    .verify_cross_repo_precondition(&custody, pre)
+            });
+            session.snapshot.cross_repo_preconditions = Some(evaluation.clone());
+            session.emit_activity(
+                EventKind::activity("cross_repo_preconditions_evaluated"),
+                serde_json::json!({
+                    "all_satisfied": evaluation.all_satisfied,
+                    "has_conflicts": evaluation.has_conflicts,
+                    "has_abstentions": evaluation.has_abstentions,
+                    "grants_downstream_authority": false,
+                    "count": evaluation.outcomes.len(),
+                }),
+            )?;
+            if !evaluation.all_satisfied {
+                let (upstream_repo_id, code, reason) = evaluation
+                    .outcomes
+                    .iter()
+                    .find_map(|o| match o {
+                        CrossRepoPreconditionOutcome::Conflict {
+                            precondition,
+                            code,
+                            reason,
+                            ..
+                        }
+                        | CrossRepoPreconditionOutcome::Failed {
+                            precondition,
+                            code,
+                            reason,
+                        }
+                        | CrossRepoPreconditionOutcome::Abstained {
+                            precondition,
+                            code,
+                            reason,
+                        } => Some((
+                            precondition.upstream_repo_id.clone(),
+                            code.clone(),
+                            reason.clone(),
+                        )),
+                        CrossRepoPreconditionOutcome::Verified { .. } => None,
+                    })
+                    .unwrap_or_else(|| {
+                        (
+                            "unknown".to_string(),
+                            "CROSS_REPO_PRECONDITION_UNSATISFIED".to_string(),
+                            "one or more cross-repo preconditions were not verified".to_string(),
+                        )
+                    });
+                session
+                    .snapshot
+                    .rejected_hypotheses
+                    .push(RejectedHypothesisRecord {
+                        hypothesis_id: format!(
+                            "hyp_{}",
+                            ulid::Ulid::new().to_string().to_lowercase()
+                        ),
+                        summary: format!(
+                            "Proceed to Executing with cross-repo precondition on `{upstream_repo_id}`"
+                        ),
+                        failure_reason: format!("{code}: {reason}"),
+                        evidence_refs: preconditions
+                            .iter()
+                            .map(CrossRepoPrecondition::canonical_xrepo_ref)
+                            .collect(),
+                        recorded_at: Utc::now(),
+                    });
+                let reference = ApprovalInterlockRef::new(format!(
+                    "xrepo:precondition:{code}:{upstream_repo_id}"
+                ))
+                .unwrap_or_else(|_| {
+                    ApprovalInterlockRef::new("xrepo:precondition:unsatisfied")
+                        .expect("non-empty ref")
+                });
+                let outcome = session.finish_blocked(BlockedReason::CrossRepoPrecondition {
+                    reference,
+                    upstream_repo_id,
+                    remediation: Remediation::new(format!("{code}: {reason}")),
+                })?;
+                return Ok(Self::attach_handoff_and_meter(
+                    ctx.control_plane,
+                    outcome,
+                    pipeline_started,
+                ));
+            }
         }
 
         // 3. Fresh authoritative interlock evaluation.
@@ -2227,10 +3913,15 @@ where
             remediation,
         } = &interlocks
         {
-            return session.finish_blocked(BlockedReason::Interlock {
+            let outcome = session.finish_blocked(BlockedReason::Interlock {
                 reference: reference.clone(),
                 remediation: remediation.clone(),
-            });
+            })?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
 
         if let InterlockDecision::Allow { advisory } = interlocks {
@@ -2342,30 +4033,45 @@ where
                 reference,
                 remediation,
             } => {
-                return session.finish_blocked(BlockedReason::ApprovalPending {
+                let outcome = session.finish_blocked(BlockedReason::ApprovalPending {
                     reference,
                     remediation,
-                });
+                })?;
+                return Ok(Self::attach_handoff_and_meter(
+                    ctx.control_plane,
+                    outcome,
+                    pipeline_started,
+                ));
             }
             ApprovalStatus::Denied {
                 reference,
                 remediation,
             } => {
-                return session.finish_blocked(BlockedReason::ApprovalDenied {
+                let outcome = session.finish_blocked(BlockedReason::ApprovalDenied {
                     reference,
                     remediation,
-                });
+                })?;
+                return Ok(Self::attach_handoff_and_meter(
+                    ctx.control_plane,
+                    outcome,
+                    pipeline_started,
+                ));
             }
         }
 
         if cancel.is_cancelled() {
-            return session.finish_cancelled(
+            let outcome = session.finish_cancelled(
                 CancellationStage::Approval,
                 cancel
                     .reason()
                     .unwrap_or_else(|| "cancelled before inference".to_string()),
                 CancellationRaceOutcome::CancelledBeforeEffect,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
 
         session.transition(RunState::Executing)?;
@@ -2385,7 +4091,13 @@ where
             let inferred = match Self::infer_bounded(ctx, &mut session, &custody, &context, cancel)?
             {
                 StepResult::Ok(proposal) => proposal,
-                StepResult::Done(outcome) => return Ok(*outcome),
+                StepResult::Done(outcome) => {
+                    return Ok(Self::attach_handoff_and_meter(
+                        ctx.control_plane,
+                        *outcome,
+                        pipeline_started,
+                    ));
+                }
             };
             session.snapshot.proposal = Some(inferred.clone());
             session.emit_activity(
@@ -2393,13 +4105,18 @@ where
                 serde_json::json!({ "proposal_ref": inferred.reference }),
             )?;
             if cancel.is_cancelled() {
-                return session.finish_cancelled(
+                let outcome = session.finish_cancelled(
                     CancellationStage::Inference,
                     cancel.reason().unwrap_or_else(|| {
                         "cancelled after provider proposal committed".to_string()
                     }),
                     CancellationRaceOutcome::RacedAfterEffectCommitted,
-                );
+                )?;
+                return Ok(Self::attach_handoff_and_meter(
+                    ctx.control_plane,
+                    outcome,
+                    pipeline_started,
+                ));
             }
             inferred
         };
@@ -2412,11 +4129,17 @@ where
             match Self::validate_bounded(ctx, &mut session, &custody, &context, &proposal, cancel)?
             {
                 StepResult::Ok(validation) => validation,
-                StepResult::Done(outcome) => return Ok(*outcome),
+                StepResult::Done(outcome) => {
+                    return Ok(Self::attach_handoff_and_meter(
+                        ctx.control_plane,
+                        *outcome,
+                        pipeline_started,
+                    ));
+                }
             };
         session.snapshot.validation = Some(validation.clone());
         if !validation.passed {
-            return session.finish_failure(
+            let outcome = session.finish_failure(
                 WorkClass::Validation,
                 ErrorDisposition::Permanent,
                 RunFailure::Validation {
@@ -2427,28 +4150,44 @@ where
                     )),
                 },
                 ctx.poison_policy,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
 
         if cancel.is_cancelled() {
-            return session.finish_cancelled(
+            let outcome = session.finish_cancelled(
                 CancellationStage::Validation,
                 cancel
                     .reason()
                     .unwrap_or_else(|| "cancelled after validation evidence recorded".to_string()),
                 CancellationRaceOutcome::RacedAfterEffectCommitted,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
 
         // 7. Authoritative proof acquisition.
         let proof =
             match Self::obtain_proof_bounded(ctx, &mut session, &custody, &validation, cancel)? {
                 StepResult::Ok(proof) => proof,
-                StepResult::Done(outcome) => return Ok(*outcome),
+                StepResult::Done(outcome) => {
+                    return Ok(Self::attach_handoff_and_meter(
+                        ctx.control_plane,
+                        *outcome,
+                        pipeline_started,
+                    ));
+                }
             };
         session.snapshot.proof = Some(proof.clone());
         if !proof.backed {
-            return session.finish_failure(
+            let outcome = session.finish_failure(
                 WorkClass::Proof,
                 ErrorDisposition::Permanent,
                 RunFailure::Proof {
@@ -2459,23 +4198,229 @@ where
                     )),
                 },
                 ctx.poison_policy,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
 
         if cancel.is_cancelled() {
-            return session.finish_cancelled(
+            let outcome = session.finish_cancelled(
                 CancellationStage::Proof,
                 cancel
                     .reason()
                     .unwrap_or_else(|| "cancelled after proof evidence recorded".to_string()),
                 CancellationRaceOutcome::RacedAfterEffectCommitted,
-            );
+            )?;
+            return Ok(Self::attach_handoff_and_meter(
+                ctx.control_plane,
+                outcome,
+                pipeline_started,
+            ));
         }
 
         session.snapshot.failure = None;
         session.transition(RunState::Ready)?;
         session.emit_state(RunState::Ready)?;
-        Ok(RunOutcome::Ready(session.snapshot))
+        Ok(Self::attach_handoff_and_meter(
+            ctx.control_plane,
+            RunOutcome::Ready(session.snapshot),
+            pipeline_started,
+        ))
+    }
+
+    fn attach_handoff_and_meter(
+        control_plane: &C,
+        mut outcome: RunOutcome,
+        started: Instant,
+    ) -> RunOutcome {
+        let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let is_non_ready_terminal = matches!(
+            outcome,
+            RunOutcome::Blocked(_) | RunOutcome::Failed(_) | RunOutcome::Cancelled(_)
+        );
+
+        let snapshot = match &mut outcome {
+            RunOutcome::Ready(s)
+            | RunOutcome::Blocked(s)
+            | RunOutcome::Failed(s)
+            | RunOutcome::Cancelled(s)
+            | RunOutcome::HandedOff { snapshot: s, .. } => s,
+        };
+
+        // 1. Emit exact-integer ResourceMeterReceipt bound to CustodyBinding (#42).
+        let mut meter = ResourceMeterAccumulator::new(
+            snapshot.request.run_id.as_str(),
+            snapshot.request.custody.clone(),
+            "governed_provider_turn",
+            "governed_run_engine",
+        );
+        meter.record_wall_clock_ms(elapsed_ms);
+        for _ in 0..snapshot.retry_history.len() {
+            meter.record_retry();
+        }
+        let receipt = meter.finalize_receipt(snapshot.request.resource_budget_cap.as_ref());
+        if let Some(ref custody) = snapshot.custody {
+            let _ = control_plane.record_resource_meter(custody, &receipt);
+        }
+        snapshot.resource_meter = Some(receipt);
+
+        // 2. On Blocked / Failed / Cancelled runs, emit decapod.handoff-envelope.v2
+        //    zero-transcript custody packet + rejected-hypothesis records back through
+        //    Decapod RPCs (#40).
+        if is_non_ready_terminal {
+            let terminal_state = match snapshot.state {
+                RunState::Blocked => "blocked",
+                RunState::Failed => "failed",
+                RunState::Cancelled => "cancelled",
+                _ => "interrupted",
+            };
+            let mut evidence_refs = Vec::new();
+            if let Some(ref c) = snapshot.custody {
+                evidence_refs.push(c.receipt.as_str().to_string());
+            }
+            if let Some(ref ctx_ev) = snapshot.context {
+                evidence_refs.push(ctx_ev.reference.as_str().to_string());
+            }
+            if let Some(ref val) = snapshot.validation {
+                evidence_refs.push(val.reference.as_str().to_string());
+            }
+            if let Some(ref prf) = snapshot.proof {
+                evidence_refs.push(prf.reference.as_str().to_string());
+            }
+            let mut open_obligations = Vec::new();
+            if let Some(ref blocked) = snapshot.blocked {
+                match blocked {
+                    BlockedReason::Interlock {
+                        reference,
+                        remediation,
+                    }
+                    | BlockedReason::ApprovalPending {
+                        reference,
+                        remediation,
+                    }
+                    | BlockedReason::ApprovalDenied {
+                        reference,
+                        remediation,
+                    }
+                    | BlockedReason::CrossRepoPrecondition {
+                        reference,
+                        remediation,
+                        ..
+                    } => {
+                        evidence_refs.push(reference.as_str().to_string());
+                        open_obligations.push(redact_secrets(&remediation.action));
+                    }
+                }
+            }
+            if let Some(ref failure) = snapshot.failure {
+                if let Some(rem) = failure.remediation() {
+                    open_obligations.push(redact_secrets(&rem.action));
+                }
+                if snapshot.rejected_hypotheses.is_empty() {
+                    snapshot.rejected_hypotheses.push(RejectedHypothesisRecord {
+                        hypothesis_id: format!(
+                            "hyp_{}",
+                            ulid::Ulid::new().to_string().to_lowercase()
+                        ),
+                        summary: format!(
+                            "Attempted governed execution for {}",
+                            snapshot.request.intent_id
+                        ),
+                        failure_reason: redact_secrets(&format!("{failure:?}")),
+                        evidence_refs: evidence_refs.clone(),
+                        recorded_at: Utc::now(),
+                    });
+                }
+            }
+            let mut unresolved_assumptions = Vec::new();
+            let mut consumed_capsule_digests = Vec::new();
+            if let Some(ref cap) = snapshot.inquisition_capsule {
+                consumed_capsule_digests.push(cap.capsule_digest.clone());
+                unresolved_assumptions.extend(cap.handoff.epistemic_unknowns.iter().cloned());
+                open_obligations.extend(cap.handoff.open_obligations.iter().cloned());
+            }
+            let repo_id = snapshot
+                .custody
+                .as_ref()
+                .map(|c| c.repository.as_str().to_string())
+                .or_else(|| {
+                    snapshot
+                        .request
+                        .custody
+                        .repository
+                        .as_ref()
+                        .map(|r| r.as_str().to_string())
+                })
+                .unwrap_or_else(|| "unknown-repo".to_string());
+            let commit_sha = snapshot
+                .inquisition_capsule
+                .as_ref()
+                .and_then(|c| c.anchor.as_ref())
+                .map(|a| a.commit_sha.clone());
+            let envelope = HandoffEnvelopeV2 {
+                schema_version: HANDOFF_ENVELOPE_V2_SCHEMA_VERSION.to_string(),
+                envelope_id: format!("hndv2_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                run_id: snapshot.request.run_id.as_str().to_string(),
+                intent_id: snapshot.request.intent_id.as_str().to_string(),
+                correlation_id: snapshot.request.correlation_id.as_str().to_string(),
+                converged_intent: snapshot.request.intent_id.as_str().to_string(),
+                terminal_state: terminal_state.to_string(),
+                repo_id,
+                branch: snapshot
+                    .custody
+                    .as_ref()
+                    .map(|c| c.workspace.as_str().to_string()),
+                commit_sha,
+                base_sha: None,
+                task_id: snapshot
+                    .custody
+                    .as_ref()
+                    .map(|c| c.task.as_str().to_string())
+                    .or_else(|| {
+                        snapshot
+                            .request
+                            .custody
+                            .task
+                            .as_ref()
+                            .map(|t| t.as_str().to_string())
+                    }),
+                work_unit_id: snapshot
+                    .custody
+                    .as_ref()
+                    .map(|c| c.work_unit.as_str().to_string())
+                    .or_else(|| {
+                        snapshot
+                            .request
+                            .custody
+                            .work_unit
+                            .as_ref()
+                            .map(|w| w.as_str().to_string())
+                    }),
+                lease_generation: None,
+                evidence_refs,
+                unresolved_assumptions,
+                open_obligations,
+                rejected_hypotheses: snapshot.rejected_hypotheses.clone(),
+                consumed_capsule_digests,
+                raw_transcript_included: false,
+                grants_readiness: false,
+                envelope_digest: String::new(),
+                created_at: Utc::now(),
+            };
+            if let Ok(finalized) = envelope.finalize() {
+                if let Some(ref custody) = snapshot.custody
+                    && let Ok(emission) = control_plane.emit_handoff_envelope(custody, &finalized)
+                {
+                    snapshot.handoff_emission_receipt = Some(emission);
+                }
+                snapshot.handoff_envelope = Some(finalized);
+            }
+        }
+
+        outcome
     }
 
     fn read_custody_bounded(
@@ -2714,6 +4659,7 @@ where
                 correlation_id: session.snapshot.request.correlation_id.clone(),
                 custody: custody.clone(),
                 context: context.clone(),
+                inquisition_capsule: session.snapshot.inquisition_capsule.clone(),
             };
             match ctx.provider.infer(inference_request) {
                 Ok(proposal) => return Ok(StepResult::Ok(proposal)),
@@ -3014,7 +4960,8 @@ where
             let actual_interlock = match blocked {
                 BlockedReason::Interlock { reference, .. }
                 | BlockedReason::ApprovalPending { reference, .. }
-                | BlockedReason::ApprovalDenied { reference, .. } => reference,
+                | BlockedReason::ApprovalDenied { reference, .. }
+                | BlockedReason::CrossRepoPrecondition { reference, .. } => reference,
             };
             if expected_interlock != actual_interlock {
                 return Err(RunFailure::InvalidRequest {
@@ -3141,7 +5088,8 @@ where
             approval_ref: snapshot.blocked.as_ref().map(|reason| match reason {
                 BlockedReason::Interlock { reference, .. }
                 | BlockedReason::ApprovalPending { reference, .. }
-                | BlockedReason::ApprovalDenied { reference, .. } => reference.clone(),
+                | BlockedReason::ApprovalDenied { reference, .. }
+                | BlockedReason::CrossRepoPrecondition { reference, .. } => reference.clone(),
             }),
             approval_evidence_ref: snapshot
                 .approval
@@ -3194,6 +5142,12 @@ where
             cancellation: None,
             poison: None,
             attempt_count: 1,
+            inquisition_capsule: None,
+            cross_repo_preconditions: None,
+            handoff_envelope: None,
+            handoff_emission_receipt: None,
+            rejected_hypotheses: Vec::new(),
+            resource_meter: None,
         };
         Ok(RunOutcome::Failed(snapshot))
     }
@@ -3242,6 +5196,12 @@ impl<'a> RunSession<'a> {
                 cancellation: None,
                 poison: None,
                 attempt_count: 0,
+                inquisition_capsule: None,
+                cross_repo_preconditions: None,
+                handoff_envelope: None,
+                handoff_emission_receipt: None,
+                rejected_hypotheses: Vec::new(),
+                resource_meter: None,
             },
             sequence: 0,
             source,
@@ -3326,7 +5286,8 @@ impl<'a> RunSession<'a> {
             approval_ref: self.snapshot.blocked.as_ref().map(|reason| match reason {
                 BlockedReason::Interlock { reference, .. }
                 | BlockedReason::ApprovalPending { reference, .. }
-                | BlockedReason::ApprovalDenied { reference, .. } => reference.clone(),
+                | BlockedReason::ApprovalDenied { reference, .. }
+                | BlockedReason::CrossRepoPrecondition { reference, .. } => reference.clone(),
             }),
             approval_evidence_ref: self
                 .snapshot

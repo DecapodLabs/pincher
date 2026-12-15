@@ -35,6 +35,24 @@ pub const MODEL_CATALOG_SCHEMA_VERSION: &str = "pincher.model_catalog.v1";
 /// Canonical schema version for structured local repository initialization receipts (#16).
 pub const INIT_REPO_RECEIPT_SCHEMA_VERSION: &str = "pincher.init_repo.v1";
 
+/// Canonical schema version for bounded read-only Decapod Inquisition context capsules (#40).
+pub const INQUISITION_CAPSULE_SCHEMA_VERSION: &str = "decapod.inquisition-capsule.v1";
+
+/// Canonical schema version for zero-transcript custody handoff envelopes (#40).
+pub const HANDOFF_ENVELOPE_V2_SCHEMA_VERSION: &str = "decapod.handoff-envelope.v2";
+
+/// Maximum bounded serialized size (256 KiB) for a zero-transcript handoff envelope (#40).
+pub const MAX_HANDOFF_ENVELOPE_BYTES: usize = 256 * 1024;
+
+/// Maximum bounded SDLC observations retained in an Inquisition context capsule (#40).
+pub const MAX_INQUISITION_OBSERVATIONS: usize = 64;
+
+/// Maximum bounded characters rendered into an Inquisition orientation summary (#40).
+pub const MAX_INQUISITION_ORIENTATION_CHARS: usize = 4096;
+
+/// Explicit tag attached to stale or unlinked SDLC observations during context renewal (#40).
+pub const STALE_ORIENTATION_TAG: &str = "[STALE / ORIENTATION ONLY]";
+
 /// Maximum bounded event payload size persisted per observation line (64 KiB).
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 64 * 1024;
 
@@ -86,6 +104,12 @@ pub mod event_types {
     pub const PROGRESS_OBSERVED: &str = "progress.observed";
     pub const CONTEXT_RENEWED: &str = "context.renewed";
     pub const ASSESSMENT_OBSERVED: &str = "assessment.observed";
+    pub const INQUISITION_CAPSULE_HYDRATED: &str = "inquisition.capsule.hydrated";
+    pub const SDLC_FRESHNESS_CHECKED: &str = "sdlc.freshness.checked";
+    pub const CROSS_REPO_PRECONDITION_EVALUATED: &str = "cross_repo.precondition.evaluated";
+    pub const HANDOFF_ENVELOPE_EMITTED: &str = "handoff.envelope.emitted";
+    pub const RESOURCE_METER_RECORDED: &str = "resource.meter.recorded";
+    pub const TOOL_GUARD_AUDIT: &str = "tool.guard.audit";
 
     pub const ALL: &[&str] = &[
         INTENT_CREATED,
@@ -131,6 +155,12 @@ pub mod event_types {
         PROGRESS_OBSERVED,
         CONTEXT_RENEWED,
         ASSESSMENT_OBSERVED,
+        INQUISITION_CAPSULE_HYDRATED,
+        SDLC_FRESHNESS_CHECKED,
+        CROSS_REPO_PRECONDITION_EVALUATED,
+        HANDOFF_ENVELOPE_EMITTED,
+        RESOURCE_METER_RECORDED,
+        TOOL_GUARD_AUDIT,
     ];
 }
 
@@ -1480,7 +1510,7 @@ pub struct ProgressObservation {
     pub grants_readiness: bool,
 }
 
-/// Bounded context renewal snapshot emitted via `context.renewed` on resume (#33).
+/// Bounded context renewal snapshot emitted via `context.renewed` on resume (#33, #40).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextRenewalSnapshot {
     pub renewal_id: String,
@@ -1501,6 +1531,995 @@ pub struct ContextRenewalSnapshot {
     pub stale_context_rejected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale_reason: Option<String>,
+    /// Bounded read-only SDLC observations carried across renewal with explicit
+    /// `[STALE / ORIENTATION ONLY]` tagging for stale or unlinked entries (#40).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sdlc_observations: Vec<SdlcObservationEntry>,
+    /// Observation IDs tagged `[STALE / ORIENTATION ONLY]` during renewal (#40).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tagged_stale_observations: Vec<String>,
+}
+
+/// Truthful freshness classification for SDLC snapshots and Inquisition capsules (#40).
+/// Never fabricates `Fresh` when timestamps, revisions, or surfaces are missing/unavailable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SdlcFreshnessStatus {
+    Fresh,
+    Stale,
+    Missing,
+    Mismatch,
+    #[default]
+    Unavailable,
+}
+
+impl SdlcFreshnessStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fresh => "fresh",
+            Self::Stale => "stale",
+            Self::Missing => "missing",
+            Self::Mismatch => "mismatch",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
+    /// True when this freshness status MUST block unsafe silent transitions.
+    pub fn blocks_unsafe_transition(self) -> bool {
+        !matches!(self, Self::Fresh)
+    }
+}
+
+/// Exact repository revision anchor `(repo_id, commit_sha, hash_alg)` used for
+/// SDLC freshness verification (#40).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SdlcRevisionAnchor {
+    pub repo_id: String,
+    pub commit_sha: String,
+    #[serde(default = "default_git_hash_alg")]
+    pub hash_alg: String,
+}
+
+fn default_git_hash_alg() -> String {
+    "sha1".to_string()
+}
+
+impl SdlcRevisionAnchor {
+    pub fn new(
+        repo_id: impl Into<String>,
+        commit_sha: impl Into<String>,
+        hash_alg: impl Into<String>,
+    ) -> Self {
+        Self {
+            repo_id: repo_id.into(),
+            commit_sha: commit_sha.into(),
+            hash_alg: hash_alg.into(),
+        }
+    }
+
+    pub fn is_complete(&self) -> bool {
+        !self.repo_id.trim().is_empty()
+            && !self.commit_sha.trim().is_empty()
+            && !self.hash_alg.trim().is_empty()
+    }
+}
+
+/// Expected revision anchor and optional TTL window for verifying SDLC freshness (#40).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SdlcFreshnessExpectation {
+    pub expected_repo_id: String,
+    pub expected_commit_sha: String,
+    #[serde(default = "default_git_hash_alg")]
+    pub expected_hash_alg: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_ttl_seconds: Option<u64>,
+    pub evaluated_at: DateTime<Utc>,
+}
+
+/// Explicit, fail-closed outcome of SDLC freshness verification (#40).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SdlcFreshnessVerdict {
+    pub status: SdlcFreshnessStatus,
+    pub blocks_transition: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub age_seconds: Option<u64>,
+    pub reason: String,
+    pub expected_anchor: SdlcRevisionAnchor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_anchor: Option<SdlcRevisionAnchor>,
+}
+
+/// Verify an observed SDLC anchor and observation timestamp against an expected
+/// `(repo_id, commit_sha, hash_alg)` and optional TTL (#40).
+///
+/// Guarantees:
+/// - Missing or incomplete observed/expected anchors return `Missing` (`blocks_transition = true`).
+/// - Differing `repo_id`, `commit_sha`, or `hash_alg` return `Mismatch` (`blocks_transition = true`).
+/// - Missing `observed_at` when `max_ttl_seconds` is enforced returns `Missing` (`blocks_transition = true`).
+/// - Future timestamps beyond 60s skew or ages exceeding `max_ttl_seconds` return `Stale` (`blocks_transition = true`).
+/// - Only an exact `(repo_id, commit_sha, hash_alg)` match within TTL returns `Fresh` (`blocks_transition = false`).
+pub fn verify_sdlc_freshness(
+    observed_anchor: Option<&SdlcRevisionAnchor>,
+    observed_at: Option<DateTime<Utc>>,
+    expectation: &SdlcFreshnessExpectation,
+) -> SdlcFreshnessVerdict {
+    let expected_anchor = SdlcRevisionAnchor {
+        repo_id: expectation.expected_repo_id.trim().to_string(),
+        commit_sha: expectation.expected_commit_sha.trim().to_string(),
+        hash_alg: expectation.expected_hash_alg.trim().to_ascii_lowercase(),
+    };
+    if !expected_anchor.is_complete() {
+        return SdlcFreshnessVerdict {
+            status: SdlcFreshnessStatus::Missing,
+            blocks_transition: true,
+            age_seconds: None,
+            reason: "SDLC_FRESHNESS_MISSING: expected revision anchor (repo_id, commit_sha, hash_alg) is incomplete".to_string(),
+            expected_anchor,
+            observed_anchor: observed_anchor.cloned(),
+        };
+    }
+
+    let Some(obs_raw) = observed_anchor else {
+        return SdlcFreshnessVerdict {
+            status: SdlcFreshnessStatus::Missing,
+            blocks_transition: true,
+            age_seconds: None,
+            reason: "SDLC_FRESHNESS_MISSING: observed SDLC revision anchor is missing".to_string(),
+            expected_anchor,
+            observed_anchor: None,
+        };
+    };
+
+    let obs = SdlcRevisionAnchor {
+        repo_id: obs_raw.repo_id.trim().to_string(),
+        commit_sha: obs_raw.commit_sha.trim().to_string(),
+        hash_alg: obs_raw.hash_alg.trim().to_ascii_lowercase(),
+    };
+    if !obs.is_complete() {
+        return SdlcFreshnessVerdict {
+            status: SdlcFreshnessStatus::Missing,
+            blocks_transition: true,
+            age_seconds: None,
+            reason: "SDLC_FRESHNESS_MISSING: observed SDLC revision anchor has empty fields"
+                .to_string(),
+            expected_anchor,
+            observed_anchor: Some(obs),
+        };
+    }
+
+    if obs.repo_id != expected_anchor.repo_id {
+        return SdlcFreshnessVerdict {
+            status: SdlcFreshnessStatus::Mismatch,
+            blocks_transition: true,
+            age_seconds: None,
+            reason: format!(
+                "SDLC_ANCHOR_MISMATCH: observed repo_id `{}` does not match expected `{}`",
+                obs.repo_id, expected_anchor.repo_id
+            ),
+            expected_anchor,
+            observed_anchor: Some(obs),
+        };
+    }
+    if !obs.hash_alg.eq_ignore_ascii_case(&expected_anchor.hash_alg) {
+        return SdlcFreshnessVerdict {
+            status: SdlcFreshnessStatus::Mismatch,
+            blocks_transition: true,
+            age_seconds: None,
+            reason: format!(
+                "SDLC_ANCHOR_MISMATCH: observed hash_alg `{}` does not match expected `{}`",
+                obs.hash_alg, expected_anchor.hash_alg
+            ),
+            expected_anchor,
+            observed_anchor: Some(obs),
+        };
+    }
+    if !obs
+        .commit_sha
+        .eq_ignore_ascii_case(&expected_anchor.commit_sha)
+    {
+        return SdlcFreshnessVerdict {
+            status: SdlcFreshnessStatus::Mismatch,
+            blocks_transition: true,
+            age_seconds: None,
+            reason: format!(
+                "SDLC_ANCHOR_MISMATCH: observed commit_sha `{}` does not match expected `{}`",
+                obs.commit_sha, expected_anchor.commit_sha
+            ),
+            expected_anchor,
+            observed_anchor: Some(obs),
+        };
+    }
+
+    let age_seconds = if let Some(ts) = observed_at {
+        let delta = expectation.evaluated_at.signed_duration_since(ts);
+        let secs = delta.num_seconds();
+        if secs < -60 {
+            return SdlcFreshnessVerdict {
+                status: SdlcFreshnessStatus::Stale,
+                blocks_transition: true,
+                age_seconds: None,
+                reason: format!(
+                    "SDLC_FRESHNESS_CLOCK_SKEW: observed_at `{}` is {}s ahead of evaluated_at `{}`",
+                    ts.to_rfc3339(),
+                    -secs,
+                    expectation.evaluated_at.to_rfc3339()
+                ),
+                expected_anchor,
+                observed_anchor: Some(obs),
+            };
+        }
+        Some(secs.max(0) as u64)
+    } else {
+        None
+    };
+
+    if let Some(max_ttl) = expectation.max_ttl_seconds {
+        let Some(age) = age_seconds else {
+            return SdlcFreshnessVerdict {
+                status: SdlcFreshnessStatus::Missing,
+                blocks_transition: true,
+                age_seconds: None,
+                reason: format!(
+                    "SDLC_FRESHNESS_MISSING: observed_at timestamp is required to verify TTL ({max_ttl}s)"
+                ),
+                expected_anchor,
+                observed_anchor: Some(obs),
+            };
+        };
+        if age > max_ttl {
+            return SdlcFreshnessVerdict {
+                status: SdlcFreshnessStatus::Stale,
+                blocks_transition: true,
+                age_seconds: Some(age),
+                reason: format!(
+                    "SDLC_FRESHNESS_STALE: observation age {age}s exceeds TTL {max_ttl}s"
+                ),
+                expected_anchor,
+                observed_anchor: Some(obs),
+            };
+        }
+    }
+
+    SdlcFreshnessVerdict {
+        status: SdlcFreshnessStatus::Fresh,
+        blocks_transition: false,
+        age_seconds,
+        reason: "SDLC revision anchor and TTL verified fresh".to_string(),
+        expected_anchor,
+        observed_anchor: Some(obs),
+    }
+}
+
+/// Availability status for an individual read-only Decapod Inquisition surface (#40).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InquisitionSurfaceStatus {
+    Hydrated,
+    Stale,
+    #[default]
+    Unavailable,
+}
+
+/// Bounded read-only SDLC observation entry hydrated into an Inquisition capsule (#40).
+/// Strictly non-authoritative (`grants_readiness == false` enforced fail-closed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SdlcObservationEntry {
+    pub observation_id: String,
+    pub kind: String,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<SdlcRevisionAnchor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_seconds: Option<u64>,
+    #[serde(default)]
+    pub freshness: SdlcFreshnessStatus,
+    #[serde(default)]
+    pub linked_to_candidate: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orientation_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_refs: Vec<String>,
+    /// SDLC observations NEVER grant readiness or authorize transitions.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+impl SdlcObservationEntry {
+    /// Ensure stale or unlinked observations carry the explicit `[STALE / ORIENTATION ONLY]` tag.
+    pub fn apply_stale_orientation_tag(&mut self) {
+        self.grants_readiness = false;
+        let is_stale_or_unlinked =
+            !self.linked_to_candidate || self.freshness != SdlcFreshnessStatus::Fresh;
+        if is_stale_or_unlinked {
+            self.orientation_tag = Some(STALE_ORIENTATION_TAG.to_string());
+        } else {
+            self.orientation_tag = None;
+        }
+    }
+}
+
+/// Bounded read-only summary of a Decapod `inquisition.impact` response (#40).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct InquisitionImpactSummary {
+    #[serde(default)]
+    pub status: InquisitionSurfaceStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub impacted_targets: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unmapped_changed_paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blind_spots: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+    /// Impact summaries NEVER grant readiness.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+/// Bounded read-only summary of a Decapod `inquisition.handoff` response (#40).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct InquisitionHandoffSummary {
+    #[serde(default)]
+    pub status: InquisitionSurfaceStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub converged_intent: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected_alternatives: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub epistemic_unknowns: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_obligations: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+    /// Handoff summaries NEVER grant readiness.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+fn default_inquisition_capsule_schema_version() -> String {
+    INQUISITION_CAPSULE_SCHEMA_VERSION.to_string()
+}
+
+/// Bounded, read-only Inquisition-hydrated context capsule consumed during
+/// `ContextResolved` before provider inference (#40).
+///
+/// Invariants:
+/// - `grants_readiness == false` is strictly enforced (deserialization fails closed on `true`).
+/// - Unavailable optional Decapod Inquisition/SDLC surfaces are surfaced explicitly
+///   as `unavailable` / `stale` — NEVER fabricated as `fresh`.
+/// - Stale or unlinked `sdlc_observations` are explicitly tagged `[STALE / ORIENTATION ONLY]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InquisitionContextCapsule {
+    #[serde(default = "default_inquisition_capsule_schema_version")]
+    pub schema_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<SdlcRevisionAnchor>,
+    pub hydrated_at: DateTime<Utc>,
+    #[serde(default)]
+    pub freshness: SdlcFreshnessStatus,
+    #[serde(default)]
+    pub handoff: InquisitionHandoffSummary,
+    #[serde(default)]
+    pub impact: InquisitionImpactSummary,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sdlc_observations: Vec<SdlcObservationEntry>,
+    #[serde(default)]
+    pub truncated_observations: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_surfaces: Vec<String>,
+    #[serde(default)]
+    pub capsule_digest: String,
+    /// Inquisition context capsules NEVER grant readiness or widen authority.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+impl InquisitionContextCapsule {
+    /// Construct a truthful `Unavailable` capsule when optional Inquisition/SDLC
+    /// surfaces are absent or unsupported by the control plane.
+    pub fn unavailable(anchor: Option<SdlcRevisionAnchor>, reason: impl Into<String>) -> Self {
+        let reason_text = redact_secrets(&reason.into());
+        let mut capsule = Self {
+            schema_version: INQUISITION_CAPSULE_SCHEMA_VERSION.to_string(),
+            anchor,
+            hydrated_at: Utc::now(),
+            freshness: SdlcFreshnessStatus::Unavailable,
+            handoff: InquisitionHandoffSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some(reason_text.clone()),
+                grants_readiness: false,
+                ..Default::default()
+            },
+            impact: InquisitionImpactSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some(reason_text),
+                grants_readiness: false,
+                ..Default::default()
+            },
+            sdlc_observations: Vec::new(),
+            truncated_observations: 0,
+            unavailable_surfaces: vec![
+                "inquisition.handoff".to_string(),
+                "inquisition.impact".to_string(),
+                "sdlc_observations".to_string(),
+            ],
+            capsule_digest: String::new(),
+            grants_readiness: false,
+        };
+        capsule.capsule_digest = capsule.compute_digest();
+        capsule
+    }
+
+    /// Returns true if any carried SDLC observation is stale, missing, mismatched, or unlinked.
+    pub fn has_stale_or_mismatched_sdlc(&self) -> bool {
+        self.sdlc_observations
+            .iter()
+            .any(|o| o.freshness != SdlcFreshnessStatus::Fresh || !o.linked_to_candidate)
+    }
+
+    /// Compute a deterministic SHA-256 digest over canonical capsule fields.
+    pub fn compute_digest(&self) -> String {
+        let canonical = serde_json::json!({
+            "schema_version": &self.schema_version,
+            "anchor": &self.anchor,
+            "freshness": self.freshness,
+            "handoff": &self.handoff,
+            "impact": &self.impact,
+            "sdlc_observations": &self.sdlc_observations,
+            "truncated_observations": self.truncated_observations,
+            "unavailable_surfaces": &self.unavailable_surfaces,
+            "grants_readiness": false,
+        });
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.to_string().as_bytes());
+        format!("sha256:{:x}", hasher.finalize())
+    }
+
+    /// Reconcile the capsule and all carried `sdlc_observations` against an
+    /// expected `(repo_id, commit_sha, hash_alg)` anchor and optional TTL.
+    /// Tags every stale, mismatched, missing, or unlinked observation with
+    /// `[STALE / ORIENTATION ONLY]` and updates overall capsule freshness truthfully.
+    pub fn reconcile_freshness(
+        &mut self,
+        expectation: &SdlcFreshnessExpectation,
+    ) -> SdlcFreshnessVerdict {
+        self.grants_readiness = false;
+        self.handoff.grants_readiness = false;
+        self.impact.grants_readiness = false;
+
+        let mut any_obs_stale = false;
+        for obs in &mut self.sdlc_observations {
+            let obs_expectation = SdlcFreshnessExpectation {
+                expected_repo_id: expectation.expected_repo_id.clone(),
+                expected_commit_sha: expectation.expected_commit_sha.clone(),
+                expected_hash_alg: expectation.expected_hash_alg.clone(),
+                max_ttl_seconds: obs.ttl_seconds.or(expectation.max_ttl_seconds),
+                evaluated_at: expectation.evaluated_at,
+            };
+            let obs_verdict =
+                verify_sdlc_freshness(obs.anchor.as_ref(), obs.observed_at, &obs_expectation);
+            obs.freshness = obs_verdict.status;
+            obs.linked_to_candidate = obs_verdict.status == SdlcFreshnessStatus::Fresh;
+            obs.apply_stale_orientation_tag();
+            if obs.freshness != SdlcFreshnessStatus::Fresh {
+                any_obs_stale = true;
+            }
+        }
+
+        let mut verdict =
+            verify_sdlc_freshness(self.anchor.as_ref(), Some(self.hydrated_at), expectation);
+
+        let all_surfaces_unavailable = self.handoff.status == InquisitionSurfaceStatus::Unavailable
+            && self.impact.status == InquisitionSurfaceStatus::Unavailable
+            && self.sdlc_observations.is_empty();
+
+        if all_surfaces_unavailable {
+            self.freshness = SdlcFreshnessStatus::Unavailable;
+            verdict.status = SdlcFreshnessStatus::Unavailable;
+            verdict.blocks_transition = true;
+            verdict.reason = "SDLC_FRESHNESS_UNAVAILABLE: all Inquisition and SDLC observation surfaces are unavailable".to_string();
+        } else if verdict.status != SdlcFreshnessStatus::Fresh {
+            self.freshness = verdict.status;
+        } else if any_obs_stale
+            || self.handoff.status == InquisitionSurfaceStatus::Stale
+            || self.impact.status == InquisitionSurfaceStatus::Stale
+        {
+            self.freshness = SdlcFreshnessStatus::Stale;
+            verdict.status = SdlcFreshnessStatus::Stale;
+            verdict.blocks_transition = true;
+            verdict.reason = "SDLC_FRESHNESS_STALE: one or more Inquisition or SDLC observations are stale or unlinked to the candidate revision".to_string();
+        } else {
+            self.freshness = SdlcFreshnessStatus::Fresh;
+        }
+
+        self.capsule_digest = self.compute_digest();
+        verdict
+    }
+
+    /// Render a bounded, secret-redacted read-only orientation prompt summary.
+    /// Explicitly declares `grants_readiness=false` (NOT authorization) and tags
+    /// stale/unlinked observations with `[STALE / ORIENTATION ONLY]`.
+    pub fn to_bounded_orientation_text(&self) -> String {
+        let mut lines = vec![format!(
+            "Inquisition Context Capsule (READ-ONLY ORIENTATION — grants_readiness=false, NOT authorization): freshness={} digest={}",
+            self.freshness.as_str(),
+            self.capsule_digest
+        )];
+        if let Some(ref anchor) = self.anchor {
+            lines.push(format!(
+                "Anchor: repo={} commit={} alg={}",
+                redact_secrets(&anchor.repo_id),
+                redact_secrets(&anchor.commit_sha),
+                redact_secrets(&anchor.hash_alg),
+            ));
+        }
+        if !self.unavailable_surfaces.is_empty() {
+            lines.push(format!(
+                "Unavailable surfaces (unverified): {}",
+                self.unavailable_surfaces.join(", ")
+            ));
+        }
+        if self.handoff.status != InquisitionSurfaceStatus::Unavailable {
+            if let Some(ref intent) = self.handoff.converged_intent {
+                lines.push(format!(
+                    "Handoff converged intent: {}",
+                    redact_secrets(intent)
+                ));
+            }
+            if !self.handoff.rejected_alternatives.is_empty() {
+                let items: Vec<String> = self
+                    .handoff
+                    .rejected_alternatives
+                    .iter()
+                    .take(8)
+                    .map(|s| redact_secrets(s))
+                    .collect();
+                lines.push(format!("Rejected alternatives: {}", items.join("; ")));
+            }
+            if !self.handoff.epistemic_unknowns.is_empty() {
+                let items: Vec<String> = self
+                    .handoff
+                    .epistemic_unknowns
+                    .iter()
+                    .take(8)
+                    .map(|s| redact_secrets(s))
+                    .collect();
+                lines.push(format!("Epistemic unknowns: {}", items.join("; ")));
+            }
+            if !self.handoff.open_obligations.is_empty() {
+                let items: Vec<String> = self
+                    .handoff
+                    .open_obligations
+                    .iter()
+                    .take(8)
+                    .map(|s| redact_secrets(s))
+                    .collect();
+                lines.push(format!("Open obligations: {}", items.join("; ")));
+            }
+        }
+        if self.impact.status != InquisitionSurfaceStatus::Unavailable {
+            if !self.impact.impacted_targets.is_empty() {
+                let items: Vec<String> = self
+                    .impact
+                    .impacted_targets
+                    .iter()
+                    .take(16)
+                    .map(|s| redact_secrets(s))
+                    .collect();
+                lines.push(format!("Impacted targets: {}", items.join(", ")));
+            }
+            if !self.impact.unmapped_changed_paths.is_empty() {
+                let items: Vec<String> = self
+                    .impact
+                    .unmapped_changed_paths
+                    .iter()
+                    .take(16)
+                    .map(|s| redact_secrets(s))
+                    .collect();
+                lines.push(format!("Unmapped changed paths: {}", items.join(", ")));
+            }
+            if !self.impact.blind_spots.is_empty() {
+                let items: Vec<String> = self
+                    .impact
+                    .blind_spots
+                    .iter()
+                    .take(8)
+                    .map(|s| redact_secrets(s))
+                    .collect();
+                lines.push(format!("Blind spots: {}", items.join("; ")));
+            }
+        }
+        if !self.sdlc_observations.is_empty() {
+            lines.push(format!(
+                "SDLC observations ({}, truncated={}):",
+                self.sdlc_observations.len(),
+                self.truncated_observations
+            ));
+            for obs in self.sdlc_observations.iter().take(16) {
+                let tag_prefix = obs
+                    .orientation_tag
+                    .as_deref()
+                    .map(|t| format!("{t} "))
+                    .unwrap_or_default();
+                lines.push(format!(
+                    "- {tag_prefix}[{}:{}] {}",
+                    redact_secrets(&obs.kind),
+                    obs.freshness.as_str(),
+                    redact_secrets(&obs.summary)
+                ));
+            }
+        }
+        lines
+            .join("\n")
+            .chars()
+            .take(MAX_INQUISITION_ORIENTATION_CHARS)
+            .collect()
+    }
+}
+
+/// Tag stale or unlinked SDLC observations with `[STALE / ORIENTATION ONLY]`
+/// relative to the live candidate revision anchor (#40).
+pub fn tag_stale_sdlc_observations(
+    observations: &[SdlcObservationEntry],
+    expected_repo_id: Option<&str>,
+    live_commit_sha: Option<&str>,
+    expected_hash_alg: &str,
+    default_ttl_seconds: Option<u64>,
+    evaluated_at: DateTime<Utc>,
+) -> (Vec<SdlcObservationEntry>, Vec<String>) {
+    let mut out = Vec::with_capacity(observations.len().min(MAX_INQUISITION_OBSERVATIONS));
+    let mut tagged_ids = Vec::new();
+    let live_commit = live_commit_sha
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("");
+    let exp_repo = expected_repo_id.map(str::trim).filter(|s| !s.is_empty());
+
+    for obs in observations.iter().take(MAX_INQUISITION_OBSERVATIONS) {
+        let mut entry = obs.clone();
+        entry.grants_readiness = false;
+        if live_commit.is_empty() {
+            entry.linked_to_candidate = false;
+            if entry.freshness == SdlcFreshnessStatus::Fresh {
+                entry.freshness = SdlcFreshnessStatus::Stale;
+            }
+            entry.apply_stale_orientation_tag();
+            tagged_ids.push(entry.observation_id.clone());
+            out.push(entry);
+            continue;
+        }
+        let repo_id_for_check = exp_repo
+            .map(str::to_string)
+            .or_else(|| entry.anchor.as_ref().map(|a| a.repo_id.clone()))
+            .unwrap_or_default();
+        let expectation = SdlcFreshnessExpectation {
+            expected_repo_id: repo_id_for_check,
+            expected_commit_sha: live_commit.to_string(),
+            expected_hash_alg: expected_hash_alg.to_string(),
+            max_ttl_seconds: entry.ttl_seconds.or(default_ttl_seconds),
+            evaluated_at,
+        };
+        let verdict = verify_sdlc_freshness(entry.anchor.as_ref(), entry.observed_at, &expectation);
+        entry.freshness = verdict.status;
+        entry.linked_to_candidate = verdict.status == SdlcFreshnessStatus::Fresh;
+        entry.apply_stale_orientation_tag();
+        if entry.orientation_tag.is_some() {
+            tagged_ids.push(entry.observation_id.clone());
+        }
+        out.push(entry);
+    }
+    (out, tagged_ids)
+}
+
+/// Structured rejected-hypothesis record carried in `decapod.handoff-envelope.v2`
+/// so successor agents avoid repeating already-refuted approaches without needing
+/// raw chat transcripts (#40).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RejectedHypothesisRecord {
+    pub hypothesis_id: String,
+    pub summary: String,
+    pub failure_reason: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_refs: Vec<String>,
+    pub recorded_at: DateTime<Utc>,
+}
+
+fn deserialize_zero_transcript_flag<'de, D>(deserializer: D) -> std::result::Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = bool::deserialize(deserializer)?;
+    if val {
+        return Err(serde::de::Error::custom(
+            "TRANSCRIPT_BLOAT_DENIED: decapod.handoff-envelope.v2 must never embed raw chat transcripts",
+        ));
+    }
+    Ok(false)
+}
+
+fn default_handoff_envelope_v2_schema_version() -> String {
+    HANDOFF_ENVELOPE_V2_SCHEMA_VERSION.to_string()
+}
+
+/// Typed verification error returned when validating or replaying a
+/// `decapod.handoff-envelope.v2` zero-transcript custody packet (#40).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum HandoffVerificationError {
+    #[error("UNSUPPORTED_HANDOFF_SCHEMA: expected `{expected}`, got `{observed}`")]
+    UnsupportedSchema { expected: String, observed: String },
+    #[error("TRANSCRIPT_BLOAT_DENIED: {reason}")]
+    TranscriptBloatDenied { reason: String },
+    #[error("HANDOFF_ENVELOPE_OVERSIZED: {bytes} bytes exceeds maximum {max_bytes} bytes")]
+    Oversized { bytes: usize, max_bytes: usize },
+    #[error("HANDOFF_DIGEST_MISMATCH: expected `{expected}`, observed `{observed}`")]
+    DigestMismatch { expected: String, observed: String },
+    #[error("HANDOFF_INVALID_ENVELOPE: {reason}")]
+    InvalidEnvelope { reason: String },
+}
+
+/// Zero-transcript custody handoff packet (`decapod.handoff-envelope.v2`, #40).
+///
+/// Carries converged intent, evidence references, unresolved assumptions, open
+/// obligations, rejected hypotheses, and exact `(repo_id, branch, commit_sha)`
+/// custody anchors within a strict `< 256 KiB` bound with ZERO raw chat-transcript
+/// bloat and deterministic SHA-256 round-trip replay verification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandoffEnvelopeV2 {
+    #[serde(default = "default_handoff_envelope_v2_schema_version")]
+    pub schema_version: String,
+    pub envelope_id: String,
+    pub run_id: String,
+    pub intent_id: String,
+    pub correlation_id: String,
+    pub converged_intent: String,
+    pub terminal_state: String,
+    pub repo_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_unit_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease_generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_refs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unresolved_assumptions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_obligations: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected_hypotheses: Vec<RejectedHypothesisRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consumed_capsule_digests: Vec<String>,
+    /// Strictly `false`: raw chat transcripts are forbidden in handoff envelopes.
+    #[serde(default, deserialize_with = "deserialize_zero_transcript_flag")]
+    pub raw_transcript_included: bool,
+    /// Handoff envelopes NEVER self-grant readiness.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+    #[serde(default)]
+    pub envelope_digest: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Canonical alias for [`HandoffEnvelopeV2`].
+pub type HandoffEnvelope = HandoffEnvelopeV2;
+
+impl HandoffEnvelopeV2 {
+    /// Normalize sorted/deduped collections, redact secrets, enforce zero-transcript
+    /// invariants, and compute a deterministic SHA-256 `envelope_digest`.
+    pub fn finalize(mut self) -> std::result::Result<Self, HandoffVerificationError> {
+        self.schema_version = HANDOFF_ENVELOPE_V2_SCHEMA_VERSION.to_string();
+        self.raw_transcript_included = false;
+        self.grants_readiness = false;
+        self.converged_intent = redact_secrets(&self.converged_intent);
+        self.evidence_refs = self
+            .evidence_refs
+            .into_iter()
+            .map(|r| redact_secrets(r.trim()))
+            .filter(|r| !r.is_empty())
+            .collect();
+        self.evidence_refs.sort();
+        self.evidence_refs.dedup();
+        self.unresolved_assumptions = self
+            .unresolved_assumptions
+            .into_iter()
+            .map(|s| redact_secrets(s.trim()))
+            .filter(|s| !s.is_empty())
+            .collect();
+        self.unresolved_assumptions.sort();
+        self.unresolved_assumptions.dedup();
+        self.open_obligations = self
+            .open_obligations
+            .into_iter()
+            .map(|s| redact_secrets(s.trim()))
+            .filter(|s| !s.is_empty())
+            .collect();
+        self.open_obligations.sort();
+        self.open_obligations.dedup();
+        self.consumed_capsule_digests = self
+            .consumed_capsule_digests
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        self.consumed_capsule_digests.sort();
+        self.consumed_capsule_digests.dedup();
+        for hyp in &mut self.rejected_hypotheses {
+            hyp.summary = redact_secrets(&hyp.summary);
+            hyp.failure_reason = redact_secrets(&hyp.failure_reason);
+            hyp.evidence_refs = hyp
+                .evidence_refs
+                .iter()
+                .map(|r| redact_secrets(r.trim()))
+                .filter(|r| !r.is_empty())
+                .collect();
+            hyp.evidence_refs.sort();
+            hyp.evidence_refs.dedup();
+        }
+        self.rejected_hypotheses
+            .sort_by(|a, b| a.hypothesis_id.cmp(&b.hypothesis_id));
+        self.envelope_digest = self.compute_digest();
+        self.verify_replay()?;
+        Ok(self)
+    }
+
+    /// Deterministic SHA-256 digest over canonical envelope content (excluding `envelope_digest`).
+    pub fn compute_digest(&self) -> String {
+        let canonical = serde_json::json!({
+            "schema_version": &self.schema_version,
+            "envelope_id": &self.envelope_id,
+            "run_id": &self.run_id,
+            "intent_id": &self.intent_id,
+            "correlation_id": &self.correlation_id,
+            "converged_intent": &self.converged_intent,
+            "terminal_state": &self.terminal_state,
+            "repo_id": &self.repo_id,
+            "branch": &self.branch,
+            "commit_sha": &self.commit_sha,
+            "base_sha": &self.base_sha,
+            "task_id": &self.task_id,
+            "work_unit_id": &self.work_unit_id,
+            "lease_generation": self.lease_generation,
+            "evidence_refs": &self.evidence_refs,
+            "unresolved_assumptions": &self.unresolved_assumptions,
+            "open_obligations": &self.open_obligations,
+            "rejected_hypotheses": &self.rejected_hypotheses,
+            "consumed_capsule_digests": &self.consumed_capsule_digests,
+            "raw_transcript_included": false,
+            "grants_readiness": false,
+            "created_at": self.created_at.to_rfc3339(),
+        });
+        let mut hasher = Sha256::new();
+        hasher.update(canonical.to_string().as_bytes());
+        format!("sha256:{:x}", hasher.finalize())
+    }
+
+    /// Serialize deterministically to compact JSON after enforcing replay invariants and size bounds.
+    pub fn canonical_json(&self) -> std::result::Result<String, HandoffVerificationError> {
+        self.verify_replay()?;
+        let encoded =
+            serde_json::to_string(self).map_err(|e| HandoffVerificationError::InvalidEnvelope {
+                reason: format!("failed to serialize handoff envelope: {e}"),
+            })?;
+        if encoded.len() > MAX_HANDOFF_ENVELOPE_BYTES {
+            return Err(HandoffVerificationError::Oversized {
+                bytes: encoded.len(),
+                max_bytes: MAX_HANDOFF_ENVELOPE_BYTES,
+            });
+        }
+        Ok(encoded)
+    }
+
+    /// Verify schema version, required anchors, zero-transcript invariant, size bound,
+    /// and exact SHA-256 digest equality for deterministic round-trip replay (#40).
+    pub fn verify_replay(&self) -> std::result::Result<(), HandoffVerificationError> {
+        if self.schema_version != HANDOFF_ENVELOPE_V2_SCHEMA_VERSION {
+            return Err(HandoffVerificationError::UnsupportedSchema {
+                expected: HANDOFF_ENVELOPE_V2_SCHEMA_VERSION.to_string(),
+                observed: self.schema_version.clone(),
+            });
+        }
+        if self.raw_transcript_included {
+            return Err(HandoffVerificationError::TranscriptBloatDenied {
+                reason: "raw_transcript_included must be false".to_string(),
+            });
+        }
+        if self.grants_readiness {
+            return Err(HandoffVerificationError::InvalidEnvelope {
+                reason: "grants_readiness must be false".to_string(),
+            });
+        }
+        if self.envelope_id.trim().is_empty()
+            || self.run_id.trim().is_empty()
+            || self.intent_id.trim().is_empty()
+            || self.converged_intent.trim().is_empty()
+            || self.repo_id.trim().is_empty()
+        {
+            return Err(HandoffVerificationError::InvalidEnvelope {
+                reason: "envelope_id, run_id, intent_id, converged_intent, and repo_id must be non-empty".to_string(),
+            });
+        }
+        let expected = self.compute_digest();
+        if self.envelope_digest != expected {
+            return Err(HandoffVerificationError::DigestMismatch {
+                expected,
+                observed: self.envelope_digest.clone(),
+            });
+        }
+        let encoded_len = serde_json::to_vec(self)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
+        if encoded_len > MAX_HANDOFF_ENVELOPE_BYTES {
+            return Err(HandoffVerificationError::Oversized {
+                bytes: encoded_len,
+                max_bytes: MAX_HANDOFF_ENVELOPE_BYTES,
+            });
+        }
+        Ok(())
+    }
+
+    /// Parse a JSON handoff envelope fail-closed, rejecting any embedded raw
+    /// transcript keys (`chat_history`, `raw_transcript`, `transcript`, `messages`)
+    /// before verifying deterministic replay integrity (#40).
+    pub fn from_json_verified(raw: &str) -> std::result::Result<Self, HandoffVerificationError> {
+        if raw.len() > MAX_HANDOFF_ENVELOPE_BYTES {
+            return Err(HandoffVerificationError::Oversized {
+                bytes: raw.len(),
+                max_bytes: MAX_HANDOFF_ENVELOPE_BYTES,
+            });
+        }
+        let val: serde_json::Value =
+            serde_json::from_str(raw).map_err(|e| HandoffVerificationError::InvalidEnvelope {
+                reason: format!("malformed handoff JSON: {e}"),
+            })?;
+        if let Some(obj) = val.as_object() {
+            for forbidden in [
+                "chat_history",
+                "raw_transcript",
+                "transcript",
+                "messages",
+                "conversation_history",
+            ] {
+                if obj.contains_key(forbidden) {
+                    return Err(HandoffVerificationError::TranscriptBloatDenied {
+                        reason: format!(
+                            "forbidden raw transcript field `{forbidden}` present in decapod.handoff-envelope.v2"
+                        ),
+                    });
+                }
+            }
+        }
+        let envelope: Self = serde_json::from_value(val).map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("TRANSCRIPT_BLOAT_DENIED") {
+                HandoffVerificationError::TranscriptBloatDenied { reason: msg }
+            } else {
+                HandoffVerificationError::InvalidEnvelope { reason: msg }
+            }
+        })?;
+        envelope.verify_replay()?;
+        Ok(envelope)
+    }
 }
 
 /// Typed independently observed assessment or check finding (`assessment.observed`, #33).
@@ -1619,7 +2638,55 @@ pub fn reconcile_context_renewal(
         skipped_completed_effects,
         stale_context_rejected: stale_reason.is_some(),
         stale_reason,
+        sdlc_observations: Vec::new(),
+        tagged_stale_observations: Vec::new(),
     }
+}
+
+/// Reconcile bounded context renewal against live custody/revisions AND tag any
+/// stale or unlinked `sdlc_observations` with `[STALE / ORIENTATION ONLY]` (#33, #40).
+#[allow(clippy::too_many_arguments)]
+pub fn reconcile_context_renewal_with_sdlc(
+    renewal_id: impl Into<String>,
+    reason: impl Into<String>,
+    custody_task_id: Option<String>,
+    expected_base_sha: Option<&str>,
+    live_accepted_base_sha: Option<&str>,
+    recorded_head_sha: Option<&str>,
+    live_worktree_head_sha: Option<&str>,
+    path_scope: Vec<String>,
+    outstanding_criteria: Vec<String>,
+    verified_evidence_refs: Vec<String>,
+    skipped_completed_effects: usize,
+    repo_id: Option<&str>,
+    sdlc_observations: &[SdlcObservationEntry],
+    default_ttl_seconds: Option<u64>,
+    evaluated_at: DateTime<Utc>,
+) -> ContextRenewalSnapshot {
+    let mut snapshot = reconcile_context_renewal(
+        renewal_id,
+        reason,
+        custody_task_id,
+        expected_base_sha,
+        live_accepted_base_sha,
+        recorded_head_sha,
+        live_worktree_head_sha,
+        path_scope,
+        outstanding_criteria,
+        verified_evidence_refs,
+        skipped_completed_effects,
+    );
+    let (reconciled_obs, tagged_ids) = tag_stale_sdlc_observations(
+        sdlc_observations,
+        repo_id,
+        snapshot.worktree_head_sha.as_deref(),
+        "sha1",
+        default_ttl_seconds,
+        evaluated_at,
+    );
+    snapshot.sdlc_observations = reconciled_obs;
+    snapshot.tagged_stale_observations = tagged_ids;
+    snapshot
 }
 
 /// Portfolio-wide inbox attention categories for `GET /v1/inbox`.
@@ -2190,6 +3257,19 @@ pub struct RunDetail {
     pub comparisons: Vec<ComparisonTurnRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assessments: Vec<IndependentAssessment>,
+    /// Bounded read-only Inquisition context capsule hydrated before inference (#40).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inquisition_capsule: Option<InquisitionContextCapsule>,
+    /// Zero-transcript custody handoff envelopes (`decapod.handoff-envelope.v2`) emitted
+    /// on blocked, failed, or interrupted transitions (#40).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handoff_envelopes: Vec<HandoffEnvelopeV2>,
+    /// Exact-integer resource metering receipts bound to custody and revision (#42).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_meters: Vec<crate::governed_run::ResourceMeterReceipt>,
+    /// Audit receipts for every repo-declared egress and PII/secret tool guard decision (#42).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_guard_audits: Vec<crate::tools::ToolGuardAuditReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_message: Option<String>,
 }

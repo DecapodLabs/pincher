@@ -1451,6 +1451,7 @@ impl ModelProvider for FlakyRuntimeProvider {
                 tool_calls: Vec::new(),
                 finish_reason: Some("stop".to_string()),
                 model: "flaky-model".to_string(),
+                usage: None,
             })
         })
     }

@@ -662,12 +662,30 @@ impl ChatMessage {
     }
 }
 
+/// Exact-integer token usage reported by a model provider turn (#42).
+/// Omitted fields remain `None` so metering records truthful `Unobserved` / `Incomplete`
+/// instead of silently fabricating `0`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ProviderTokenUsage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelCompletion {
     pub content: String,
     pub tool_calls: Vec<ModelToolCall>,
     pub finish_reason: Option<String>,
     pub model: String,
+    /// Optional exact-integer token usage reported by the provider (#42).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<ProviderTokenUsage>,
 }
 
 /// Run-bound execution options pinning effective provider/model/effort/egress (#15).
@@ -1845,6 +1863,7 @@ async fn parse_sse_stream(
     let mut finish_reason: Option<String> = None;
     let mut saw_done = false;
     let mut model_name = default_model.to_string();
+    let mut usage: Option<ProviderTokenUsage> = None;
 
     while let Some(chunk_res) = stream.next().await {
         if cancelled.load(Ordering::Acquire) {
@@ -1874,6 +1893,7 @@ async fn parse_sse_stream(
                 &mut partials,
                 &mut finish_reason,
                 &mut model_name,
+                &mut usage,
                 on_delta.as_ref(),
             ) {
                 saw_done = true;
@@ -1888,6 +1908,7 @@ async fn parse_sse_stream(
             &mut partials,
             &mut finish_reason,
             &mut model_name,
+            &mut usage,
             on_delta.as_ref(),
         )
     {
@@ -1907,6 +1928,7 @@ async fn parse_sse_stream(
         partials,
         finish_reason,
         model_name,
+        usage,
     ))
 }
 
@@ -1919,6 +1941,7 @@ fn parse_sse_text_buffer(
     let mut partials: BTreeMap<usize, PartialToolCall> = BTreeMap::new();
     let mut finish_reason: Option<String> = None;
     let mut model_name = default_model.to_string();
+    let mut usage: Option<ProviderTokenUsage> = None;
 
     for line in raw.lines() {
         let _ = process_sse_line(
@@ -1927,6 +1950,7 @@ fn parse_sse_text_buffer(
             &mut partials,
             &mut finish_reason,
             &mut model_name,
+            &mut usage,
             on_delta,
         );
     }
@@ -1935,7 +1959,44 @@ fn parse_sse_text_buffer(
         partials,
         finish_reason,
         model_name,
+        usage,
     ))
+}
+
+fn parse_openai_usage(val: &serde_json::Value) -> Option<ProviderTokenUsage> {
+    let usage_obj = val.get("usage")?.as_object()?;
+    let input_tokens = usage_obj
+        .get("prompt_tokens")
+        .or_else(|| usage_obj.get("input_tokens"))
+        .and_then(|v| v.as_u64());
+    let output_tokens = usage_obj
+        .get("completion_tokens")
+        .or_else(|| usage_obj.get("output_tokens"))
+        .and_then(|v| v.as_u64());
+    let cached_input_tokens = usage_obj
+        .get("prompt_tokens_details")
+        .and_then(|d| d.get("cached_tokens"))
+        .or_else(|| usage_obj.get("cached_input_tokens"))
+        .or_else(|| usage_obj.get("cache_read_input_tokens"))
+        .and_then(|v| v.as_u64());
+    let reasoning_tokens = usage_obj
+        .get("completion_tokens_details")
+        .and_then(|d| d.get("reasoning_tokens"))
+        .or_else(|| usage_obj.get("reasoning_tokens"))
+        .and_then(|v| v.as_u64());
+    if input_tokens.is_none()
+        && output_tokens.is_none()
+        && cached_input_tokens.is_none()
+        && reasoning_tokens.is_none()
+    {
+        return None;
+    }
+    Some(ProviderTokenUsage {
+        input_tokens,
+        output_tokens,
+        cached_input_tokens,
+        reasoning_tokens,
+    })
 }
 
 fn process_sse_line(
@@ -1944,6 +2005,7 @@ fn process_sse_line(
     partials: &mut BTreeMap<usize, PartialToolCall>,
     finish_reason: &mut Option<String>,
     model_name: &mut String,
+    usage: &mut Option<ProviderTokenUsage>,
     on_delta: Option<&DeltaCallback>,
 ) -> bool {
     let Some(data) = line.strip_prefix("data:") else {
@@ -1963,6 +2025,9 @@ fn process_sse_line(
         && !m.is_empty()
     {
         *model_name = m.to_string();
+    }
+    if let Some(parsed_usage) = parse_openai_usage(&val) {
+        *usage = Some(parsed_usage);
     }
     let Some(choice) = val
         .get("choices")
@@ -2016,6 +2081,7 @@ fn finalize_completion(
     partials: BTreeMap<usize, PartialToolCall>,
     finish_reason: Option<String>,
     model: String,
+    usage: Option<ProviderTokenUsage>,
 ) -> ModelCompletion {
     let tool_calls = partials
         .into_iter()
@@ -2039,6 +2105,7 @@ fn finalize_completion(
         tool_calls,
         finish_reason,
         model,
+        usage,
     }
 }
 
@@ -2066,6 +2133,7 @@ fn parse_non_streaming_json(
         .and_then(|v| v.as_str())
         .unwrap_or(default_model)
         .to_string();
+    let usage = parse_openai_usage(&val);
     let choice = val
         .get("choices")
         .and_then(|c| c.as_array())
@@ -2126,6 +2194,7 @@ fn parse_non_streaming_json(
         tool_calls,
         finish_reason,
         model,
+        usage,
     })
 }
 
@@ -2138,6 +2207,12 @@ pub enum ScriptedTurn {
     Response {
         deltas: Vec<String>,
         tool_calls: Vec<ModelToolCall>,
+    },
+    /// Deterministic scripted turn carrying exact-integer provider token usage (#42).
+    ResponseWithUsage {
+        deltas: Vec<String>,
+        tool_calls: Vec<ModelToolCall>,
+        usage: ProviderTokenUsage,
     },
     Error(String),
     /// Sleep/wait cooperatively until cancelled or elapsed, then emit response.
@@ -2230,6 +2305,7 @@ impl ModelProvider for ScriptedProvider {
                     tool_calls: Vec::new(),
                     finish_reason: Some("stop".to_string()),
                     model: "fixture-v1".to_string(),
+                    usage: None,
                 });
             };
 
@@ -2255,6 +2331,34 @@ impl ModelProvider for ScriptedProvider {
                         tool_calls,
                         finish_reason: Some("stop".to_string()),
                         model: "fixture-v1".to_string(),
+                        usage: None,
+                    })
+                }
+                ScriptedTurn::ResponseWithUsage {
+                    deltas,
+                    tool_calls,
+                    usage,
+                } => {
+                    let mut content = String::new();
+                    for delta in deltas {
+                        if cancelled.load(Ordering::Acquire) {
+                            return Err(ProviderCallError::new(
+                                ProviderErrorKind::Cancelled,
+                                "provider request cancelled",
+                            )
+                            .into());
+                        }
+                        content.push_str(&delta);
+                        if let Some(ref cb) = on_delta {
+                            cb(&delta);
+                        }
+                    }
+                    Ok(ModelCompletion {
+                        content,
+                        tool_calls,
+                        finish_reason: Some("stop".to_string()),
+                        model: "fixture-v1".to_string(),
+                        usage: Some(usage),
                     })
                 }
                 ScriptedTurn::Delayed {
@@ -2292,6 +2396,7 @@ impl ModelProvider for ScriptedProvider {
                         tool_calls,
                         finish_reason: Some("stop".to_string()),
                         model: "fixture-v1".to_string(),
+                        usage: None,
                     })
                 }
             }

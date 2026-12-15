@@ -17,11 +17,17 @@
 
 use crate::governed_run::{
     AdvisoryEvidence, ApprovalEvidence, ApprovalEvidenceRef, ApprovalInterlockRef, ApprovalStatus,
-    ContextEvidence, ContextEvidenceRef, CustodyBinding, CustodyEvidence, CustodyFailure,
-    CustodyField, CustodyReceiptRef, DecapodPortError, InterlockDecision, ProofEvidence,
-    ProofEvidenceRef, Remediation, ValidationEvidence, ValidationEvidenceRef,
+    ContextEvidence, ContextEvidenceRef, CrossRepoPrecondition, CrossRepoPreconditionOutcome,
+    CustodyBinding, CustodyEvidence, CustodyFailure, CustodyField, CustodyReceiptRef,
+    DecapodPortError, HandoffEmissionReceipt, InterlockDecision, ProofEvidence, ProofEvidenceRef,
+    Remediation, ValidationEvidence, ValidationEvidenceRef,
 };
-use crate::host_contract::{redact_secrets, redact_secrets_with_extra};
+use crate::host_contract::{
+    INQUISITION_CAPSULE_SCHEMA_VERSION, InquisitionContextCapsule, InquisitionHandoffSummary,
+    InquisitionImpactSummary, InquisitionSurfaceStatus, MAX_INQUISITION_OBSERVATIONS,
+    SdlcFreshnessExpectation, SdlcFreshnessStatus, SdlcObservationEntry, SdlcRevisionAnchor,
+    redact_secrets, redact_secrets_with_extra,
+};
 use chrono::{DateTime, Utc};
 use decapod_kernel::core::{
     assurance::AssuranceEvaluateResult as NativeAssuranceResult,
@@ -1494,6 +1500,796 @@ pub fn translate_proof_readback(
         ProofEvidence {
             reference,
             backed: exact_match,
+        },
+        audit,
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Inquisition context capsule, cross-repo precondition, and handoff v2 codecs (#40)
+// ---------------------------------------------------------------------------
+
+fn reject_readiness_escalation_in_value(
+    operation: &str,
+    val: &serde_json::Value,
+) -> Result<(), DecapodPortError> {
+    let escalated = val
+        .get("grants_readiness")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || val
+            .get("grants_current_readiness")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        || val
+            .pointer("/receipt/grants_current_readiness")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        || val
+            .pointer("/receipt/grants_readiness")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    if escalated {
+        return Err(DecapodPortError::Incomplete {
+            operation: operation.to_string(),
+            reason: "READINESS_ESCALATION_DENIED: read-only Decapod Inquisition/SDLC envelope attempted to claim grants_readiness=true".to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn extract_string_array(
+    val: &serde_json::Value,
+    key: &str,
+    max_items: usize,
+    extra_secrets: &[&str],
+) -> Vec<String> {
+    val.get(key)
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .take(max_items)
+                .filter_map(|item| {
+                    item.as_str()
+                        .map(|s| redact_secrets_with_extra(s.trim(), extra_secrets))
+                        .or_else(|| {
+                            item.get("summary")
+                                .or_else(|| item.get("id"))
+                                .or_else(|| item.get("path"))
+                                .and_then(|v| v.as_str())
+                                .map(|s| redact_secrets_with_extra(s.trim(), extra_secrets))
+                        })
+                })
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Translate an `inquisition.handoff` RPC response JSON into a bounded, read-only
+/// [`InquisitionHandoffSummary`] (`grants_readiness == false` strictly enforced) (#40).
+///
+/// Unsupported or failed optional RPCs degrade cleanly to `InquisitionSurfaceStatus::Unavailable`
+/// without fabricating freshness, while any attempt to escalate `grants_readiness = true`
+/// fails closed with [`DecapodPortError::Incomplete`].
+pub fn translate_inquisition_handoff_envelope(
+    custody: &CustodyEvidence,
+    transport: &str,
+    kernel_version: &str,
+    handoff_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(InquisitionHandoffSummary, EnvelopeAuditRecord), DecapodPortError> {
+    let resp = parse_rpc_envelope("inquisition.handoff", handoff_json)?;
+    let custody_ref = Some(format!(
+        "task:{}:receipt:{}",
+        custody.task.as_str(),
+        custody.receipt.as_str()
+    ));
+    let audit = EnvelopeAuditRecord::from_rpc_response(
+        "inquisition.handoff",
+        transport,
+        kernel_version,
+        custody_ref,
+        None,
+        &resp,
+        extra_secrets,
+    );
+
+    if is_unsupported_rpc_error(&resp) || !resp.success {
+        let reason = resp
+            .error
+            .as_ref()
+            .map(|e| {
+                format!(
+                    "{}: {}",
+                    e.code,
+                    redact_secrets_with_extra(&e.message, extra_secrets)
+                )
+            })
+            .unwrap_or_else(|| "inquisition.handoff surface unavailable".to_string());
+        return Ok((
+            InquisitionHandoffSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some(reason),
+                grants_readiness: false,
+                ..Default::default()
+            },
+            audit,
+        ));
+    }
+
+    let Some(ref result) = resp.result else {
+        return Ok((
+            InquisitionHandoffSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some(
+                    "inquisition.handoff RPC envelope missing `result` payload".to_string(),
+                ),
+                grants_readiness: false,
+                ..Default::default()
+            },
+            audit,
+        ));
+    };
+
+    reject_readiness_escalation_in_value("inquisition.handoff", result)?;
+
+    let stale = result
+        .get("stale")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || result
+            .get("freshness")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("stale"));
+
+    let summary = InquisitionHandoffSummary {
+        status: if stale {
+            InquisitionSurfaceStatus::Stale
+        } else {
+            InquisitionSurfaceStatus::Hydrated
+        },
+        query_digest: result
+            .get("query_digest")
+            .or_else(|| result.pointer("/receipt/query_digest"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        snapshot_revision: result
+            .get("snapshot_revision")
+            .or_else(|| result.pointer("/receipt/snapshot_revision"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        result_digest: result
+            .get("result_digest")
+            .or_else(|| result.pointer("/receipt/result_digest"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| Some(resp.receipt.outputs_hash.clone())),
+        converged_intent: result
+            .get("converged_intent")
+            .and_then(|v| v.as_str())
+            .map(|s| redact_secrets_with_extra(s.trim(), extra_secrets))
+            .filter(|s| !s.is_empty()),
+        rejected_alternatives: extract_string_array(
+            result,
+            "rejected_alternatives",
+            32,
+            extra_secrets,
+        ),
+        epistemic_unknowns: extract_string_array(result, "epistemic_unknowns", 32, extra_secrets),
+        open_obligations: extract_string_array(result, "open_obligations", 32, extra_secrets),
+        unavailable_reason: None,
+        grants_readiness: false,
+    };
+
+    Ok((summary, audit))
+}
+
+/// Translate an `inquisition.impact` RPC response JSON into a bounded, read-only
+/// [`InquisitionImpactSummary`] (`grants_readiness == false` strictly enforced) (#40).
+pub fn translate_inquisition_impact_envelope(
+    custody: &CustodyEvidence,
+    transport: &str,
+    kernel_version: &str,
+    impact_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(InquisitionImpactSummary, EnvelopeAuditRecord), DecapodPortError> {
+    let resp = parse_rpc_envelope("inquisition.impact", impact_json)?;
+    let custody_ref = Some(format!(
+        "task:{}:receipt:{}",
+        custody.task.as_str(),
+        custody.receipt.as_str()
+    ));
+    let audit = EnvelopeAuditRecord::from_rpc_response(
+        "inquisition.impact",
+        transport,
+        kernel_version,
+        custody_ref,
+        None,
+        &resp,
+        extra_secrets,
+    );
+
+    if is_unsupported_rpc_error(&resp) || !resp.success {
+        let reason = resp
+            .error
+            .as_ref()
+            .map(|e| {
+                format!(
+                    "{}: {}",
+                    e.code,
+                    redact_secrets_with_extra(&e.message, extra_secrets)
+                )
+            })
+            .unwrap_or_else(|| "inquisition.impact surface unavailable".to_string());
+        return Ok((
+            InquisitionImpactSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some(reason),
+                grants_readiness: false,
+                ..Default::default()
+            },
+            audit,
+        ));
+    }
+
+    let Some(ref result) = resp.result else {
+        return Ok((
+            InquisitionImpactSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some(
+                    "inquisition.impact RPC envelope missing `result` payload".to_string(),
+                ),
+                grants_readiness: false,
+                ..Default::default()
+            },
+            audit,
+        ));
+    };
+
+    reject_readiness_escalation_in_value("inquisition.impact", result)?;
+
+    let stale = result
+        .get("stale")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || result
+            .get("freshness")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("stale"));
+
+    let summary = InquisitionImpactSummary {
+        status: if stale {
+            InquisitionSurfaceStatus::Stale
+        } else {
+            InquisitionSurfaceStatus::Hydrated
+        },
+        query_digest: result
+            .get("query_digest")
+            .or_else(|| result.pointer("/receipt/query_digest"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        snapshot_revision: result
+            .get("snapshot_revision")
+            .or_else(|| result.pointer("/receipt/snapshot_revision"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        result_digest: result
+            .get("result_digest")
+            .or_else(|| result.pointer("/receipt/result_digest"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| Some(resp.receipt.outputs_hash.clone())),
+        impacted_targets: extract_string_array(result, "impacted_targets", 64, extra_secrets),
+        unmapped_changed_paths: extract_string_array(
+            result,
+            "unmapped_changed_paths",
+            64,
+            extra_secrets,
+        ),
+        blind_spots: extract_string_array(result, "blind_spots", 32, extra_secrets),
+        unavailable_reason: None,
+        grants_readiness: false,
+    };
+
+    Ok((summary, audit))
+}
+
+/// Translate a bounded `sdlc_observations` / `observe.sdlc` RPC response JSON into
+/// `(entries, truncated_count, available, audit)` while rejecting any `grants_readiness=true` (#40).
+pub fn translate_sdlc_observations_envelope(
+    custody: &CustodyEvidence,
+    transport: &str,
+    kernel_version: &str,
+    observations_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(Vec<SdlcObservationEntry>, usize, bool, EnvelopeAuditRecord), DecapodPortError> {
+    let resp = parse_rpc_envelope("observe.sdlc", observations_json)?;
+    let custody_ref = Some(format!(
+        "task:{}:receipt:{}",
+        custody.task.as_str(),
+        custody.receipt.as_str()
+    ));
+    let audit = EnvelopeAuditRecord::from_rpc_response(
+        "observe.sdlc",
+        transport,
+        kernel_version,
+        custody_ref,
+        None,
+        &resp,
+        extra_secrets,
+    );
+
+    if is_unsupported_rpc_error(&resp) || !resp.success {
+        return Ok((Vec::new(), 0, false, audit));
+    }
+
+    let Some(ref result) = resp.result else {
+        return Ok((Vec::new(), 0, false, audit));
+    };
+
+    reject_readiness_escalation_in_value("observe.sdlc", result)?;
+
+    let raw_items = result
+        .get("sdlc_observations")
+        .or_else(|| result.get("observations"))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let total = raw_items.len();
+    let truncated = total.saturating_sub(MAX_INQUISITION_OBSERVATIONS);
+    let mut entries = Vec::with_capacity(total.min(MAX_INQUISITION_OBSERVATIONS));
+
+    for (idx, item) in raw_items
+        .into_iter()
+        .take(MAX_INQUISITION_OBSERVATIONS)
+        .enumerate()
+    {
+        reject_readiness_escalation_in_value("observe.sdlc", &item)?;
+        let observation_id = item
+            .get("observation_id")
+            .or_else(|| item.get("id"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("sdlc_obs_{idx}"));
+        let kind = item
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("observation")
+            .to_string();
+        let summary = item
+            .get("summary")
+            .and_then(|v| v.as_str())
+            .map(|s| redact_secrets_with_extra(s.trim(), extra_secrets))
+            .unwrap_or_default();
+        let anchor = item
+            .get("anchor")
+            .and_then(|v| serde_json::from_value::<SdlcRevisionAnchor>(v.clone()).ok())
+            .or_else(|| {
+                let repo_id = item.get("repo_id").and_then(|v| v.as_str())?;
+                let commit_sha = item.get("commit_sha").and_then(|v| v.as_str())?;
+                let hash_alg = item
+                    .get("hash_alg")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("sha1");
+                Some(SdlcRevisionAnchor::new(repo_id, commit_sha, hash_alg))
+            });
+        let observed_at = item
+            .get("observed_at")
+            .and_then(|v| v.as_str())
+            .and_then(parse_rfc3339_or_epoch_z);
+        let ttl_seconds = item.get("ttl_seconds").and_then(|v| v.as_u64());
+        let freshness = item
+            .get("freshness")
+            .and_then(|v| serde_json::from_value::<SdlcFreshnessStatus>(v.clone()).ok())
+            .unwrap_or(SdlcFreshnessStatus::Unavailable);
+        let linked_to_candidate = item
+            .get("linked_to_candidate")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let evidence_refs = extract_string_array(&item, "evidence_refs", 16, extra_secrets);
+
+        let mut entry = SdlcObservationEntry {
+            observation_id,
+            kind,
+            summary,
+            anchor,
+            observed_at,
+            ttl_seconds,
+            freshness,
+            linked_to_candidate,
+            orientation_tag: None,
+            evidence_refs,
+            grants_readiness: false,
+        };
+        entry.apply_stale_orientation_tag();
+        entries.push(entry);
+    }
+
+    Ok((entries, truncated, true, audit))
+}
+
+/// Hydrate a complete, bounded, read-only [`InquisitionContextCapsule`] from optional
+/// `inquisition.handoff`, `inquisition.impact`, and `sdlc_observations` RPC payloads (#40).
+///
+/// Reconciles freshness against `expectation` if supplied, tags stale/unlinked
+/// observations with `[STALE / ORIENTATION ONLY]`, preserves explicit `unavailable`
+/// surfaces when optional RPCs are absent, and strictly enforces `grants_readiness == false`.
+#[allow(clippy::too_many_arguments)]
+pub fn hydrate_inquisition_context_capsule(
+    custody: &CustodyEvidence,
+    transport: &str,
+    kernel_version: &str,
+    anchor: Option<SdlcRevisionAnchor>,
+    handoff_json: Option<&str>,
+    impact_json: Option<&str>,
+    observations_json: Option<&str>,
+    expectation: Option<&SdlcFreshnessExpectation>,
+    extra_secrets: &[&str],
+) -> Result<(InquisitionContextCapsule, Vec<EnvelopeAuditRecord>), DecapodPortError> {
+    let mut audits = Vec::new();
+    let mut unavailable_surfaces = Vec::new();
+
+    let handoff = match handoff_json {
+        Some(raw) => {
+            let (summary, audit) = translate_inquisition_handoff_envelope(
+                custody,
+                transport,
+                kernel_version,
+                raw,
+                extra_secrets,
+            )?;
+            audits.push(audit);
+            if summary.status == InquisitionSurfaceStatus::Unavailable {
+                unavailable_surfaces.push("inquisition.handoff".to_string());
+            }
+            summary
+        }
+        None => {
+            unavailable_surfaces.push("inquisition.handoff".to_string());
+            InquisitionHandoffSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some("inquisition.handoff RPC not provided".to_string()),
+                grants_readiness: false,
+                ..Default::default()
+            }
+        }
+    };
+
+    let impact = match impact_json {
+        Some(raw) => {
+            let (summary, audit) = translate_inquisition_impact_envelope(
+                custody,
+                transport,
+                kernel_version,
+                raw,
+                extra_secrets,
+            )?;
+            audits.push(audit);
+            if summary.status == InquisitionSurfaceStatus::Unavailable {
+                unavailable_surfaces.push("inquisition.impact".to_string());
+            }
+            summary
+        }
+        None => {
+            unavailable_surfaces.push("inquisition.impact".to_string());
+            InquisitionImpactSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some("inquisition.impact RPC not provided".to_string()),
+                grants_readiness: false,
+                ..Default::default()
+            }
+        }
+    };
+
+    let (sdlc_observations, truncated_observations) = match observations_json {
+        Some(raw) => {
+            let (entries, truncated, available, audit) = translate_sdlc_observations_envelope(
+                custody,
+                transport,
+                kernel_version,
+                raw,
+                extra_secrets,
+            )?;
+            audits.push(audit);
+            if !available {
+                unavailable_surfaces.push("sdlc_observations".to_string());
+            }
+            (entries, truncated)
+        }
+        None => {
+            unavailable_surfaces.push("sdlc_observations".to_string());
+            (Vec::new(), 0)
+        }
+    };
+
+    let initial_freshness = if handoff.status == InquisitionSurfaceStatus::Unavailable
+        && impact.status == InquisitionSurfaceStatus::Unavailable
+        && sdlc_observations.is_empty()
+    {
+        SdlcFreshnessStatus::Unavailable
+    } else if handoff.status == InquisitionSurfaceStatus::Stale
+        || impact.status == InquisitionSurfaceStatus::Stale
+        || sdlc_observations
+            .iter()
+            .any(|o| !o.linked_to_candidate || o.freshness != SdlcFreshnessStatus::Fresh)
+    {
+        SdlcFreshnessStatus::Stale
+    } else if anchor.as_ref().is_some_and(SdlcRevisionAnchor::is_complete) {
+        SdlcFreshnessStatus::Fresh
+    } else {
+        SdlcFreshnessStatus::Missing
+    };
+
+    let mut capsule = InquisitionContextCapsule {
+        schema_version: INQUISITION_CAPSULE_SCHEMA_VERSION.to_string(),
+        anchor,
+        hydrated_at: expectation.map(|e| e.evaluated_at).unwrap_or_else(Utc::now),
+        freshness: initial_freshness,
+        handoff,
+        impact,
+        sdlc_observations,
+        truncated_observations,
+        unavailable_surfaces,
+        capsule_digest: String::new(),
+        grants_readiness: false,
+    };
+
+    if let Some(exp) = expectation {
+        let _ = capsule.reconcile_freshness(exp);
+    } else {
+        capsule.capsule_digest = capsule.compute_digest();
+    }
+
+    Ok((capsule, audits))
+}
+
+/// Translate a Decapod cross-repo precondition verification RPC response JSON into
+/// [`CrossRepoPreconditionOutcome`] (#40).
+///
+/// Preserves explicit `Verified`, `Failed`, `Conflict`, and `Abstained` dispositions
+/// and fails closed if an upstream response attempts to claim `grants_downstream_authority = true`.
+pub fn translate_cross_repo_precondition_envelope(
+    custody: &CustodyEvidence,
+    precondition: &CrossRepoPrecondition,
+    transport: &str,
+    kernel_version: &str,
+    rpc_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(CrossRepoPreconditionOutcome, EnvelopeAuditRecord), DecapodPortError> {
+    let resp = parse_rpc_envelope("federation.verify_precondition", rpc_json)?;
+    let custody_ref = Some(format!(
+        "task:{}:receipt:{}",
+        custody.task.as_str(),
+        custody.receipt.as_str()
+    ));
+    let audit = EnvelopeAuditRecord::from_rpc_response(
+        "verify_cross_repo_precondition",
+        transport,
+        kernel_version,
+        custody_ref,
+        Some(precondition.correlation_id.clone()),
+        &resp,
+        extra_secrets,
+    );
+
+    if is_unsupported_rpc_error(&resp) {
+        return Ok((
+            CrossRepoPreconditionOutcome::Abstained {
+                precondition: precondition.clone(),
+                code: "CROSS_REPO_PRECONDITION_UNSUPPORTED".to_string(),
+                reason: resp
+                    .error
+                    .as_ref()
+                    .map(|e| redact_secrets_with_extra(&e.message, extra_secrets))
+                    .unwrap_or_else(|| {
+                        "Decapod control plane does not expose federation.verify_precondition"
+                            .to_string()
+                    }),
+            },
+            audit,
+        ));
+    }
+
+    if !resp.success {
+        let (code, msg) = match &resp.error {
+            Some(e) => (
+                e.code.clone(),
+                redact_secrets_with_extra(&e.message, extra_secrets),
+            ),
+            None => (
+                "CROSS_REPO_PRECONDITION_FAILED".to_string(),
+                "federation.verify_precondition returned success=false".to_string(),
+            ),
+        };
+        let lower_code = code.to_ascii_lowercase();
+        if lower_code.contains("abstain") || lower_code.contains("unavailable") {
+            return Ok((
+                CrossRepoPreconditionOutcome::Abstained {
+                    precondition: precondition.clone(),
+                    code,
+                    reason: msg,
+                },
+                audit,
+            ));
+        }
+        if lower_code.contains("conflict") {
+            return Ok((
+                CrossRepoPreconditionOutcome::Conflict {
+                    precondition: precondition.clone(),
+                    code,
+                    reason: msg,
+                    conflicting_refs: vec![precondition.canonical_xrepo_ref()],
+                },
+                audit,
+            ));
+        }
+        return Ok((
+            CrossRepoPreconditionOutcome::Failed {
+                precondition: precondition.clone(),
+                code,
+                reason: msg,
+            },
+            audit,
+        ));
+    }
+
+    let Some(ref result) = resp.result else {
+        return Ok((
+            CrossRepoPreconditionOutcome::Abstained {
+                precondition: precondition.clone(),
+                code: "CROSS_REPO_RESULT_MISSING".to_string(),
+                reason: "federation.verify_precondition returned no result payload".to_string(),
+            },
+            audit,
+        ));
+    };
+
+    if result
+        .get("grants_downstream_authority")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || result
+            .get("grants_readiness")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    {
+        return Ok((
+            CrossRepoPreconditionOutcome::Failed {
+                precondition: precondition.clone(),
+                code: "CROSS_REPO_AUTHORITY_SPOOFING_DENIED".to_string(),
+                reason: "upstream verification payload attempted to claim downstream authority"
+                    .to_string(),
+            },
+            audit,
+        ));
+    }
+
+    let status = result
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("abstained")
+        .trim()
+        .to_ascii_lowercase();
+    let reason = result
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .map(|s| redact_secrets_with_extra(s, extra_secrets))
+        .unwrap_or_else(|| format!("cross-repo precondition status `{status}`"));
+
+    let outcome = match status.as_str() {
+        "verified" | "passed" => CrossRepoPreconditionOutcome::Verified {
+            precondition: precondition.clone(),
+            upstream_ref: result
+                .get("upstream_ref")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| precondition.canonical_xrepo_ref()),
+            verified_at: result
+                .get("verified_at")
+                .and_then(|v| v.as_str())
+                .and_then(parse_rfc3339_or_epoch_z)
+                .unwrap_or_else(Utc::now),
+            grants_downstream_authority: false,
+        },
+        "conflict" => CrossRepoPreconditionOutcome::Conflict {
+            precondition: precondition.clone(),
+            code: result
+                .get("code")
+                .and_then(|v| v.as_str())
+                .unwrap_or("CROSS_REPO_PRECONDITION_CONFLICT")
+                .to_string(),
+            reason,
+            conflicting_refs: extract_string_array(result, "conflicting_refs", 16, extra_secrets),
+        },
+        "failed" | "denied" | "mismatch" => CrossRepoPreconditionOutcome::Failed {
+            precondition: precondition.clone(),
+            code: result
+                .get("code")
+                .and_then(|v| v.as_str())
+                .unwrap_or("CROSS_REPO_PRECONDITION_FAILED")
+                .to_string(),
+            reason,
+        },
+        _ => CrossRepoPreconditionOutcome::Abstained {
+            precondition: precondition.clone(),
+            code: result
+                .get("code")
+                .and_then(|v| v.as_str())
+                .unwrap_or("CROSS_REPO_PRECONDITION_ABSTAINED")
+                .to_string(),
+            reason,
+        },
+    };
+
+    Ok((outcome, audit))
+}
+
+/// Translate a Decapod `handoff.emit` RPC response JSON into a [`HandoffEmissionReceipt`] (#40).
+pub fn translate_handoff_emission_envelope(
+    custody: &CustodyEvidence,
+    envelope_id: &str,
+    envelope_digest: &str,
+    transport: &str,
+    kernel_version: &str,
+    rpc_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(HandoffEmissionReceipt, EnvelopeAuditRecord), DecapodPortError> {
+    let resp = parse_rpc_envelope("handoff.emit", rpc_json)?;
+    let custody_ref = Some(format!(
+        "task:{}:receipt:{}",
+        custody.task.as_str(),
+        custody.receipt.as_str()
+    ));
+    let audit = EnvelopeAuditRecord::from_rpc_response(
+        "emit_handoff_envelope",
+        transport,
+        kernel_version,
+        custody_ref,
+        None,
+        &resp,
+        extra_secrets,
+    );
+
+    if is_unsupported_rpc_error(&resp) || !resp.success {
+        let note = resp
+            .error
+            .as_ref()
+            .map(|e| {
+                format!(
+                    "{}: {}",
+                    e.code,
+                    redact_secrets_with_extra(&e.message, extra_secrets)
+                )
+            })
+            .unwrap_or_else(|| "handoff.emit RPC unavailable; retained locally".to_string());
+        return Ok((
+            HandoffEmissionReceipt {
+                envelope_id: envelope_id.to_string(),
+                envelope_digest: envelope_digest.to_string(),
+                emitted_via_rpc: false,
+                rpc_op: "handoff.emit".to_string(),
+                note,
+            },
+            audit,
+        ));
+    }
+
+    Ok((
+        HandoffEmissionReceipt {
+            envelope_id: envelope_id.to_string(),
+            envelope_digest: envelope_digest.to_string(),
+            emitted_via_rpc: true,
+            rpc_op: "handoff.emit".to_string(),
+            note: format!(
+                "recorded decapod.handoff-envelope.v2 via RPC receipt {}",
+                resp.receipt.outputs_hash
+            ),
         },
         audit,
     ))
