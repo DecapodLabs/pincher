@@ -504,7 +504,7 @@ impl ExactMeterInt for u64 {
         struct U64Visitor;
         impl<'de> serde::de::Visitor<'de> for U64Visitor {
             type Value = u64;
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("an exact unsigned 64-bit integer or base-10 string")
             }
             fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
@@ -534,7 +534,7 @@ impl ExactMeterInt for u128 {
         struct U128Visitor;
         impl<'de> serde::de::Visitor<'de> for U128Visitor {
             type Value = u128;
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("an exact unsigned 128-bit integer or base-10 string")
             }
             fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
@@ -657,7 +657,7 @@ impl<'de, T: ExactMeterInt> Deserialize<'de> for MeteredValue<T> {
         impl<'de, T: ExactMeterInt> serde::de::Visitor<'de> for MeteredValueVisitor<T> {
             type Value = MeteredValue<T>;
 
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("a tagged MeteredValue object")
             }
 

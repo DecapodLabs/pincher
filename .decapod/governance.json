@@ -144,6 +144,11 @@
       "id": "chk-wave1-exact-u128-serde",
       "summary": "Implement lossless ExactMeterInt serde for MeteredValue<u128>, ExactMicroCost, and ResourceBudgetCap so serde_json restart readback succeeds cleanly",
       "input_digest": "sha256:8e40f5cc5733a78da529a49013aa88c8fd4910cfa51b931c537b8c409ede1004"
+    },
+    {
+      "id": "chk-wave1-unused-qual-clean",
+      "summary": "Remove unused std::fmt qualification in ExactMeterInt serde visitors",
+      "input_digest": "sha256:be252c878c83eed38e376f568d192469b0f20053a8716df459447d19b71dba58"
     }
   ],
   "intents": {
@@ -190,33 +195,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Verified ExactMeterInt lossless u128 JSON serde fix and spec accuracy for #40 and #42",
-          "reviewed_code_fingerprint": "9e08b3669d2cbbcae57e071112d48b226a1f0ce6513bcc920e5deab4efe6bb80",
-          "reviewed_diff_fingerprint": "f2c0255be08728674af29f90d1ed8b2caa250cfffdc7a30624fc76f4e2082a6d",
+          "reason": "Removed unused std::fmt qualifications in ExactMeterInt serde visitors (#42)",
+          "reviewed_code_fingerprint": "453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c",
+          "reviewed_diff_fingerprint": "b2c3cda07c9f5b393add878da7cdf4ddf745f68532060ef6b3301377bb8845fd",
           "spec_material_hash": "bad5f08f7774ed9b31906887c7a0e9e962c1f5ab3ed2d1c466b0a057fd2b09fb"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Verified ExactMeterInt lossless u128 JSON serde fix and spec accuracy for #40 and #42",
-          "reviewed_code_fingerprint": "9e08b3669d2cbbcae57e071112d48b226a1f0ce6513bcc920e5deab4efe6bb80",
-          "reviewed_diff_fingerprint": "f2c0255be08728674af29f90d1ed8b2caa250cfffdc7a30624fc76f4e2082a6d",
+          "reason": "Removed unused std::fmt qualifications in ExactMeterInt serde visitors (#42)",
+          "reviewed_code_fingerprint": "453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c",
+          "reviewed_diff_fingerprint": "b2c3cda07c9f5b393add878da7cdf4ddf745f68532060ef6b3301377bb8845fd",
           "spec_material_hash": "cc63a064f392e59a2729e37dc592805da24f2f8136fa0f6421fb67c060d9c7d8"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Verified ExactMeterInt lossless u128 JSON serde fix and spec accuracy for #40 and #42",
-          "reviewed_code_fingerprint": "9e08b3669d2cbbcae57e071112d48b226a1f0ce6513bcc920e5deab4efe6bb80",
-          "reviewed_diff_fingerprint": "f2c0255be08728674af29f90d1ed8b2caa250cfffdc7a30624fc76f4e2082a6d",
+          "reason": "Removed unused std::fmt qualifications in ExactMeterInt serde visitors (#42)",
+          "reviewed_code_fingerprint": "453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c",
+          "reviewed_diff_fingerprint": "b2c3cda07c9f5b393add878da7cdf4ddf745f68532060ef6b3301377bb8845fd",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Verified ExactMeterInt lossless u128 JSON serde fix and spec accuracy for #40 and #42",
-          "reviewed_code_fingerprint": "9e08b3669d2cbbcae57e071112d48b226a1f0ce6513bcc920e5deab4efe6bb80",
-          "reviewed_diff_fingerprint": "f2c0255be08728674af29f90d1ed8b2caa250cfffdc7a30624fc76f4e2082a6d",
+          "reason": "Removed unused std::fmt qualifications in ExactMeterInt serde visitors (#42)",
+          "reviewed_code_fingerprint": "453d9ab4dba669e679e3b84f15f710340488b8023eaf751f4538deb9885af30c",
+          "reviewed_diff_fingerprint": "b2c3cda07c9f5b393add878da7cdf4ddf745f68532060ef6b3301377bb8845fd",
           "spec_material_hash": "c7b3d271187674893ead9c90a03f36300932e0e5bafe1c0b27e1a16bf8298cec"
         }
       ],
@@ -228,7 +233,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797365483Z"
+      "updated_at": "1797365641Z"
     },
     "trajectory": {
       "active_boundaries": [
