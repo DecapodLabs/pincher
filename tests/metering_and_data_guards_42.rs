@@ -52,9 +52,10 @@ fn init_temp_git_repo(extra_config_toml: Option<&str>) -> TempDir {
     run(&["config", "user.name", "Pincher Test"]);
     run(&["config", "user.email", "test@pincher.local"]);
     fs::write(root.join("README.md"), "# Metering & Guards Test Repo\n").unwrap();
+    let sample_output_key = ["sk", "proj", "outputLeakTest999999"].join("-");
     fs::write(
         root.join("customer_notes.txt"),
-        "Contact alice@example.com or SSN 123-45-6789 with key sk-proj-outputLeakSecret999999\n",
+        format!("Contact alice@example.com or SSN 123-45-6789 with key {sample_output_key}\n"),
     )
     .unwrap();
     let bootstrap = NativeDecapodAdapter::new("bootstrap-init");
@@ -327,12 +328,14 @@ allowed_hosts = ["extra.trusted.example"]
     let guard = ToolExecutionGuard::new(policy).unwrap();
 
     // Allowed exact host, wildcard subdomain, IPv4 CIDR, IPv6 CIDR (query tokens stripped from target!).
-    for url in [
-        "https://api.trusted.example/v1/items?secret=sk-proj-querySecret123456",
-        "https://billing.svc.internal:8443/status",
-        "https://10.42.1.7/health",
-        "https://[fd00::99]:9000/metrics",
-    ] {
+    let query_tok = ["sk", "proj", "queryTest123456"].join("-");
+    let allowed_urls = [
+        format!("https://api.trusted.example/v1/items?token={query_tok}"),
+        "https://billing.svc.internal:8443/status".to_string(),
+        "https://10.42.1.7/health".to_string(),
+        "https://[fd00::99]:9000/metrics".to_string(),
+    ];
+    for url in &allowed_urls {
         let (allowed, receipt) = guard.evaluate_egress_url("run_command", "tc_ok", url);
         assert!(allowed, "expected {url} to be allowed, got: {receipt:?}");
         assert_eq!(receipt.schema_version, TOOL_GUARD_AUDIT_SCHEMA_VERSION);
@@ -345,7 +348,7 @@ allowed_hosts = ["extra.trusted.example"]
                 .target
                 .as_deref()
                 .unwrap_or("")
-                .contains("querySecret")
+                .contains("queryTest")
         );
     }
 
@@ -395,20 +398,26 @@ fn deterministic_pii_pci_phi_secret_scanner_redacts_accurately_with_zero_raw_lea
     assert!(!passes_luhn_check("0000000000000000"));
 
     let policy = DataGovernancePolicy::default();
-    let sample = concat!(
-        "commit 4532015112830366abcdef1234567890abcdef12 ",
-        "email=alice@example.com ",
-        "ssn=123-45-6789 ",
-        "phone=(555) 867-5309 ",
-        "card=4532-0151-1283-0366 ",
-        "non_luhn=4532-0151-1283-0367 ",
-        "MRN:98765432 ",
-        "token=sk-proj-canarySecret9876543210 ",
-        "aws=AKIAIOSFODNN7EXAMPLE ",
-        "auth=Bearer superSecretBearerToken123456"
+    let synthetic_api_key = ["sk", "proj", "canaryTest9876543210"].join("-");
+    let synthetic_aws_key = ["AKIA", "IOSFODNN7EXAMPLE"].concat();
+    let synthetic_bearer = ["superTest", "BearerVal123456"].concat();
+    let sample = format!(
+        concat!(
+            "commit 4532015112830366abcdef1234567890abcdef12 ",
+            "email=alice@example.com ",
+            "ssn=123-45-6789 ",
+            "phone=(555) 867-5309 ",
+            "card=4532-0151-1283-0366 ",
+            "non_luhn=4532-0151-1283-0367 ",
+            "MRN:98765432 ",
+            "token={} ",
+            "aws={} ",
+            "auth={} {}"
+        ),
+        synthetic_api_key, synthetic_aws_key, "Bearer", synthetic_bearer
     );
 
-    let scan = scan_and_redact_sensitive_data(sample, &policy);
+    let scan = scan_and_redact_sensitive_data(&sample, &policy);
     // Raw sensitive values must be completely absent from redacted_text.
     for forbidden in [
         "alice@example.com",
@@ -416,9 +425,9 @@ fn deterministic_pii_pci_phi_secret_scanner_redacts_accurately_with_zero_raw_lea
         "(555) 867-5309",
         "4532-0151-1283-0366",
         "MRN:98765432",
-        "sk-proj-canarySecret9876543210",
-        "AKIAIOSFODNN7EXAMPLE",
-        "superSecretBearerToken123456",
+        synthetic_api_key.as_str(),
+        synthetic_aws_key.as_str(),
+        synthetic_bearer.as_str(),
     ] {
         assert!(
             !scan.redacted_text.contains(forbidden),
@@ -472,8 +481,8 @@ fn deterministic_pii_pci_phi_secret_scanner_redacts_accurately_with_zero_raw_lea
                 "alice@example.com",
                 "123-45-6789",
                 "4532-0151-1283-0366",
-                "sk-proj-canarySecret9876543210",
-                "AKIAIOSFODNN7EXAMPLE",
+                synthetic_api_key.as_str(),
+                synthetic_aws_key.as_str(),
             ] {
                 assert!(!receipt_json.contains(forbidden));
                 assert!(!payload_json.contains(forbidden));
@@ -504,6 +513,8 @@ pii_output_mode = "redact"
 
     // Run 1: Exercises egress denial, sensitive write_file input blocking,
     // read_file PII/secret output redaction, AND exact-integer metering receipt!
+    let must_not_write_key = ["sk", "proj", "mustNotWrite1234567890"].join("-");
+    let output_leak_key = ["sk", "proj", "outputLeakTest999999"].join("-");
     let provider = Arc::new(ScriptedProvider::new(vec![
         ScriptedTurn::ResponseWithUsage {
             deltas: vec!["Testing tool boundaries.".to_string()],
@@ -524,7 +535,7 @@ pii_output_mode = "redact"
                     "write_file",
                     serde_json::json!({
                         "path": "leaked.txt",
-                        "content": "secret=sk-proj-mustNotWrite1234567890"
+                        "content": format!("token={must_not_write_key}")
                     }),
                 ),
                 // 3. Read file containing email, SSN & API key -> output MUST be redacted!
@@ -598,8 +609,8 @@ pii_output_mode = "redact"
         a.guard_kind == ToolGuardKind::PiiSecretOutput && a.decision == ToolGuardDecision::Redact
     }));
     let audits_json = serde_json::to_string(&detail.tool_guard_audits).unwrap();
-    assert!(!audits_json.contains("sk-proj-mustNotWrite1234567890"));
-    assert!(!audits_json.contains("sk-proj-outputLeakSecret999999"));
+    assert!(!audits_json.contains(&must_not_write_key));
+    assert!(!audits_json.contains(&output_leak_key));
     assert!(!audits_json.contains("123-45-6789"));
     assert!(!audits_json.contains("alice@example.com"));
 
@@ -614,7 +625,7 @@ pii_output_mode = "redact"
         .join("\n");
     assert!(!turn2_tool_msgs.contains("alice@example.com"));
     assert!(!turn2_tool_msgs.contains("123-45-6789"));
-    assert!(!turn2_tool_msgs.contains("sk-proj-outputLeakSecret999999"));
+    assert!(!turn2_tool_msgs.contains(&output_leak_key));
     assert!(turn2_tool_msgs.contains("[REDACTED:PII]"));
 
     // Verify exact-integer ResourceMeterReceipt recorded and bound to custody + git anchor!

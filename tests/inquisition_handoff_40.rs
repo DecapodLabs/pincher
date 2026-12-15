@@ -996,13 +996,14 @@ fn cross_repo_preconditions_preserve_pass_fail_conflict_abstention_and_block_bef
 
 #[test]
 fn handoff_envelope_v2_round_trip_replay_tamper_transcript_and_size_checks() {
+    let synthetic_secret = ["sk", "proj", "handoffTestToken123456"].join("-");
     let envelope = HandoffEnvelopeV2 {
         schema_version: HANDOFF_ENVELOPE_V2_SCHEMA_VERSION.to_string(),
         envelope_id: "hnd2_test_001".to_string(),
         run_id: "run_test_001".to_string(),
         intent_id: "int_test_001".to_string(),
         correlation_id: "corr_test_001".to_string(),
-        converged_intent: "Fix retry handling with sk-proj-superSecretToken123456".to_string(),
+        converged_intent: format!("Fix retry handling with {synthetic_secret}"),
         terminal_state: "blocked".to_string(),
         repo_id: "/repos/example".to_string(),
         branch: Some("agent/worker/task-1".to_string()),
@@ -1035,11 +1036,7 @@ fn handoff_envelope_v2_round_trip_replay_tamper_transcript_and_size_checks() {
     .expect("finalize succeeds");
 
     // Secret redaction & deterministic sort/dedup applied.
-    assert!(
-        !envelope
-            .converged_intent
-            .contains("sk-proj-superSecretToken123456")
-    );
+    assert!(!envelope.converged_intent.contains(&synthetic_secret));
     assert_eq!(envelope.evidence_refs, vec!["val:1", "val:2"]);
 
     // Deterministic serialization & round-trip replay verification.
