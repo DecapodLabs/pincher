@@ -134,6 +134,11 @@
       "id": "chk-wave1-no-static-canary-literals",
       "summary": "Construct synthetic secret test fixtures dynamically so snapshot admission sees zero static credential literals (#40, #42)",
       "input_digest": "sha256:151aa7289714669acd354f182f1e1998532c685a0b273bc26c3ccd58a270478f"
+    },
+    {
+      "id": "chk-wave1-clippy-clean",
+      "summary": "Resolve clippy lints in tests/inquisition_handoff_40.rs for clean -D warnings validation (#40, #42)",
+      "input_digest": "sha256:5345b392e9e127f6345521b9aaf0cbf4ddf50abf8917e5ddc2ea0f7afc2b470e"
     }
   ],
   "intents": {
@@ -180,33 +185,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Constructed test canary tokens dynamically without static credential literals in tests; architecture unchanged from Wave 1 updates (#40, #42).",
-          "reviewed_code_fingerprint": "c509e4604a3f1edb93ebc980df10af40a647f60268ea516a1756271e43cc4d78",
-          "reviewed_diff_fingerprint": "c7efbb7fa50ec5933a659da737e3b77b860582874260b4654a34cfb13c52ae61",
+          "reason": "Resolved clippy type_complexity and cloned_ref_to_slice_refs lints in tests/inquisition_handoff_40.rs; Wave 1 architecture unchanged (#40, #42).",
+          "reviewed_code_fingerprint": "64c167cec5f2f75957fe522dd6466ddf4e6a309594a0d4b480601d241a1b6af5",
+          "reviewed_diff_fingerprint": "53978e997c9ce6d3c615fe306ede1b979b9707e993d55274b33449b1c26d6fab",
           "spec_material_hash": "bad5f08f7774ed9b31906887c7a0e9e962c1f5ab3ed2d1c466b0a057fd2b09fb"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Constructed test canary tokens dynamically without static credential literals in tests; interfaces unchanged from Wave 1 updates (#40, #42).",
-          "reviewed_code_fingerprint": "c509e4604a3f1edb93ebc980df10af40a647f60268ea516a1756271e43cc4d78",
-          "reviewed_diff_fingerprint": "c7efbb7fa50ec5933a659da737e3b77b860582874260b4654a34cfb13c52ae61",
+          "reason": "Resolved clippy lints in tests/inquisition_handoff_40.rs; Wave 1 interfaces unchanged (#40, #42).",
+          "reviewed_code_fingerprint": "64c167cec5f2f75957fe522dd6466ddf4e6a309594a0d4b480601d241a1b6af5",
+          "reviewed_diff_fingerprint": "53978e997c9ce6d3c615fe306ede1b979b9707e993d55274b33449b1c26d6fab",
           "spec_material_hash": "384ccdfd3f54ed276f41c6d9106a0acf70e97c863024c78422ea1f48625ddfc9"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Runtime operations unchanged; test fixtures construct synthetic canary strings dynamically.",
-          "reviewed_code_fingerprint": "c509e4604a3f1edb93ebc980df10af40a647f60268ea516a1756271e43cc4d78",
-          "reviewed_diff_fingerprint": "c7efbb7fa50ec5933a659da737e3b77b860582874260b4654a34cfb13c52ae61",
+          "reason": "Runtime operations unchanged; test-only clippy cleanup.",
+          "reviewed_code_fingerprint": "64c167cec5f2f75957fe522dd6466ddf4e6a309594a0d4b480601d241a1b6af5",
+          "reviewed_diff_fingerprint": "53978e997c9ce6d3c615fe306ede1b979b9707e993d55274b33449b1c26d6fab",
           "spec_material_hash": "3fe6b674e3b3de06e636a5320a2a1eb601945ccb45c6d665c3fdf5be09dcc274"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Eliminated static credential-like literals from integration test fixtures while keeping deterministic scanner coverage identical (#40, #42).",
-          "reviewed_code_fingerprint": "c509e4604a3f1edb93ebc980df10af40a647f60268ea516a1756271e43cc4d78",
-          "reviewed_diff_fingerprint": "c7efbb7fa50ec5933a659da737e3b77b860582874260b4654a34cfb13c52ae61",
+          "reason": "Resolved clippy lints in tests/inquisition_handoff_40.rs; Wave 1 security invariants unchanged (#40, #42).",
+          "reviewed_code_fingerprint": "64c167cec5f2f75957fe522dd6466ddf4e6a309594a0d4b480601d241a1b6af5",
+          "reviewed_diff_fingerprint": "53978e997c9ce6d3c615fe306ede1b979b9707e993d55274b33449b1c26d6fab",
           "spec_material_hash": "c7b3d271187674893ead9c90a03f36300932e0e5bafe1c0b27e1a16bf8298cec"
         }
       ],
@@ -218,7 +223,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797364161Z"
+      "updated_at": "1797364673Z"
     },
     "trajectory": {
       "active_boundaries": [

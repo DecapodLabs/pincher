@@ -197,13 +197,19 @@ fn make_rpc_unsupported(op: &str) -> String {
     .to_string()
 }
 
+type MockPreconditionFn = Box<
+    dyn Fn(&CrossRepoPrecondition) -> Result<CrossRepoPreconditionOutcome, DecapodPortError>
+        + Send
+        + Sync,
+>;
+
+type TestKernelPreconditionFn = Arc<
+    dyn Fn(&CrossRepoPrecondition) -> anyhow::Result<CrossRepoPreconditionOutcome> + Send + Sync,
+>;
+
 struct MockControlPlane {
     capsule: Option<InquisitionContextCapsule>,
-    precondition_fn: Box<
-        dyn Fn(&CrossRepoPrecondition) -> Result<CrossRepoPreconditionOutcome, DecapodPortError>
-            + Send
-            + Sync,
-    >,
+    precondition_fn: MockPreconditionFn,
 }
 
 impl DecapodControlPlane for MockControlPlane {
@@ -301,13 +307,7 @@ impl ProviderTurn for CountingProvider {
 struct TestInquisitionKernel {
     inner: NativeDecapodAdapter,
     capsule_override: Option<InquisitionContextCapsule>,
-    precondition_override: Option<
-        Arc<
-            dyn Fn(&CrossRepoPrecondition) -> anyhow::Result<CrossRepoPreconditionOutcome>
-                + Send
-                + Sync,
-        >,
-    >,
+    precondition_override: Option<TestKernelPreconditionFn>,
 }
 
 impl GovernanceKernel for TestInquisitionKernel {
@@ -865,7 +865,7 @@ fn cross_repo_preconditions_preserve_pass_fail_conflict_abstention_and_block_bef
     };
 
     // 1. Verified precondition advances cleanly and keeps grants_downstream_authority == false.
-    let eval_ok = evaluate_cross_repo_preconditions(&[pre_a.clone()], |pre| {
+    let eval_ok = evaluate_cross_repo_preconditions(std::slice::from_ref(&pre_a), |pre| {
         Ok(CrossRepoPreconditionOutcome::Verified {
             precondition: pre.clone(),
             upstream_ref: pre.canonical_xrepo_ref(),
@@ -895,14 +895,14 @@ fn cross_repo_preconditions_preserve_pass_fail_conflict_abstention_and_block_bef
 
     // 3. Unsupported control-plane verifier preserves explicit Abstained (NEVER defaults to allow).
     let unsupported = UnsupportedDecapodControlPlane;
-    let eval_abstained = evaluate_cross_repo_preconditions(&[pre_a.clone()], |pre| {
+    let eval_abstained = evaluate_cross_repo_preconditions(std::slice::from_ref(&pre_a), |pre| {
         unsupported.verify_cross_repo_precondition(&custody, pre)
     });
     assert!(!eval_abstained.all_satisfied);
     assert!(eval_abstained.has_abstentions);
 
     // 4. Authority spoofing (`grants_downstream_authority: true`) is rejected fail-closed.
-    let eval_spoof = evaluate_cross_repo_preconditions(&[pre_a.clone()], |pre| {
+    let eval_spoof = evaluate_cross_repo_preconditions(std::slice::from_ref(&pre_a), |pre| {
         Ok(CrossRepoPreconditionOutcome::Verified {
             precondition: pre.clone(),
             upstream_ref: pre.canonical_xrepo_ref(),
