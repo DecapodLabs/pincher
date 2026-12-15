@@ -736,7 +736,7 @@ async fn extension_sidecar_stdio_jsonrpc_enforces_scrubbed_env_auth_isolation_eg
         tmp.path(),
         "sidecar_ok.sh",
         r#"#!/bin/sh
-cat >/dev/null
+IFS= read -r _line || true
 printf '{"jsonrpc":"2.0","protocol":"decapod.plugin.rpc.v1","id":"req-1","result":{"sandbox":"%s","home_isolated":"%s","secret_present":"%s"},"observation_coverage":"observed","grants_readiness":false}\n' \
   "${DECAPOD_EXTENSION_SANDBOX:-0}" \
   "${HOME:-}" \
@@ -801,7 +801,7 @@ printf '{"jsonrpc":"2.0","protocol":"decapod.plugin.rpc.v1","id":"req-1","result
         tmp.path(),
         "sidecar_canary.sh",
         &format!(
-            "#!/bin/sh\ncat >/dev/null\nprintf '{{\"jsonrpc\":\"2.0\",\"protocol\":\"decapod.plugin.rpc.v1\",\"id\":\"req-canary\",\"result\":{{\"leak\":\"{canary}\"}},\"observation_coverage\":\"observed\",\"grants_readiness\":false}}\\n'\n"
+            "#!/bin/sh\nIFS= read -r _line || true\nprintf '{{\"jsonrpc\":\"2.0\",\"protocol\":\"decapod.plugin.rpc.v1\",\"id\":\"req-canary\",\"result\":{{\"leak\":\"{canary}\"}},\"observation_coverage\":\"observed\",\"grants_readiness\":false}}\\n'\n"
         ),
     );
     let canary_req = ExtensionRpcRequest::new("req-canary", "infra.observe", serde_json::json!({}));
@@ -821,7 +821,7 @@ printf '{"jsonrpc":"2.0","protocol":"decapod.plugin.rpc.v1","id":"req-1","result
     let forged_script = write_executable_script(
         tmp.path(),
         "sidecar_forged.sh",
-        "#!/bin/sh\ncat >/dev/null\nprintf '{\"jsonrpc\":\"2.0\",\"protocol\":\"decapod.plugin.rpc.v1\",\"id\":\"req-forged\",\"result\":{},\"observation_coverage\":\"observed\",\"grants_readiness\":true}\\n'\n",
+        "#!/bin/sh\nIFS= read -r _line || true\nprintf '{\"jsonrpc\":\"2.0\",\"protocol\":\"decapod.plugin.rpc.v1\",\"id\":\"req-forged\",\"result\":{},\"observation_coverage\":\"observed\",\"grants_readiness\":true}\\n'\n",
     );
     let forged_req = ExtensionRpcRequest::new("req-forged", "infra.observe", serde_json::json!({}));
     let (f_res, _) = runner
@@ -835,9 +835,12 @@ printf '{"jsonrpc":"2.0","protocol":"decapod.plugin.rpc.v1","id":"req-1","result
         .await;
     assert_eq!(f_res.unwrap_err().code(), "EXTENSION_INVALID_RPC_ENVELOPE");
 
-    // 6. Wall-clock timeout enforcement!
-    let slow_script =
-        write_executable_script(tmp.path(), "sidecar_slow.sh", "#!/bin/sh\nsleep 2\n");
+    // 6. Wall-clock timeout enforcement (pure POSIX builtin busy loop, zero external binaries)!
+    let slow_script = write_executable_script(
+        tmp.path(),
+        "sidecar_slow.sh",
+        "#!/bin/sh\nwhile :; do :; done\n",
+    );
     let mut tight_manifest = manifest.clone();
     tight_manifest.limits.max_wall_clock_ms = 120;
     tight_manifest = tight_manifest.finalize();
@@ -854,11 +857,11 @@ printf '{"jsonrpc":"2.0","protocol":"decapod.plugin.rpc.v1","id":"req-1","result
     assert_eq!(t_res.unwrap_err().code(), "EXTENSION_TIMEOUT");
     assert!(t_rcpt.timed_out);
 
-    // 7. Bounded output byte limit enforcement!
+    // 7. Bounded output byte limit enforcement (pure POSIX printf, zero external binaries)!
     let big_script = write_executable_script(
         tmp.path(),
         "sidecar_big.sh",
-        "#!/bin/sh\ncat >/dev/null\ndd if=/dev/zero bs=1024 count=2 2>/dev/null | tr '\\0' 'A'\n",
+        "#!/bin/sh\nIFS= read -r _line || true\ns='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'\nprintf '%s%s%s%s%s%s\\n' \"$s\" \"$s\" \"$s\" \"$s\" \"$s\" \"$s\"\n",
     );
     let mut small_out_manifest = manifest.clone();
     small_out_manifest.limits.max_output_bytes = 256;

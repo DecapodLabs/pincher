@@ -151,6 +151,17 @@
         "tests/formal_benchmark_44.rs:3/3",
         "tests/maintenance_fleet_43.rs:2/2"
       ]
+    },
+    {
+      "id": "ckpt-wave2-02",
+      "summary": "Make stdio sidecar test scripts pure POSIX builtins for restricted validation PATH",
+      "input_digest": "sha256:65e97934b10211bc5ef6161ab7936da0b429c7e207b266d36a5e6633bb234f92",
+      "proof_refs": [
+        "tests/delivery_remediation_sidecar_41.rs:5/5",
+        "tests/evidence_progress_renewal_33.rs:3/3",
+        "tests/formal_benchmark_44.rs:3/3",
+        "tests/maintenance_fleet_43.rs:2/2"
+      ]
     }
   ],
   "intents": {
@@ -197,33 +208,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #41 tri-mode delivery/remediation/sidecar modules, #43 maintenance fleet runner, and #44 formal CEGIS/benchmarking risk mitigations",
-          "reviewed_code_fingerprint": "2d7573732447a67d90d5614c4e4c1a2a76c74811fba96b2a3ef7f2bd2ba911f9",
-          "reviewed_diff_fingerprint": "2ee829f1aa2ddade9a4088ee9c8dcb854f65df3f0601ac4478b276eeb0cf091d",
+          "reason": "Verified Wave 2 architecture after pure-POSIX sidecar test refinement",
+          "reviewed_code_fingerprint": "5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754",
+          "reviewed_diff_fingerprint": "c43a3e1dd35d0451b11671412e833a013883d76a840711d3b8679bb399d1e72a",
           "spec_material_hash": "54ef93989c49bd85fb09d6a51e4d9c425c2e461ca4d2f0426ec015466154ca15"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented Wave 2 public schemas, symbols, envelope translators, and additive pincher.host.v1 event types for #41, #43, and #44",
-          "reviewed_code_fingerprint": "2d7573732447a67d90d5614c4e4c1a2a76c74811fba96b2a3ef7f2bd2ba911f9",
-          "reviewed_diff_fingerprint": "2ee829f1aa2ddade9a4088ee9c8dcb854f65df3f0601ac4478b276eeb0cf091d",
+          "reason": "Verified Wave 2 interface contracts after pure-POSIX sidecar test refinement",
+          "reviewed_code_fingerprint": "5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754",
+          "reviewed_diff_fingerprint": "c43a3e1dd35d0451b11671412e833a013883d76a840711d3b8679bb399d1e72a",
           "spec_material_hash": "9e4f0579e0c0415d1d217490b5a577da6486892c3aa5deff0740464ba8b61f70"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented governed incident remediation, tri-mode ObserveOnly delivery default, maintenance circuit breakers, and bounded local extension sidecar execution",
-          "reviewed_code_fingerprint": "2d7573732447a67d90d5614c4e4c1a2a76c74811fba96b2a3ef7f2bd2ba911f9",
-          "reviewed_diff_fingerprint": "2ee829f1aa2ddade9a4088ee9c8dcb854f65df3f0601ac4478b276eeb0cf091d",
+          "reason": "Verified Wave 2 operations after pure-POSIX sidecar test refinement",
+          "reviewed_code_fingerprint": "5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754",
+          "reviewed_diff_fingerprint": "c43a3e1dd35d0451b11671412e833a013883d76a840711d3b8679bb399d1e72a",
           "spec_material_hash": "2ff2caed98b69d53695e8386cfd7ae4d27bd15ed9b046795c961806744871c4f"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented tri-mode delivery fail-closed controls, INV-ZERO-PLAINTEXT-SECRETS, scrub_inherited_environment, THIRD_PARTY_AUTH_PATHS isolation, SSRF/IMDS/canary guards, and zero-fabrication formal/benchmark invariants",
-          "reviewed_code_fingerprint": "2d7573732447a67d90d5614c4e4c1a2a76c74811fba96b2a3ef7f2bd2ba911f9",
-          "reviewed_diff_fingerprint": "2ee829f1aa2ddade9a4088ee9c8dcb854f65df3f0601ac4478b276eeb0cf091d",
+          "reason": "Verified Wave 2 security controls after pure-POSIX sidecar test refinement",
+          "reviewed_code_fingerprint": "5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754",
+          "reviewed_diff_fingerprint": "c43a3e1dd35d0451b11671412e833a013883d76a840711d3b8679bb399d1e72a",
           "spec_material_hash": "d8e90c3039fe29921ad51b7fc083f60c746913b0333ef0ec0fa1a99be5209b8d"
         }
       ],
@@ -235,7 +246,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797370404Z"
+      "updated_at": "1797371581Z"
     },
     "trajectory": {
       "active_boundaries": [
