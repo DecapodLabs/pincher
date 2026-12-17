@@ -113,6 +113,11 @@
       "id": "handoff-wire-v2",
       "summary": "Decode portable handoff responses into the existing host summary and cover supported and unsupported versions.",
       "input_digest": "sha256:72406d595f4c6b451440defe6c71a2d9eaf4deee533666ec90a8e9f6d1de0337"
+    },
+    {
+      "id": "handoff-wire-plan",
+      "summary": "Record scoped approval of the portable handoff repair plan before exact-candidate validation.",
+      "input_digest": "sha256:f7527c69bdf316eefb014933e874ef24ac3be1e98e1a6fbb4b30cf82f8232b22"
     }
   ],
   "intents": {
@@ -140,18 +145,27 @@
   },
   "sections": {
     "plan": {
-      "constraints": {},
+      "constraints": {
+        "file_touch_budget": null,
+        "forbidden_paths": []
+      },
+      "deferred_questions": [],
+      "human_questions": [],
       "intent": "Decode typed Inquisition handoff bundles\n\nPreserve the rule, identified open checks, evidence gaps and revision from the supported RPC shape in the shared adapter. Preserve legacy and explicit unsupported behavior; no kernel dependency bump.",
+      "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
       "schema_version": "1.1.0",
-      "state": "DRAFT",
+      "state": "APPROVED",
+      "stop_conditions": [],
       "title": "Decode typed Inquisition handoff bundles",
       "todo_ids": [
         "fend_01ma2m62dxbev7xx"
       ],
-      "updated_at": "1797532121Z"
+      "unknowns": [],
+      "unresolved_contradictions": [],
+      "updated_at": "1797532480Z"
     },
     "trajectory": {
       "active_boundaries": [
