@@ -118,6 +118,11 @@
       "id": "handoff-wire-plan",
       "summary": "Record scoped approval of the portable handoff repair plan before exact-candidate validation.",
       "input_digest": "sha256:f7527c69bdf316eefb014933e874ef24ac3be1e98e1a6fbb4b30cf82f8232b22"
+    },
+    {
+      "id": "handoff-spec-review",
+      "summary": "Record content-bound reviews of the adapter interface and the existing architecture and security boundaries.",
+      "input_digest": "sha256:be96afe5f8023d23f4269648889fbeb261cdfc8cb09d9ddcd97718b78f816d10"
     }
   ],
   "intents": {
@@ -157,6 +162,32 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Both transport adapters call the same existing translator. Decoding the versioned response inside that translator preserves the capsule hydration step and requires no new host component or flow.",
+          "reviewed_code_fingerprint": "397400e45429e2a8dbe3caa0198aebe3c3acdc19b32b92c38ab9e65b6f2e37a0",
+          "reviewed_diff_fingerprint": "0417870c1155dd6520aed2352b52a66ec383c8165ca88db32b2e755adc69e4e9",
+          "spec_material_hash": "54ef93989c49bd85fb09d6a51e4d9c425c2e461ca4d2f0426ec015466154ca15"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "The shared adapter now maps the portable result objects and their receipt into the existing host summary. Regression coverage checks identified pending work and unavailable versions.",
+          "reviewed_code_fingerprint": "397400e45429e2a8dbe3caa0198aebe3c3acdc19b32b92c38ab9e65b6f2e37a0",
+          "reviewed_diff_fingerprint": "0417870c1155dd6520aed2352b52a66ec383c8165ca88db32b2e755adc69e4e9",
+          "spec_material_hash": "25e65f09bf23bda97b6a0ca85b84f52f94ba13d66a1a222e0f7b7bd6dacaea5a"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "The portable bundle is observational and may only populate the existing bounded, redacted summary. The decoder checks the nested readiness flag and keeps readiness false on the output, preserving the existing authority and transcript boundary.",
+          "reviewed_code_fingerprint": "397400e45429e2a8dbe3caa0198aebe3c3acdc19b32b92c38ab9e65b6f2e37a0",
+          "reviewed_diff_fingerprint": "0417870c1155dd6520aed2352b52a66ec383c8165ca88db32b2e755adc69e4e9",
+          "spec_material_hash": "d8e90c3039fe29921ad51b7fc083f60c746913b0333ef0ec0fa1a99be5209b8d"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Decode typed Inquisition handoff bundles",
@@ -165,7 +196,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797532480Z"
+      "updated_at": "1797532604Z"
     },
     "trajectory": {
       "active_boundaries": [
