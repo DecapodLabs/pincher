@@ -1572,6 +1572,39 @@ fn extract_string_array(
         .unwrap_or_default()
 }
 
+#[derive(Deserialize)]
+struct PortableHandoffPayload {
+    schema_version: String,
+    converged_intent: PortableHandoffIntent,
+    open_obligations: Vec<PortableHandoffObligation>,
+    rejected_alternatives: Vec<PortableHandoffAlternative>,
+    unresolved_assumptions: Vec<PortableHandoffAssumption>,
+    risk_and_abstention_signals: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct PortableHandoffIntent {
+    original_intent: Option<String>,
+    refined_intent: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PortableHandoffObligation {
+    obligation_id: String,
+    status: String,
+    detail: String,
+}
+
+#[derive(Deserialize)]
+struct PortableHandoffAlternative {
+    option: String,
+}
+
+#[derive(Deserialize)]
+struct PortableHandoffAssumption {
+    statement: String,
+}
+
 /// Translate an `inquisition.handoff` RPC response JSON into a bounded, read-only
 /// [`InquisitionHandoffSummary`] (`grants_readiness == false` strictly enforced) (#40).
 ///
@@ -1648,6 +1681,84 @@ pub fn translate_inquisition_handoff_envelope(
             .get("freshness")
             .and_then(|v| v.as_str())
             .is_some_and(|s| s.eq_ignore_ascii_case("stale"));
+
+    if result.get("schema_version").is_some() || result.pointer("/result/bundle").is_some() {
+        let unavailable = |reason: &str| {
+            (
+                InquisitionHandoffSummary {
+                    status: InquisitionSurfaceStatus::Unavailable,
+                    unavailable_reason: Some(reason.to_string()),
+                    ..Default::default()
+                },
+                audit.clone(),
+            )
+        };
+        let Some(bundle) = result.pointer("/result/bundle") else {
+            return Ok(unavailable(
+                "Inquisition handoff response has no portable bundle",
+            ));
+        };
+        reject_readiness_escalation_in_value("inquisition.handoff", bundle)?;
+
+        let Ok(bundle) = PortableHandoffPayload::deserialize(bundle) else {
+            return Ok(unavailable("Invalid portable handoff bundle"));
+        };
+        if bundle.schema_version != "decapod.portable-context-bundle.v2" {
+            return Ok(unavailable("Unsupported portable handoff bundle version"));
+        }
+        let redact = |text: &str| redact_secrets_with_extra(text.trim(), extra_secrets);
+        let receipt_field = |key: &str| result.get("receipt")?.get(key)?.as_str().map(redact);
+        let converged_intent = [
+            bundle.converged_intent.refined_intent,
+            bundle.converged_intent.original_intent,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|intent| redact(&intent))
+        .find(|intent| !intent.is_empty());
+
+        return Ok((
+            InquisitionHandoffSummary {
+                status: if stale {
+                    InquisitionSurfaceStatus::Stale
+                } else {
+                    InquisitionSurfaceStatus::Hydrated
+                },
+                query_digest: receipt_field("query_digest"),
+                snapshot_revision: receipt_field("snapshot_revision"),
+                result_digest: receipt_field("result_digest"),
+                converged_intent,
+                open_obligations: bundle
+                    .open_obligations
+                    .into_iter()
+                    .take(32)
+                    .map(|obligation| {
+                        redact(&format!(
+                            "{} ({}): {}",
+                            obligation.obligation_id, obligation.status, obligation.detail
+                        ))
+                    })
+                    .collect(),
+                rejected_alternatives: bundle
+                    .rejected_alternatives
+                    .into_iter()
+                    .take(32)
+                    .map(|alternative| redact(&alternative.option))
+                    .collect(),
+                epistemic_unknowns: bundle
+                    .unresolved_assumptions
+                    .into_iter()
+                    .map(|assumption| assumption.statement)
+                    .chain(bundle.risk_and_abstention_signals)
+                    .take(32)
+                    .map(|unknown| redact(&unknown))
+                    .collect(),
+                unavailable_reason: None,
+                grants_readiness: false,
+            },
+            audit,
+        ));
+    }
 
     let summary = InquisitionHandoffSummary {
         status: if stale {
