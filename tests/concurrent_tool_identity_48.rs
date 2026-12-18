@@ -51,6 +51,7 @@ fn init_disposable_repo(agent_id: &str) -> TempDir {
     for args in [
         ["config", "user.name", "Pincher Conformance Test"],
         ["config", "user.email", "conformance@example.com"],
+        ["config", "commit.gpgsign", "false"],
     ] {
         assert!(
             Command::new("git")
@@ -1315,7 +1316,9 @@ async fn deferred_tool_discovery_post_revocation_partial_timeout_and_no_cached_p
         name: "run_command".to_string(),
         arguments_json: serde_json::json!({
             "command": "sh",
-            "args": ["-c", "printf 'partial_effect\n' > partial_marker.txt && sleep 3"],
+            // Pure POSIX shell builtins only (`printf`, `while`, `:`) so this test works
+            // under minimal restricted CI/validation PATHs without external `sleep`.
+            "args": ["-c", "printf 'partial_effect\\n' > partial_marker.txt; while :; do :; done"],
             "reason": "exercise partial timeout effect"
         })
         .to_string(),
@@ -2047,9 +2050,45 @@ async fn evidence_directed_continuation_working_state_invalidation_and_cross_ses
     assert_eq!(after_edit.assessments[0].applicability, "historical");
 }
 
+fn find_external_decapod_binary() -> Option<std::path::PathBuf> {
+    if let Ok(explicit) = std::env::var("DECAPOD_BIN") {
+        let p = std::path::PathBuf::from(explicit.trim());
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    if Command::new("decapod")
+        .args(["capabilities", "--format", "json"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        return Some(std::path::PathBuf::from("decapod"));
+    }
+    if let Ok(cargo_home) = std::env::var("CARGO_HOME") {
+        let candidate = std::path::PathBuf::from(cargo_home)
+            .join("bin")
+            .join("decapod");
+        if candidate.is_file()
+            && Command::new(&candidate)
+                .args(["capabilities", "--format", "json"])
+                .output()
+                .is_ok_and(|o| o.status.success())
+        {
+            return Some(candidate);
+        }
+    }
+    if std::env::var("PINCHER_REQUIRE_EXTERNAL_DECAPOD").as_deref() == Ok("1") {
+        panic!("PINCHER_REQUIRE_EXTERNAL_DECAPOD=1 but no external decapod binary was found");
+    }
+    None
+}
+
 #[tokio::test]
 async fn real_process_transport_current_release_concurrent_and_replay_conformance_48() {
-    let proc_adapter = ProcessDecapodAdapter::new("pincher-48-process");
+    let Some(decapod_bin) = find_external_decapod_binary() else {
+        return;
+    };
+    let proc_adapter = ProcessDecapodAdapter::new("pincher-48-process").with_binary(&decapod_bin);
     let caps = proc_adapter
         .negotiate_capabilities()
         .expect("installed current decapod binary must satisfy ProcessDecapodAdapter capabilities");
