@@ -172,6 +172,11 @@
         "cargo-clippy",
         "cargo-fmt"
       ]
+    },
+    {
+      "id": "chk-48-v5",
+      "summary": "Refresh release-bound entrypoints, managed Dockerfile pin, and specs manifest for Decapod 0.194.2",
+      "input_digest": "sha256:207b03b504d4164f09766f1584c2a4ecc0a7eb90bab6110a024179752db2530e"
     }
   ],
   "intents": {
