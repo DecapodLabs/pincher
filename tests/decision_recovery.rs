@@ -1582,6 +1582,7 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
         handoff_envelopes: vec![],
         resource_meters: vec![],
         tool_guard_audits: vec![],
+        tool_effect_receipts: vec![],
         last_assistant_message: None,
     };
 

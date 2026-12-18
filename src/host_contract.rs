@@ -10,9 +10,11 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// Canonical schema version for all `pincher.host.v1` envelopes.
 pub const HOST_CONTRACT_SCHEMA_VERSION: &str = "pincher.host.v1";
@@ -58,6 +60,12 @@ pub const MAX_EVENT_PAYLOAD_BYTES: usize = 64 * 1024;
 
 /// Maximum bounded events retained per run log before oldest-ring compaction.
 pub const MAX_EVENTS_PER_RUN: usize = 4_096;
+
+/// Canonical schema version for per-invocation tool effect attribution receipts (#48).
+pub const TOOL_EFFECT_RECEIPT_SCHEMA_VERSION: &str = "decapod.tool-effect-receipt.v1";
+
+/// Maximum bounded tool effect receipts retained in a single execution ledger (#48).
+pub const MAX_TOOL_LEDGER_RECEIPTS: usize = 2_048;
 
 /// Canonical `pincher.host.v1` event type names.
 pub mod event_types {
@@ -3284,6 +3292,9 @@ pub struct RunDetail {
     /// Audit receipts for every repo-declared egress and PII/secret tool guard decision (#42).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_guard_audits: Vec<crate::tools::ToolGuardAuditReceipt>,
+    /// Exact per-invocation tool effect attribution receipts bound to run/attempt/turn/scope (#48).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_effect_receipts: Vec<ToolEffectReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_message: Option<String>,
 }
@@ -4267,4 +4278,1681 @@ pub fn write_v1_fixtures(dir: &Path) -> Result<()> {
         fs::write(path, body)?;
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Concurrent Tool Action Identity, Uncertain Effect Reconciliation,
+// Deterministic Event-Replay Reconstruction, Working-State Check Applicability,
+// and Evidence-Directed Continuation Controls (#48)
+// ---------------------------------------------------------------------------
+
+/// Normalize a repository-relative path for deterministic overlap/scope checks (#48).
+pub fn normalize_tool_scope_path(raw: &str) -> String {
+    let replaced = raw.trim().replace('\\', "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for segment in replaced.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." {
+            if let Some(last) = parts.last()
+                && *last != ".."
+            {
+                parts.pop();
+            } else {
+                parts.push("..");
+            }
+        } else {
+            parts.push(segment);
+        }
+    }
+    parts.join("/")
+}
+
+/// True when two normalized repository-relative paths refer to the same file or
+/// when one is a directory ancestor of the other (#48).
+pub fn tool_scope_paths_overlap(a: &str, b: &str) -> bool {
+    let na = normalize_tool_scope_path(a);
+    let nb = normalize_tool_scope_path(b);
+    if na.is_empty() || nb.is_empty() {
+        return true;
+    }
+    if na == nb {
+        return true;
+    }
+    let a_prefix = format!("{na}/");
+    let b_prefix = format!("{nb}/");
+    nb.starts_with(&a_prefix) || na.starts_with(&b_prefix)
+}
+
+/// Actual work scope bound to a tool invocation (#48).
+///
+/// Concurrent dispatch is allowed ONLY when scopes are provably disjoint —
+/// distinct `tool_call_id`s alone NEVER prove concurrency safety.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ToolWorkScope {
+    /// Strictly read-only inspection of a specific path or the whole worktree (`None`).
+    ReadOnly {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Mutating operation targeting a single normalized repository-relative file path.
+    WritePath { path: String },
+    /// Operation that accesses or mutates shared workspace, git index, or governance state.
+    SharedWorkspace { label: String },
+}
+
+impl ToolWorkScope {
+    /// True when two tool invocations cannot safely execute concurrently under kernel policy.
+    pub fn conflicts_with(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::ReadOnly { .. }, Self::ReadOnly { .. }) => false,
+            (Self::SharedWorkspace { .. }, _) | (_, Self::SharedWorkspace { .. }) => true,
+            (Self::WritePath { path: a }, Self::WritePath { path: b }) => {
+                tool_scope_paths_overlap(a, b)
+            }
+            (Self::WritePath { path: w }, Self::ReadOnly { path: Some(r) })
+            | (Self::ReadOnly { path: Some(r) }, Self::WritePath { path: w }) => {
+                tool_scope_paths_overlap(w, r)
+            }
+            // A whole-workspace read (list/search at root) overlaps any concurrent write.
+            (Self::WritePath { .. }, Self::ReadOnly { path: None })
+            | (Self::ReadOnly { path: None }, Self::WritePath { .. }) => true,
+        }
+    }
+
+    pub fn is_mutating(&self) -> bool {
+        !matches!(self, Self::ReadOnly { .. })
+    }
+
+    pub fn canonical_label(&self) -> String {
+        match self {
+            Self::ReadOnly { path: Some(p) } => format!("read:{}", normalize_tool_scope_path(p)),
+            Self::ReadOnly { path: None } => "read:<workspace>".to_string(),
+            Self::WritePath { path } => format!("write:{}", normalize_tool_scope_path(path)),
+            Self::SharedWorkspace { label } => format!("shared:{label}"),
+        }
+    }
+}
+
+/// Action/result attribution binding a tool invocation to its exact run, attempt,
+/// turn, tool call, unique invocation identity, actual work scope, and custody lease (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolActionIdentity {
+    pub run_id: String,
+    pub attempt: u32,
+    pub turn_index: u32,
+    pub tool_call_id: String,
+    pub invocation_id: String,
+    pub tool_name: String,
+    pub work_scope: ToolWorkScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_lease_generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    pub argument_digest: String,
+}
+
+/// Explicit permission dimension for a tool invocation — kept distinct from
+/// attempted execution, actual effect, and observed outcome (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ToolPermissionState {
+    Admitted {
+        admission_digest: String,
+    },
+    Denied {
+        code: String,
+    },
+    RevokedAfterDiscovery {
+        code: String,
+    },
+    StaleLease {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bound_generation: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observed_generation: Option<u64>,
+    },
+}
+
+/// Explicit actual-effect dimension for a tool invocation — kept distinct from
+/// permission, attempted execution, and observed outcome (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ToolActualEffectState {
+    None,
+    Applied {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effect_receipt_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effect_sha256: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        witness_digest: Option<String>,
+    },
+    Uncertain {
+        reason: String,
+    },
+    NotAppliedVerified,
+}
+
+/// Explicit observed-outcome classification for a tool invocation (#48).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolOutcomeStatus {
+    Applied,
+    Partial,
+    Unknown,
+    Denied,
+    Stale,
+    CancelledPreEffect,
+    CancelledPostEffect,
+}
+
+impl ToolOutcomeStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Applied => "applied",
+            Self::Partial => "partial",
+            Self::Unknown => "unknown",
+            Self::Denied => "denied",
+            Self::Stale => "stale",
+            Self::CancelledPreEffect => "cancelled_pre_effect",
+            Self::CancelledPostEffect => "cancelled_post_effect",
+        }
+    }
+
+    pub fn is_ambiguous(self) -> bool {
+        matches!(self, Self::Partial | Self::Unknown)
+    }
+}
+
+fn default_tool_effect_receipt_schema_version() -> String {
+    TOOL_EFFECT_RECEIPT_SCHEMA_VERSION.to_string()
+}
+
+/// Canonical per-invocation receipt preserving exact attribution across permission,
+/// attempted execution, actual effect, and observed outcome (#48).
+///
+/// Never grants readiness (`grants_readiness == false` enforced fail-closed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolEffectReceipt {
+    #[serde(default = "default_tool_effect_receipt_schema_version")]
+    pub schema_version: String,
+    pub identity: ToolActionIdentity,
+    pub permission: ToolPermissionState,
+    pub attempted: bool,
+    pub actual_effect: ToolActualEffectState,
+    pub observed_outcome: ToolOutcomeStatus,
+    #[serde(default)]
+    pub cached_replay: bool,
+    #[serde(default)]
+    pub fresh_proof: bool,
+    #[serde(default)]
+    pub rolled_back: bool,
+    #[serde(default)]
+    pub reconciliation_required: bool,
+    #[serde(default)]
+    pub blind_retry_authorized: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_by_invocation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersedes_invocation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic: Option<String>,
+    /// Tool effect receipts NEVER self-grant publication readiness.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+impl ToolEffectReceipt {
+    /// Enforce secret-redaction and non-readiness invariants across all diagnostic fields.
+    pub fn sanitize_with_secrets(&mut self, extra_secrets: &[&str]) {
+        self.grants_readiness = false;
+        if self.cached_replay {
+            self.fresh_proof = false;
+        }
+        if matches!(self.actual_effect, ToolActualEffectState::Uncertain { .. })
+            || self.observed_outcome.is_ambiguous()
+        {
+            self.reconciliation_required = true;
+            self.blind_retry_authorized = false;
+            self.rolled_back = false;
+        }
+        if let Some(ref diag) = self.diagnostic {
+            self.diagnostic = Some(redact_secrets_with_extra(diag, extra_secrets));
+        }
+        if let ToolActualEffectState::Uncertain { ref mut reason } = self.actual_effect {
+            *reason = redact_secrets_with_extra(reason, extra_secrets);
+        }
+    }
+}
+
+/// Deterministic fault-injectable tool delivery event consumed by both live
+/// execution and offline event-replay reconstruction (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ToolDeliveryEvent {
+    /// Tool invocation was evaluated by admission and (if admitted) dispatched.
+    Dispatched {
+        identity: ToolActionIdentity,
+        permission: ToolPermissionState,
+        attempted: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        supersedes_invocation_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diagnostic: Option<String>,
+    },
+    /// A tool execution reply arrived (possibly reordered, duplicated, partial,
+    /// late from a previous turn, or carrying a stale lease generation).
+    ResultObserved {
+        run_id: String,
+        attempt: u32,
+        turn_index: u32,
+        tool_call_id: String,
+        invocation_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observed_lease_generation: Option<u64>,
+        outcome: ToolOutcomeStatus,
+        actual_effect: ToolActualEffectState,
+        #[serde(default)]
+        cached_replay: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diagnostic: Option<String>,
+    },
+    /// A dispatched invocation lost its reply / acknowledgment in flight.
+    ResultLost {
+        invocation_id: String,
+        reason: String,
+    },
+    /// Cooperative or host cancellation raced an in-flight tool invocation.
+    Cancelled {
+        invocation_id: String,
+        after_effect: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        committed_effect: Option<ToolActualEffectState>,
+        reason: String,
+    },
+    /// Authoritative reconciliation resolved an uncertain tool effect (possibly by
+    /// a different resuming session with a newer lease generation).
+    Reconciled {
+        invocation_id: String,
+        status: crate::governed_run::ReconciliationStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observed_effect: Option<ToolActualEffectState>,
+        reconciled_by_session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reconciled_lease_generation: Option<u64>,
+    },
+    /// An invocation was superseded/replaced by a newer reconciled invocation.
+    Replaced {
+        old_invocation_id: String,
+        new_invocation_id: String,
+        reason: String,
+    },
+}
+
+/// Record of a rejected stale, duplicate-conflicting, late-turn, or replaced delivery (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RejectedToolDelivery {
+    pub invocation_id: String,
+    pub tool_call_id: String,
+    pub code: String,
+    pub status: ToolOutcomeStatus,
+    pub reason: String,
+}
+
+/// Fail-closed retry authorization decision after checking uncertain effects (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+pub enum ToolRetryDecision {
+    /// Ambiguous or uncertain effect has not been reconciled; blind reissue is forbidden.
+    BlockReconciliationRequired {
+        invocation_id: String,
+        code: String,
+        reason: String,
+    },
+    /// Authoritative reconciliation confirmed the effect already landed; reuse exact receipt.
+    ReuseVerifiedEffect {
+        invocation_id: String,
+        actual_effect: ToolActualEffectState,
+        cached_replay: bool,
+        fresh_proof: bool,
+    },
+    /// Authoritative reconciliation proved the effect did NOT apply and custody is current.
+    AllowFreshAttempt {
+        supersedes_invocation_id: String,
+        next_attempt: u32,
+    },
+    /// Active lease or custody moved; fresh lease acquisition / reconciliation required.
+    RejectStaleLease {
+        invocation_id: String,
+        code: String,
+        reason: String,
+    },
+}
+
+/// Canonical, deterministic snapshot of tool invocation state used to compare
+/// live execution against offline event-replay reconstruction (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolExecutionLedgerSnapshot {
+    pub run_id: String,
+    pub active_attempt: u32,
+    pub active_turn_index: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_lease_generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_session_id: Option<String>,
+    pub receipts: BTreeMap<String, ToolEffectReceipt>,
+    pub rejected_deliveries: Vec<RejectedToolDelivery>,
+    pub duplicate_deliveries_ignored: u64,
+    pub unresolved_uncertain_invocations: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+/// Deterministic, order-tolerant reducer binding tool actions and results to
+/// `(run_id, attempt, turn_index, tool_call_id, invocation_id, work_scope, lease_generation)` (#48).
+#[derive(Debug, Clone)]
+pub struct ToolExecutionLedger {
+    run_id: String,
+    active_attempt: u32,
+    active_turn_index: u32,
+    active_lease_generation: Option<u64>,
+    active_session_id: Option<String>,
+    receipts: BTreeMap<String, ToolEffectReceipt>,
+    rejected_deliveries: Vec<RejectedToolDelivery>,
+    duplicate_deliveries_ignored: u64,
+}
+
+impl ToolExecutionLedger {
+    pub fn new(
+        run_id: impl Into<String>,
+        attempt: u32,
+        turn_index: u32,
+        lease_generation: Option<u64>,
+        session_id: Option<String>,
+    ) -> Self {
+        Self {
+            run_id: run_id.into(),
+            active_attempt: attempt,
+            active_turn_index: turn_index,
+            active_lease_generation: lease_generation,
+            active_session_id: session_id,
+            receipts: BTreeMap::new(),
+            rejected_deliveries: Vec::new(),
+            duplicate_deliveries_ignored: 0,
+        }
+    }
+
+    pub fn advance_turn(&mut self, next_turn_index: u32) {
+        if next_turn_index > self.active_turn_index {
+            self.active_turn_index = next_turn_index;
+        }
+    }
+
+    pub fn advance_session_custody(
+        &mut self,
+        next_attempt: u32,
+        next_lease_generation: Option<u64>,
+        next_session_id: Option<String>,
+    ) {
+        if next_attempt >= self.active_attempt {
+            self.active_attempt = next_attempt;
+        }
+        self.active_lease_generation = next_lease_generation;
+        self.active_session_id = next_session_id;
+    }
+
+    pub fn receipt(&self, invocation_id: &str) -> Option<&ToolEffectReceipt> {
+        self.receipts.get(invocation_id)
+    }
+
+    /// Apply a single [`ToolDeliveryEvent`] under strict attribution, lease fencing,
+    /// replacement, deduplication, and synthetic-canary redaction rules (#48).
+    pub fn apply_event(
+        &mut self,
+        event: &ToolDeliveryEvent,
+        extra_secrets: &[&str],
+    ) -> ToolOutcomeStatus {
+        match event {
+            ToolDeliveryEvent::Dispatched {
+                identity,
+                permission,
+                attempted,
+                supersedes_invocation_id,
+                diagnostic,
+            } => {
+                if identity.run_id != self.run_id {
+                    self.rejected_deliveries.push(RejectedToolDelivery {
+                        invocation_id: identity.invocation_id.clone(),
+                        tool_call_id: identity.tool_call_id.clone(),
+                        code: "FOREIGN_RUN_DISPATCH".to_string(),
+                        status: ToolOutcomeStatus::Stale,
+                        reason: redact_secrets_with_extra(
+                            &format!(
+                                "FOREIGN_RUN_DISPATCH: dispatch run_id `{}` does not match ledger run `{}`",
+                                identity.run_id, self.run_id
+                            ),
+                            extra_secrets,
+                        ),
+                    });
+                    return ToolOutcomeStatus::Stale;
+                }
+                // Check lease staleness at dispatch time.
+                if let (Some(active_gen), Some(bound_gen)) = (
+                    self.active_lease_generation,
+                    identity.bound_lease_generation,
+                ) && bound_gen != active_gen
+                {
+                    let mut receipt = ToolEffectReceipt {
+                        schema_version: TOOL_EFFECT_RECEIPT_SCHEMA_VERSION.to_string(),
+                        identity: identity.clone(),
+                        permission: ToolPermissionState::StaleLease {
+                            bound_generation: Some(bound_gen),
+                            observed_generation: Some(active_gen),
+                        },
+                        attempted: false,
+                        actual_effect: ToolActualEffectState::None,
+                        observed_outcome: ToolOutcomeStatus::Stale,
+                        cached_replay: false,
+                        fresh_proof: false,
+                        rolled_back: false,
+                        reconciliation_required: false,
+                        blind_retry_authorized: false,
+                        replaced_by_invocation_id: None,
+                        supersedes_invocation_id: supersedes_invocation_id.clone(),
+                        diagnostic: Some(format!(
+                            "STALE_LEASE_GENERATION: invocation lease {bound_gen} != active lease {active_gen}"
+                        )),
+                        grants_readiness: false,
+                    };
+                    receipt.sanitize_with_secrets(extra_secrets);
+                    self.insert_bounded_receipt(receipt);
+                    return ToolOutcomeStatus::Stale;
+                }
+
+                let (outcome, actual_effect, reconciliation_required) = match permission {
+                    ToolPermissionState::Denied { .. }
+                    | ToolPermissionState::RevokedAfterDiscovery { .. } => (
+                        ToolOutcomeStatus::Denied,
+                        ToolActualEffectState::None,
+                        false,
+                    ),
+                    ToolPermissionState::StaleLease { .. } => {
+                        (ToolOutcomeStatus::Stale, ToolActualEffectState::None, false)
+                    }
+                    ToolPermissionState::Admitted { .. } => {
+                        if *attempted {
+                            (
+                                ToolOutcomeStatus::Unknown,
+                                ToolActualEffectState::Uncertain {
+                                    reason: "invocation dispatched; result not yet observed"
+                                        .to_string(),
+                                },
+                                true,
+                            )
+                        } else {
+                            (
+                                ToolOutcomeStatus::Denied,
+                                ToolActualEffectState::None,
+                                false,
+                            )
+                        }
+                    }
+                };
+                let mut receipt = ToolEffectReceipt {
+                    schema_version: TOOL_EFFECT_RECEIPT_SCHEMA_VERSION.to_string(),
+                    identity: identity.clone(),
+                    permission: permission.clone(),
+                    attempted: *attempted
+                        && matches!(permission, ToolPermissionState::Admitted { .. }),
+                    actual_effect,
+                    observed_outcome: outcome,
+                    cached_replay: false,
+                    fresh_proof: false,
+                    rolled_back: false,
+                    reconciliation_required,
+                    blind_retry_authorized: false,
+                    replaced_by_invocation_id: None,
+                    supersedes_invocation_id: supersedes_invocation_id.clone(),
+                    diagnostic: diagnostic.clone(),
+                    grants_readiness: false,
+                };
+                receipt.sanitize_with_secrets(extra_secrets);
+                self.insert_bounded_receipt(receipt);
+                outcome
+            }
+            ToolDeliveryEvent::ResultObserved {
+                run_id,
+                attempt,
+                turn_index,
+                tool_call_id,
+                invocation_id,
+                observed_lease_generation,
+                outcome,
+                actual_effect,
+                cached_replay,
+                diagnostic,
+            } => {
+                // Reject foreign run or late previous-turn/attempt replies fail-closed!
+                if run_id != &self.run_id {
+                    self.rejected_deliveries.push(RejectedToolDelivery {
+                        invocation_id: invocation_id.clone(),
+                        tool_call_id: tool_call_id.clone(),
+                        code: "FOREIGN_RUN_RESULT".to_string(),
+                        status: ToolOutcomeStatus::Stale,
+                        reason: redact_secrets_with_extra(
+                            &format!(
+                                "FOREIGN_RUN_RESULT: reply run_id `{run_id}` != active `{}`",
+                                self.run_id
+                            ),
+                            extra_secrets,
+                        ),
+                    });
+                    return ToolOutcomeStatus::Stale;
+                }
+                if *turn_index < self.active_turn_index || *attempt < self.active_attempt {
+                    self.rejected_deliveries.push(RejectedToolDelivery {
+                        invocation_id: invocation_id.clone(),
+                        tool_call_id: tool_call_id.clone(),
+                        code: "LATE_PREVIOUS_TURN_REPLY".to_string(),
+                        status: ToolOutcomeStatus::Stale,
+                        reason: redact_secrets_with_extra(
+                            &format!(
+                                "LATE_PREVIOUS_TURN_REPLY: reply (attempt={attempt}, turn={turn_index}) precedes active (attempt={}, turn={})",
+                                self.active_attempt, self.active_turn_index
+                            ),
+                            extra_secrets,
+                        ),
+                    });
+                    return ToolOutcomeStatus::Stale;
+                }
+                if let (Some(active_gen), Some(obs_gen)) =
+                    (self.active_lease_generation, *observed_lease_generation)
+                    && obs_gen != active_gen
+                {
+                    self.rejected_deliveries.push(RejectedToolDelivery {
+                        invocation_id: invocation_id.clone(),
+                        tool_call_id: tool_call_id.clone(),
+                        code: "STALE_LEASE_GENERATION".to_string(),
+                        status: ToolOutcomeStatus::Stale,
+                        reason: redact_secrets_with_extra(
+                            &format!(
+                                "STALE_LEASE_GENERATION: reply lease {obs_gen} != active lease {active_gen}"
+                            ),
+                            extra_secrets,
+                        ),
+                    });
+                    if let Some(existing) = self.receipts.get_mut(invocation_id)
+                        && existing.observed_outcome.is_ambiguous()
+                    {
+                        existing.observed_outcome = ToolOutcomeStatus::Stale;
+                        existing.reconciliation_required = true;
+                        existing.blind_retry_authorized = false;
+                        existing.diagnostic = Some(redact_secrets_with_extra(
+                            &format!(
+                                "STALE_LEASE_GENERATION: reply lease {obs_gen} != active lease {active_gen}"
+                            ),
+                            extra_secrets,
+                        ));
+                    }
+                    return ToolOutcomeStatus::Stale;
+                }
+
+                let Some(existing) = self.receipts.get_mut(invocation_id) else {
+                    self.rejected_deliveries.push(RejectedToolDelivery {
+                        invocation_id: invocation_id.clone(),
+                        tool_call_id: tool_call_id.clone(),
+                        code: "UNATTRIBUTED_TOOL_RESULT".to_string(),
+                        status: ToolOutcomeStatus::Stale,
+                        reason: redact_secrets_with_extra(
+                            &format!(
+                                "UNATTRIBUTED_TOOL_RESULT: no dispatched invocation `{invocation_id}` for tool_call_id `{tool_call_id}`"
+                            ),
+                            extra_secrets,
+                        ),
+                    });
+                    return ToolOutcomeStatus::Stale;
+                };
+
+                // Verify exact identity match on tool_call_id, turn, and attempt.
+                if existing.identity.tool_call_id != *tool_call_id
+                    || existing.identity.turn_index != *turn_index
+                    || existing.identity.attempt != *attempt
+                {
+                    self.rejected_deliveries.push(RejectedToolDelivery {
+                        invocation_id: invocation_id.clone(),
+                        tool_call_id: tool_call_id.clone(),
+                        code: "TOOL_ATTRIBUTION_MISMATCH".to_string(),
+                        status: ToolOutcomeStatus::Stale,
+                        reason: redact_secrets_with_extra(
+                            "TOOL_ATTRIBUTION_MISMATCH: reply metadata did not match dispatched invocation identity",
+                            extra_secrets,
+                        ),
+                    });
+                    return ToolOutcomeStatus::Stale;
+                }
+
+                // Replaced/superseded invocations reject late replies as Stale.
+                if let Some(ref replacement) = existing.replaced_by_invocation_id {
+                    self.rejected_deliveries.push(RejectedToolDelivery {
+                        invocation_id: invocation_id.clone(),
+                        tool_call_id: tool_call_id.clone(),
+                        code: "INVOCATION_REPLACED".to_string(),
+                        status: ToolOutcomeStatus::Stale,
+                        reason: redact_secrets_with_extra(
+                            &format!(
+                                "INVOCATION_REPLACED: invocation `{invocation_id}` was replaced by `{replacement}`"
+                            ),
+                            extra_secrets,
+                        ),
+                    });
+                    return ToolOutcomeStatus::Stale;
+                }
+
+                // Settled invocations: exact duplicate is idempotent; conflicting payload is rejected!
+                let already_settled = matches!(
+                    existing.observed_outcome,
+                    ToolOutcomeStatus::Applied
+                        | ToolOutcomeStatus::Denied
+                        | ToolOutcomeStatus::CancelledPreEffect
+                        | ToolOutcomeStatus::CancelledPostEffect
+                );
+                if already_settled {
+                    if existing.observed_outcome == *outcome
+                        && existing.actual_effect == *actual_effect
+                    {
+                        self.duplicate_deliveries_ignored =
+                            self.duplicate_deliveries_ignored.saturating_add(1);
+                        return existing.observed_outcome;
+                    }
+                    self.rejected_deliveries.push(RejectedToolDelivery {
+                        invocation_id: invocation_id.clone(),
+                        tool_call_id: tool_call_id.clone(),
+                        code: "TOOL_RESULT_CONFLICT".to_string(),
+                        status: ToolOutcomeStatus::Stale,
+                        reason: redact_secrets_with_extra(
+                            &format!(
+                                "TOOL_RESULT_CONFLICT: invocation `{invocation_id}` already settled as `{}`",
+                                existing.observed_outcome.as_str()
+                            ),
+                            extra_secrets,
+                        ),
+                    });
+                    return ToolOutcomeStatus::Stale;
+                }
+
+                // Update active unsettled invocation cleanly.
+                existing.observed_outcome = *outcome;
+                existing.actual_effect = actual_effect.clone();
+                existing.cached_replay = *cached_replay;
+                existing.fresh_proof = false; // Never self-granted by tool result observation.
+                existing.rolled_back = false;
+                existing.reconciliation_required = outcome.is_ambiguous()
+                    || matches!(actual_effect, ToolActualEffectState::Uncertain { .. });
+                existing.blind_retry_authorized = false;
+                if let Some(diag) = diagnostic {
+                    existing.diagnostic = Some(diag.clone());
+                }
+                existing.sanitize_with_secrets(extra_secrets);
+                existing.observed_outcome
+            }
+            ToolDeliveryEvent::ResultLost {
+                invocation_id,
+                reason,
+            } => {
+                let Some(existing) = self.receipts.get_mut(invocation_id) else {
+                    return ToolOutcomeStatus::Unknown;
+                };
+                if matches!(
+                    existing.observed_outcome,
+                    ToolOutcomeStatus::Applied | ToolOutcomeStatus::CancelledPostEffect
+                ) {
+                    // Never erase an already verified effect on a later lost-ack signal.
+                    return existing.observed_outcome;
+                }
+                existing.observed_outcome = ToolOutcomeStatus::Unknown;
+                existing.actual_effect = ToolActualEffectState::Uncertain {
+                    reason: reason.clone(),
+                };
+                existing.reconciliation_required = true;
+                existing.blind_retry_authorized = false;
+                existing.rolled_back = false;
+                existing.diagnostic = Some(reason.clone());
+                existing.sanitize_with_secrets(extra_secrets);
+                ToolOutcomeStatus::Unknown
+            }
+            ToolDeliveryEvent::Cancelled {
+                invocation_id,
+                after_effect,
+                committed_effect,
+                reason,
+            } => {
+                let Some(existing) = self.receipts.get_mut(invocation_id) else {
+                    return ToolOutcomeStatus::CancelledPreEffect;
+                };
+                if *after_effect {
+                    existing.observed_outcome = ToolOutcomeStatus::CancelledPostEffect;
+                    if let Some(eff) = committed_effect {
+                        existing.actual_effect = eff.clone();
+                    }
+                    existing.rolled_back = false;
+                    existing.reconciliation_required = matches!(
+                        existing.actual_effect,
+                        ToolActualEffectState::Uncertain { .. }
+                    );
+                    existing.blind_retry_authorized = false;
+                } else {
+                    existing.observed_outcome = ToolOutcomeStatus::CancelledPreEffect;
+                    existing.actual_effect = ToolActualEffectState::NotAppliedVerified;
+                    existing.rolled_back = false;
+                    existing.reconciliation_required = false;
+                    existing.blind_retry_authorized = false;
+                }
+                existing.diagnostic = Some(reason.clone());
+                existing.sanitize_with_secrets(extra_secrets);
+                existing.observed_outcome
+            }
+            ToolDeliveryEvent::Reconciled {
+                invocation_id,
+                status,
+                observed_effect,
+                reconciled_by_session,
+                reconciled_lease_generation,
+            } => {
+                let Some(existing) = self.receipts.get_mut(invocation_id) else {
+                    return ToolOutcomeStatus::Unknown;
+                };
+                match status {
+                    crate::governed_run::ReconciliationStatus::VerifiedApplied { .. } => {
+                        if let Some(eff) = observed_effect {
+                            existing.actual_effect = eff.clone();
+                        }
+                        if existing.observed_outcome != ToolOutcomeStatus::CancelledPostEffect {
+                            existing.observed_outcome = ToolOutcomeStatus::Applied;
+                        }
+                        existing.reconciliation_required = false;
+                        existing.blind_retry_authorized = false;
+                        existing.rolled_back = false;
+                        existing.diagnostic = Some(format!(
+                            "reconciled verified_applied by session `{reconciled_by_session}` (lease={reconciled_lease_generation:?})"
+                        ));
+                    }
+                    crate::governed_run::ReconciliationStatus::VerifiedNotApplied => {
+                        existing.actual_effect = ToolActualEffectState::NotAppliedVerified;
+                        existing.reconciliation_required = false;
+                        existing.blind_retry_authorized = false;
+                        existing.diagnostic = Some(format!(
+                            "reconciled verified_not_applied by session `{reconciled_by_session}` (lease={reconciled_lease_generation:?})"
+                        ));
+                    }
+                    crate::governed_run::ReconciliationStatus::StillUncertain { reason } => {
+                        existing.actual_effect = ToolActualEffectState::Uncertain {
+                            reason: reason.clone(),
+                        };
+                        existing.observed_outcome = ToolOutcomeStatus::Unknown;
+                        existing.reconciliation_required = true;
+                        existing.blind_retry_authorized = false;
+                        existing.diagnostic = Some(reason.clone());
+                    }
+                    crate::governed_run::ReconciliationStatus::NotRequired => {
+                        existing.reconciliation_required = false;
+                    }
+                }
+                existing.sanitize_with_secrets(extra_secrets);
+                existing.observed_outcome
+            }
+            ToolDeliveryEvent::Replaced {
+                old_invocation_id,
+                new_invocation_id,
+                reason,
+            } => {
+                if let Some(old) = self.receipts.get_mut(old_invocation_id) {
+                    old.replaced_by_invocation_id = Some(new_invocation_id.clone());
+                    if old.observed_outcome.is_ambiguous() {
+                        old.observed_outcome = ToolOutcomeStatus::Stale;
+                    }
+                    old.diagnostic = Some(reason.clone());
+                    old.sanitize_with_secrets(extra_secrets);
+                }
+                ToolOutcomeStatus::Stale
+            }
+        }
+    }
+
+    /// Reconcile an ambiguous/uncertain invocation BEFORE authorizing any retry (#48).
+    /// NEVER blindly reissues an invocation whose effect is `Uncertain` or `Partial`/`Unknown`.
+    pub fn evaluate_retry_before_reissue(
+        &self,
+        invocation_id: &str,
+        reconciliation: Option<&crate::governed_run::ReconciliationStatus>,
+        current_lease_generation: Option<u64>,
+    ) -> ToolRetryDecision {
+        let Some(receipt) = self.receipts.get(invocation_id) else {
+            return ToolRetryDecision::BlockReconciliationRequired {
+                invocation_id: invocation_id.to_string(),
+                code: "UNKNOWN_INVOCATION_RECONCILIATION_REQUIRED".to_string(),
+                reason: format!(
+                    "invocation `{invocation_id}` is unknown; reconcile repository state before retrying"
+                ),
+            };
+        };
+
+        if let (Some(active_gen), Some(curr_gen)) =
+            (self.active_lease_generation, current_lease_generation)
+            && curr_gen != active_gen
+        {
+            return ToolRetryDecision::RejectStaleLease {
+                invocation_id: invocation_id.to_string(),
+                code: "STALE_LEASE_GENERATION".to_string(),
+                reason: format!(
+                    "STALE_LEASE_GENERATION: caller lease {curr_gen} does not match active lease {active_gen}"
+                ),
+            };
+        }
+
+        if let ToolActualEffectState::Applied { .. } = &receipt.actual_effect {
+            return ToolRetryDecision::ReuseVerifiedEffect {
+                invocation_id: invocation_id.to_string(),
+                actual_effect: receipt.actual_effect.clone(),
+                cached_replay: true,
+                fresh_proof: false,
+            };
+        }
+
+        if receipt.reconciliation_required
+            || receipt.observed_outcome.is_ambiguous()
+            || matches!(
+                receipt.actual_effect,
+                ToolActualEffectState::Uncertain { .. }
+            )
+        {
+            match reconciliation {
+                Some(crate::governed_run::ReconciliationStatus::VerifiedApplied { .. }) => {
+                    return ToolRetryDecision::ReuseVerifiedEffect {
+                        invocation_id: invocation_id.to_string(),
+                        actual_effect: receipt.actual_effect.clone(),
+                        cached_replay: true,
+                        fresh_proof: false,
+                    };
+                }
+                Some(crate::governed_run::ReconciliationStatus::VerifiedNotApplied) => {
+                    return ToolRetryDecision::AllowFreshAttempt {
+                        supersedes_invocation_id: invocation_id.to_string(),
+                        next_attempt: receipt.identity.attempt.saturating_add(1),
+                    };
+                }
+                Some(crate::governed_run::ReconciliationStatus::StillUncertain { reason }) => {
+                    return ToolRetryDecision::BlockReconciliationRequired {
+                        invocation_id: invocation_id.to_string(),
+                        code: "RECONCILIATION_REQUIRED_BEFORE_RETRY".to_string(),
+                        reason: format!(
+                            "RECONCILIATION_REQUIRED_BEFORE_RETRY: effect remains uncertain ({reason}); blind retry refused"
+                        ),
+                    };
+                }
+                Some(crate::governed_run::ReconciliationStatus::NotRequired) | None => {
+                    return ToolRetryDecision::BlockReconciliationRequired {
+                        invocation_id: invocation_id.to_string(),
+                        code: "RECONCILIATION_REQUIRED_BEFORE_RETRY".to_string(),
+                        reason: format!(
+                            "RECONCILIATION_REQUIRED_BEFORE_RETRY: invocation `{invocation_id}` has `{}` outcome; reconcile actual effect before retrying",
+                            receipt.observed_outcome.as_str()
+                        ),
+                    };
+                }
+            }
+        }
+
+        if matches!(
+            receipt.actual_effect,
+            ToolActualEffectState::NotAppliedVerified
+        ) {
+            return ToolRetryDecision::AllowFreshAttempt {
+                supersedes_invocation_id: invocation_id.to_string(),
+                next_attempt: receipt.identity.attempt.saturating_add(1),
+            };
+        }
+
+        ToolRetryDecision::BlockReconciliationRequired {
+            invocation_id: invocation_id.to_string(),
+            code: "RECONCILIATION_REQUIRED_BEFORE_RETRY".to_string(),
+            reason: format!(
+                "invocation `{invocation_id}` cannot be blindly reissued from status `{}`",
+                receipt.observed_outcome.as_str()
+            ),
+        }
+    }
+
+    pub fn snapshot(&self) -> ToolExecutionLedgerSnapshot {
+        let unresolved_uncertain_invocations = self
+            .receipts
+            .iter()
+            .filter(|(_, r)| {
+                r.reconciliation_required
+                    || r.observed_outcome.is_ambiguous()
+                    || matches!(r.actual_effect, ToolActualEffectState::Uncertain { .. })
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        ToolExecutionLedgerSnapshot {
+            run_id: self.run_id.clone(),
+            active_attempt: self.active_attempt,
+            active_turn_index: self.active_turn_index,
+            active_lease_generation: self.active_lease_generation,
+            active_session_id: self.active_session_id.clone(),
+            receipts: self.receipts.clone(),
+            rejected_deliveries: self.rejected_deliveries.clone(),
+            duplicate_deliveries_ignored: self.duplicate_deliveries_ignored,
+            unresolved_uncertain_invocations,
+            grants_readiness: false,
+        }
+    }
+
+    fn insert_bounded_receipt(&mut self, receipt: ToolEffectReceipt) {
+        if self.receipts.len() >= MAX_TOOL_LEDGER_RECEIPTS
+            && !self.receipts.contains_key(&receipt.identity.invocation_id)
+            && let Some(oldest_key) = self.receipts.keys().next().cloned()
+        {
+            self.receipts.remove(&oldest_key);
+        }
+        self.receipts
+            .insert(receipt.identity.invocation_id.clone(), receipt);
+    }
+}
+
+/// Reconstruct deterministic tool execution state purely from persisted/streamed
+/// `pincher.host.v1` [`HostEvent`] logs without prior session credentials or raw chat
+/// transcripts (#48).
+pub fn reconstruct_tool_ledger_from_events(
+    events: &[HostEvent],
+    extra_secrets: &[&str],
+) -> ToolExecutionLedgerSnapshot {
+    let run_id = events.first().map(|e| e.run_id.clone()).unwrap_or_default();
+    let initial_session = events.iter().find_map(|e| e.decapod_session_id.clone());
+    let mut ledger = ToolExecutionLedger::new(run_id, 1, 0, None, initial_session);
+
+    for ev in events {
+        if let Some(turn_idx) = ev.payload.get("active_turn_index").and_then(|v| v.as_u64()) {
+            ledger.advance_turn(u32::try_from(turn_idx).unwrap_or(u32::MAX));
+        }
+        if let Some(lease_gen) = ev
+            .payload
+            .get("active_lease_generation")
+            .and_then(|v| v.as_u64())
+        {
+            let attempt = ev
+                .payload
+                .get("active_attempt")
+                .and_then(|v| v.as_u64())
+                .map_or(ledger.active_attempt, |a| {
+                    u32::try_from(a).unwrap_or(u32::MAX)
+                });
+            let session = ev
+                .payload
+                .get("active_session_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .or_else(|| ev.decapod_session_id.clone());
+            ledger.advance_session_custody(attempt, Some(lease_gen), session);
+        }
+        if let Some(delivery_val) = ev.payload.get("tool_delivery_event")
+            && let Ok(delivery) = serde_json::from_value::<ToolDeliveryEvent>(delivery_val.clone())
+        {
+            ledger.apply_event(&delivery, extra_secrets);
+            continue;
+        }
+        if let Some(receipt_val) = ev.payload.get("tool_effect_receipt")
+            && let Ok(mut receipt) =
+                serde_json::from_value::<ToolEffectReceipt>(receipt_val.clone())
+        {
+            if receipt.identity.turn_index > ledger.active_turn_index {
+                ledger.advance_turn(receipt.identity.turn_index);
+            }
+            if receipt.identity.attempt >= ledger.active_attempt
+                && receipt.identity.bound_lease_generation.is_some()
+            {
+                ledger.advance_session_custody(
+                    receipt.identity.attempt,
+                    receipt.identity.bound_lease_generation,
+                    receipt.identity.session_id.clone(),
+                );
+            }
+            receipt.sanitize_with_secrets(extra_secrets);
+            ledger.insert_bounded_receipt(receipt);
+        }
+    }
+
+    ledger.snapshot()
+}
+
+/// Snapshot of a repository worktree's working state including staged, unstaged,
+/// and untracked modifications even while `HEAD` remains unchanged (#48 / Decapod #2526).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkingStateSnapshot {
+    pub head_sha: String,
+    pub working_tree_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scoped_inputs_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relevant_paths: Vec<String>,
+    pub working_state_generation: u64,
+    pub dirty: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub staged_paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unstaged_paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untracked_paths: Vec<String>,
+}
+
+/// Compute a deterministic [`WorkingStateSnapshot`] over a Git worktree covering
+/// `HEAD`, staged index bytes, unstaged working-tree bytes, and untracked files (#48).
+pub fn compute_working_state_snapshot(
+    worktree_root: &Path,
+    relevant_paths: &[String],
+    working_state_generation: u64,
+) -> Result<WorkingStateSnapshot> {
+    let head_out = Command::new("git")
+        .current_dir(worktree_root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .with_context(|| {
+            format!(
+                "failed to run git rev-parse HEAD in {}",
+                worktree_root.display()
+            )
+        })?;
+    if !head_out.status.success() {
+        anyhow::bail!(
+            "git rev-parse HEAD failed in {}: {}",
+            worktree_root.display(),
+            String::from_utf8_lossy(&head_out.stderr).trim()
+        );
+    }
+    let head_sha = String::from_utf8_lossy(&head_out.stdout).trim().to_string();
+
+    let status_out = Command::new("git")
+        .current_dir(worktree_root)
+        .args(["status", "--porcelain=v1", "-uall", "-z"])
+        .output()
+        .with_context(|| format!("failed to run git status in {}", worktree_root.display()))?;
+    if !status_out.status.success() {
+        anyhow::bail!(
+            "git status failed in {}: {}",
+            worktree_root.display(),
+            String::from_utf8_lossy(&status_out.stderr).trim()
+        );
+    }
+
+    let mut staged_paths = Vec::new();
+    let mut unstaged_paths = Vec::new();
+    let mut untracked_paths = Vec::new();
+    let mut changed_paths = BTreeSet::new();
+
+    let mut iter = status_out.stdout.split(|b| *b == 0);
+    while let Some(entry) = iter.next() {
+        if entry.len() < 4 {
+            continue;
+        }
+        let x = entry[0] as char;
+        let y = entry[1] as char;
+        let raw_path = String::from_utf8_lossy(&entry[3..]).to_string();
+        if matches!(x, 'R' | 'C') {
+            let _ = iter.next();
+        }
+        let norm = normalize_tool_scope_path(&raw_path);
+        if norm.is_empty() {
+            continue;
+        }
+        if x == '?' && y == '?' {
+            untracked_paths.push(norm.clone());
+        } else {
+            if x != ' ' {
+                staged_paths.push(norm.clone());
+            }
+            if y != ' ' {
+                unstaged_paths.push(norm.clone());
+            }
+        }
+        changed_paths.insert(norm);
+    }
+    staged_paths.sort();
+    staged_paths.dedup();
+    unstaged_paths.sort();
+    unstaged_paths.dedup();
+    untracked_paths.sort();
+    untracked_paths.dedup();
+
+    let hash_path_state = |hasher: &mut Sha256, rel: &str| {
+        hasher.update(b"path:");
+        hasher.update(rel.as_bytes());
+        hasher.update(b"\0index:");
+        let idx_out = Command::new("git")
+            .current_dir(worktree_root)
+            .args(["show", &format!(":{rel}")])
+            .output();
+        match idx_out {
+            Ok(out) if out.status.success() => {
+                hasher.update(b"present:");
+                hasher.update(&out.stdout);
+            }
+            _ => hasher.update(b"absent"),
+        }
+        hasher.update(b"\0work:");
+        let full = worktree_root.join(rel);
+        match fs::read(&full) {
+            Ok(bytes) => {
+                hasher.update(b"present:");
+                hasher.update(&bytes);
+            }
+            Err(_) => hasher.update(b"absent"),
+        }
+        hasher.update(b"\0");
+    };
+
+    let mut tree_hasher = Sha256::new();
+    tree_hasher.update(b"head:");
+    tree_hasher.update(head_sha.as_bytes());
+    tree_hasher.update(b"\0");
+    for rel in &changed_paths {
+        hash_path_state(&mut tree_hasher, rel);
+    }
+    let working_tree_digest = format!("sha256:{:x}", tree_hasher.finalize());
+
+    let mut norm_relevant: Vec<String> = relevant_paths
+        .iter()
+        .map(|p| normalize_tool_scope_path(p))
+        .filter(|p| !p.is_empty())
+        .collect();
+    norm_relevant.sort();
+    norm_relevant.dedup();
+
+    let scoped_inputs_digest = if norm_relevant.is_empty() {
+        None
+    } else {
+        let mut scoped_hasher = Sha256::new();
+        scoped_hasher.update(b"head:");
+        scoped_hasher.update(head_sha.as_bytes());
+        scoped_hasher.update(b"\0");
+        let mut scoped_targets = BTreeSet::new();
+        for rp in &norm_relevant {
+            scoped_targets.insert(rp.clone());
+            for cp in &changed_paths {
+                if tool_scope_paths_overlap(rp, cp) {
+                    scoped_targets.insert(cp.clone());
+                }
+            }
+        }
+        for rel in &scoped_targets {
+            hash_path_state(&mut scoped_hasher, rel);
+        }
+        Some(format!("sha256:{:x}", scoped_hasher.finalize()))
+    };
+
+    Ok(WorkingStateSnapshot {
+        head_sha,
+        working_tree_digest,
+        scoped_inputs_digest,
+        relevant_paths: norm_relevant,
+        working_state_generation,
+        dirty: !changed_paths.is_empty(),
+        staged_paths,
+        unstaged_paths,
+        untracked_paths,
+    })
+}
+
+/// Applicability classification of a previously observed check against current working state (#48 / Decapod #2526).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckApplicabilityStatus {
+    /// Exact working state, generation, requirement, custody, and complete coverage match.
+    Applicable,
+    /// Unrelated out-of-scope file changed; declared scoped inputs and requirement are unchanged.
+    ApplicableScopedOnly,
+    /// Relevant staged, unstaged, or untracked edit changed working state (even with unchanged HEAD).
+    StaleWorkingStateChanged,
+    /// Working state was edited and restored (`A -> B -> A`), advancing generation past observation.
+    StaleIntermediateMutation,
+    /// Check requirement, test dependency, or oracle definition changed.
+    StaleRequirementChanged,
+    /// Observation was partial, stale, unsupported, or unknown coverage.
+    InsufficientCoverage,
+    /// Wrong scope, late previous-attempt evidence, or revoked/expired custody.
+    StaleCustodyOrScope,
+}
+
+impl CheckApplicabilityStatus {
+    pub fn satisfies_current_check(self) -> bool {
+        matches!(self, Self::Applicable | Self::ApplicableScopedOnly)
+    }
+}
+
+/// Independently observed check evidence bound to exact working state, requirement,
+/// invocation/attempt identity, custody lease, and coverage (#48 / #33 / Decapod #2526).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckEvidenceRecord {
+    pub assessment: IndependentAssessment,
+    pub observed_state: WorkingStateSnapshot,
+    pub requirement_digest: String,
+    pub coverage: ObservationCoverageStatus,
+    pub invocation_id: String,
+    pub attempt: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_lease_generation: Option<u64>,
+    pub execution_identity: String,
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+/// Fail-closed applicability evaluation of a [`CheckEvidenceRecord`] against current working state (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckApplicabilityVerdict {
+    pub assessment_id: String,
+    pub status: CheckApplicabilityStatus,
+    pub satisfies_current_obligation: bool,
+    pub historical_fact_preserved: bool,
+    pub reason: String,
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+/// Evaluate whether a previously observed check receipt remains applicable to the
+/// current working state without invalidating or rewriting historical evidence (#48 / Decapod #2526).
+pub fn evaluate_check_applicability(
+    record: &CheckEvidenceRecord,
+    current_state: &WorkingStateSnapshot,
+    current_requirement_digest: &str,
+    expected_scope: &[String],
+    current_lease_generation: Option<u64>,
+    custody_active: bool,
+    expected_min_attempt: Option<u32>,
+) -> CheckApplicabilityVerdict {
+    let assessment_id = record.assessment.assessment_id.clone();
+
+    if !custody_active {
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::StaleCustodyOrScope,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: "CHECK_CUSTODY_REVOKED_OR_EXPIRED: custody is not active; old check cannot grant current credit".to_string(),
+            grants_readiness: false,
+        };
+    }
+
+    if let (Some(curr_gen), Some(bound_gen)) =
+        (current_lease_generation, record.bound_lease_generation)
+        && bound_gen != curr_gen
+    {
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::StaleCustodyOrScope,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: format!(
+                "CHECK_STALE_LEASE: observed under lease generation {bound_gen} != current {curr_gen}"
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    if let Some(min_attempt) = expected_min_attempt
+        && record.attempt < min_attempt
+    {
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::StaleCustodyOrScope,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: format!(
+                "CHECK_LATE_PREVIOUS_ATTEMPT: evidence attempt {} precedes active attempt {min_attempt}",
+                record.attempt
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    if !expected_scope.is_empty() {
+        let norm_expected: BTreeSet<String> = expected_scope
+            .iter()
+            .map(|p| normalize_tool_scope_path(p))
+            .filter(|p| !p.is_empty())
+            .collect();
+        let norm_observed: BTreeSet<String> = record
+            .observed_state
+            .relevant_paths
+            .iter()
+            .map(|p| normalize_tool_scope_path(p))
+            .filter(|p| !p.is_empty())
+            .collect();
+        if !norm_expected.is_subset(&norm_observed) {
+            return CheckApplicabilityVerdict {
+                assessment_id,
+                status: CheckApplicabilityStatus::StaleCustodyOrScope,
+                satisfies_current_obligation: false,
+                historical_fact_preserved: true,
+                reason:
+                    "CHECK_SCOPE_MISMATCH: observed check scope does not cover required work scope"
+                        .to_string(),
+                grants_readiness: false,
+            };
+        }
+    }
+
+    if record.coverage != ObservationCoverageStatus::Complete {
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::InsufficientCoverage,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: format!(
+                "CHECK_COVERAGE_INCOMPLETE: observation coverage `{:?}` cannot satisfy current obligation",
+                record.coverage
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    if !record.assessment.result.eq_ignore_ascii_case("passed") {
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::InsufficientCoverage,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: format!(
+                "CHECK_NOT_PASSED: observed check result `{}` does not establish completion",
+                record.assessment.result
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    if record.requirement_digest.trim().is_empty()
+        || current_requirement_digest.trim().is_empty()
+        || record.requirement_digest != current_requirement_digest
+    {
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::StaleRequirementChanged,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: "CHECK_REQUIREMENT_CHANGED: check requirement, test dependency, or oracle digest changed".to_string(),
+            grants_readiness: false,
+        };
+    }
+
+    if !record
+        .observed_state
+        .head_sha
+        .eq_ignore_ascii_case(&current_state.head_sha)
+    {
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::StaleWorkingStateChanged,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: format!(
+                "CHECK_HEAD_MOVED: observed HEAD `{}` != current HEAD `{}`",
+                record.observed_state.head_sha, current_state.head_sha
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    // Check scoped vs whole-tree working-state digest changes (even when HEAD is unchanged!).
+    let whole_tree_matches =
+        record.observed_state.working_tree_digest == current_state.working_tree_digest;
+    let scoped_matches = match (
+        record.observed_state.scoped_inputs_digest.as_deref(),
+        current_state.scoped_inputs_digest.as_deref(),
+    ) {
+        (Some(obs), Some(curr)) => obs == curr,
+        _ => false,
+    };
+
+    if !whole_tree_matches {
+        if scoped_matches && !record.observed_state.relevant_paths.is_empty() {
+            return CheckApplicabilityVerdict {
+                assessment_id,
+                status: CheckApplicabilityStatus::ApplicableScopedOnly,
+                satisfies_current_obligation: true,
+                historical_fact_preserved: true,
+                reason: "Unrelated out-of-scope workspace files changed; declared relevant inputs and requirement remain unchanged (does not grant whole-repo readiness)".to_string(),
+                grants_readiness: false,
+            };
+        }
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::StaleWorkingStateChanged,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: "CHECK_WORKING_STATE_CHANGED: relevant staged/unstaged/untracked edit changed working state while HEAD remained unchanged".to_string(),
+            grants_readiness: false,
+        };
+    }
+
+    // Detect changed-and-restored state (A -> B -> A): bytes returned, but an intermediate
+    // mutation advanced working_state_generation past the observed state!
+    if current_state.working_state_generation != record.observed_state.working_state_generation {
+        return CheckApplicabilityVerdict {
+            assessment_id,
+            status: CheckApplicabilityStatus::StaleIntermediateMutation,
+            satisfies_current_obligation: false,
+            historical_fact_preserved: true,
+            reason: format!(
+                "CHECK_INTERMEDIATE_MUTATION: working_state_generation moved from {} to {} (changed-and-restored state requires fresh verification)",
+                record.observed_state.working_state_generation,
+                current_state.working_state_generation
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    CheckApplicabilityVerdict {
+        assessment_id,
+        status: CheckApplicabilityStatus::Applicable,
+        satisfies_current_obligation: true,
+        historical_fact_preserved: true,
+        reason: "Observed check matches current working state, generation, requirement, and custody (still requires Decapod validation for publication readiness)".to_string(),
+        grants_readiness: false,
+    }
+}
+
+/// Evidence-directed continuation disposition combining #33/#42/#48 receipts without
+/// mistaking investigation or raw tool counts for completion or failure (#48).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContinuationDisposition {
+    /// Legitimate read-only investigation or repeat check without edits — neither
+    /// completion nor failure.
+    ContinueInvestigation,
+    /// Relevant working-state or requirement change invalidated prior check applicability.
+    ReverifyRequired,
+    /// Lost acknowledgment, timeout, or partial effect requires reconciliation before retry.
+    ReconcileUncertainEffect,
+    /// Bounded retry budget exhausted with zero new evidence.
+    HaltBoundedNoProgress,
+    /// Custody expired/revoked, lease stale, or action denied.
+    FailClosedStaleOrDenied,
+    /// Local check evidence is applicable to current state; Decapod validation proof still required.
+    ReadyRequiresDecapodProof,
+}
+
+/// Inputs to [`evaluate_evidence_continuation`] reusing existing #33/#42/#48 structures (#48).
+#[derive(Debug, Clone)]
+pub struct EvidenceContinuationInput<'a> {
+    pub check_verdict: Option<&'a CheckApplicabilityVerdict>,
+    pub progress_delta: ProgressDeltaKind,
+    pub tool_receipts: &'a [ToolEffectReceipt],
+    pub resource_meter: Option<&'a crate::governed_run::ResourceMeterReceipt>,
+    pub unchanged_retry_count: u32,
+    pub max_unchanged_retries: u32,
+    pub has_edits_this_turn: bool,
+    pub is_repeat_check_or_investigation: bool,
+}
+
+/// Explicit continuation control decision preserving non-readiness and rejecting
+/// progress claims derived from raw tool invocation counts alone (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceContinuationDecision {
+    pub disposition: ContinuationDisposition,
+    pub progress_claimed: bool,
+    pub completion_granted: bool,
+    pub failure_declared: bool,
+    pub observed_tool_invocations: Option<u64>,
+    pub reason: String,
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_readiness: bool,
+}
+
+/// Evaluate evidence-directed continuation control strictly from observed applicability,
+/// reconciled effects, and genuine progress deltas — NEVER claiming progress from raw
+/// tool counts alone and NEVER mistaking investigation/repeat checks for completion or failure (#48).
+pub fn evaluate_evidence_continuation(
+    input: &EvidenceContinuationInput<'_>,
+) -> EvidenceContinuationDecision {
+    let observed_tool_invocations = input.resource_meter.and_then(|m| match m.tool_invocations {
+        crate::governed_run::MeteredValue::Observed { value } => Some(value),
+        _ => None,
+    });
+
+    // Progress is NEVER inferred from raw tool invocation counts alone!
+    let progress_claimed = !matches!(
+        input.progress_delta,
+        ProgressDeltaKind::NoProgressUnchangedRetry
+    );
+
+    // 1. Any unresolved uncertain/partial/lost-ack tool effect MUST reconcile first.
+    if let Some(uncertain) = input.tool_receipts.iter().find(|r| {
+        r.reconciliation_required
+            || r.observed_outcome.is_ambiguous()
+            || matches!(r.actual_effect, ToolActualEffectState::Uncertain { .. })
+    }) {
+        return EvidenceContinuationDecision {
+            disposition: ContinuationDisposition::ReconcileUncertainEffect,
+            progress_claimed,
+            completion_granted: false,
+            failure_declared: false,
+            observed_tool_invocations,
+            reason: format!(
+                "RECONCILIATION_REQUIRED: invocation `{}` has `{}` outcome; reconcile actual effect before retrying",
+                uncertain.identity.invocation_id,
+                uncertain.observed_outcome.as_str()
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    // 2. Stale lease, revoked custody, or wrong scope fails closed immediately.
+    if let Some(stale) = input.tool_receipts.iter().find(|r| {
+        matches!(
+            r.permission,
+            ToolPermissionState::StaleLease { .. }
+                | ToolPermissionState::RevokedAfterDiscovery { .. }
+        ) || r.observed_outcome == ToolOutcomeStatus::Stale
+    }) {
+        return EvidenceContinuationDecision {
+            disposition: ContinuationDisposition::FailClosedStaleOrDenied,
+            progress_claimed,
+            completion_granted: false,
+            failure_declared: true,
+            observed_tool_invocations,
+            reason: format!(
+                "FAIL_CLOSED_STALE_OR_REVOKED: invocation `{}` failed custody/grant freshness (`{}`)",
+                stale.identity.invocation_id,
+                stale.observed_outcome.as_str()
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    if let Some(verdict) = input.check_verdict {
+        match verdict.status {
+            CheckApplicabilityStatus::StaleCustodyOrScope => {
+                return EvidenceContinuationDecision {
+                    disposition: ContinuationDisposition::FailClosedStaleOrDenied,
+                    progress_claimed,
+                    completion_granted: false,
+                    failure_declared: true,
+                    observed_tool_invocations,
+                    reason: verdict.reason.clone(),
+                    grants_readiness: false,
+                };
+            }
+            CheckApplicabilityStatus::StaleWorkingStateChanged
+            | CheckApplicabilityStatus::StaleIntermediateMutation
+            | CheckApplicabilityStatus::StaleRequirementChanged
+            | CheckApplicabilityStatus::InsufficientCoverage => {
+                return EvidenceContinuationDecision {
+                    disposition: ContinuationDisposition::ReverifyRequired,
+                    progress_claimed,
+                    completion_granted: false,
+                    failure_declared: false,
+                    observed_tool_invocations,
+                    reason: verdict.reason.clone(),
+                    grants_readiness: false,
+                };
+            }
+            CheckApplicabilityStatus::Applicable
+            | CheckApplicabilityStatus::ApplicableScopedOnly => {
+                if !input.is_repeat_check_or_investigation {
+                    return EvidenceContinuationDecision {
+                        disposition: ContinuationDisposition::ReadyRequiresDecapodProof,
+                        progress_claimed,
+                        completion_granted: false,
+                        failure_declared: false,
+                        observed_tool_invocations,
+                        reason: verdict.reason.clone(),
+                        grants_readiness: false,
+                    };
+                }
+            }
+        }
+    }
+
+    // 3. Repeat checks and legitimate read-only investigation without edits MUST NOT
+    //    be mistaken for completion OR failure!
+    if input.is_repeat_check_or_investigation && !input.has_edits_this_turn {
+        return EvidenceContinuationDecision {
+            disposition: ContinuationDisposition::ContinueInvestigation,
+            progress_claimed,
+            completion_granted: false,
+            failure_declared: false,
+            observed_tool_invocations,
+            reason: "Repeat check or read-only investigation without edits continues cleanly; neither completion nor failure is declared (tool counts alone do not establish progress)".to_string(),
+            grants_readiness: false,
+        };
+    }
+
+    // 4. Genuine unchanged retry loop past bounded threshold stops cleanly.
+    if !progress_claimed && input.unchanged_retry_count >= input.max_unchanged_retries.max(1) {
+        return EvidenceContinuationDecision {
+            disposition: ContinuationDisposition::HaltBoundedNoProgress,
+            progress_claimed: false,
+            completion_granted: false,
+            failure_declared: true,
+            observed_tool_invocations,
+            reason: format!(
+                "RUN_NO_PROGRESS: {} consecutive unchanged retries with zero verified facts, closed criteria, or new blockers",
+                input.unchanged_retry_count
+            ),
+            grants_readiness: false,
+        };
+    }
+
+    EvidenceContinuationDecision {
+        disposition: ContinuationDisposition::ContinueInvestigation,
+        progress_claimed,
+        completion_granted: false,
+        failure_declared: false,
+        observed_tool_invocations,
+        reason: "Continuing bounded governed work; no completion granted without Decapod proof"
+            .to_string(),
+        grants_readiness: false,
+    }
 }

@@ -19,6 +19,7 @@
 - Repeated failures crossing `PoisonPolicy` thresholds quarantine the run (`PoisonRecord`, `RUN_POISONED`) fail-closed until an operator inspects the preserved root cause and initiates a fresh work unit. Late cancellations racing terminal `Ready`, `Failed`, or `HandedOff` outcomes preserve terminal authority (`CancellationRaceOutcome::AlreadyTerminal`).
 - Governed incident-remediation runs (`pincher.remediation-run.v1`, `src/delivery_remediation.rs`) hydrate Inquisition context and `inquisition.root_cause` attribution, escalate cleanly on `CauseUnknown` or budget exhaustion with zero-transcript `HandoffEnvelopeV2` packets, emit closed-loop `InstitutionalLessonProposal` + `RegressionTaskProposal` artifacts, and never self-approve rollbacks or completion. Tri-mode delivery execution defaults to `ObserveOnly` (`DELIVERY_EXECUTION_DISABLED`) and requires commit-anchored unexpired `decapod validate` proofs plus independent post-action readback before emitting `proof.verified`.
 - Autonomous maintenance fleet waves (`pincher.maintenance-runner.v1`, `src/maintenance_fleet.rs`) bound concurrent worktrees, blast radius, retries, and exact resource budgets across CVE, flake, IaC-drift, and PQ-migration loops, automatically tripping circuit breakers on stale repository baselines or consecutive validation failures and emitting zero-transcript `HandoffEnvelopeV2` packets on every escalation. Local extension sidecars (`src/tools.rs`) execute inside ephemeral isolated `HOME` directories with strict wall-clock, output, memory, and WASM-fuel bounds.
+- Concurrent disjoint read/write tool waves (`PincherRuntime::execute_turn_tool_calls`, bounded by `MAX_CONCURRENT_TOOL_CALLS = 8`) dispatch independently admitted disjoint reads and writes concurrently while synchronizing each repository's shared `.decapod/data` SQLite `admit -> execute -> reconcile` critical section (`with_mediated_store_lock` in `src/kernel_adapter.rs`, with zero blind retry of mediated writes) so concurrent waves never strand orphaned `SECURITY_UNRECONCILED_EXECUTION` claims, and while serializing overlapping path scopes, duplicate `tool_call_id`s, and shared-workspace commands. On lost acknowledgments, timeouts, or partial outputs, operators or resuming sessions reconcile actual on-disk/Decapod state via `PincherRuntime::reconcile_uncertain_tool_effect` and offline event replay via `PincherRuntime::reconstruct_tool_state` (requiring zero prior session credentials or raw chat transcripts) before authorizing any fresh retry attempt.
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -49,7 +50,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `5dc2ed4e0ef32ff7d73999cf4a7a690735bd37fdac031d28a9070ac2fb388754`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (20 files)
+- Repository signal fingerprint: `86be16b24d77b6e07c1e81523e5644caa7dd3f777288a82cc8d0647619f3f964`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (21 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
