@@ -1,11 +1,14 @@
 //! Governed tool definitions and confined execution helpers for Pincher's
 //! autonomous multi-turn agent loop.
 
-use crate::host_contract::{deserialize_non_readiness_flag, redact_secrets};
+use crate::host_contract::{
+    RequestMode, ToolWorkScope, deserialize_non_readiness_flag, normalize_tool_scope_path,
+    redact_secrets, tool_scope_paths_overlap,
+};
 use crate::kernel_adapter::{
     ALLOWED_SUBPROCESS_ENV_VARS, SCRUBBED_SECRET_ENV_VARS, collect_bounded_files,
 };
-use crate::provider::ToolDefinition;
+use crate::provider::{ModelToolCall, ToolDefinition};
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -24,6 +27,16 @@ pub const MAX_READ_BYTES: usize = 64 * 1024;
 pub const MAX_COMMAND_OUTPUT_BYTES: usize = 32 * 1024;
 pub const DEFAULT_COMMAND_TIMEOUT_SECS: u64 = 60;
 pub const TOOL_GUARD_AUDIT_SCHEMA_VERSION: &str = "decapod.tool-guard-audit.v1";
+
+/// Maximum bounded concurrent tool invocations dispatched within one disjoint wave (#48).
+pub const MAX_CONCURRENT_TOOL_CALLS: usize = 8;
+
+/// Governance tools that MUST remain discoverable under bounded context budgets (#48).
+pub const REQUIRED_GOVERNANCE_TOOLS: &[&str] = &[
+    "validate_and_commit",
+    "review_spec",
+    "request_human_decision",
+];
 
 // ---------------------------------------------------------------------------
 // Repo-declared egress & PII/secret tool execution guards (#42)
@@ -4406,4 +4419,526 @@ impl LocalExtensionSidecarRunner {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Bounded Deferred Tool Discovery, Post-Discovery Revocation & Disjoint
+// Concurrent Wave Partitioning (#48)
+// ---------------------------------------------------------------------------
+
+/// Classification of runtime tools for bounded discovery and conflict partitioning (#48).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolCategory {
+    RequiredGovernance,
+    WorkspaceRead,
+    WorkspaceWrite,
+    WorkspaceCommand,
+}
+
+/// Discovered tool metadata exposed to model inference under bounded context (#48).
+///
+/// Invariant: description/discovery is NEVER a live execution grant
+/// (`grants_execution_authority == false` enforced fail-closed at deserialization).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DiscoveredToolDescriptor {
+    pub definition: ToolDefinition,
+    pub category: ToolCategory,
+    pub deferred: bool,
+    pub required_governance: bool,
+    /// Tool descriptions NEVER constitute live execution authorization.
+    #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
+    pub grants_execution_authority: bool,
+}
+
+/// Bounded context policy controlling deferred tool discovery and live revocation (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolDiscoveryPolicy {
+    pub max_exposed_tools: usize,
+    pub max_total_description_bytes: usize,
+    #[serde(default)]
+    pub request_mode: RequestMode,
+    #[serde(default)]
+    pub revoked_tools: Vec<String>,
+    #[serde(default)]
+    pub revoked_scopes: Vec<String>,
+    /// Optional explicit request to materialize deferred tools when budget permits.
+    #[serde(default)]
+    pub requested_deferred_tools: Vec<String>,
+}
+
+impl Default for ToolDiscoveryPolicy {
+    fn default() -> Self {
+        Self {
+            max_exposed_tools: 16,
+            max_total_description_bytes: 8 * 1024,
+            request_mode: RequestMode::GovernedChange,
+            revoked_tools: Vec::new(),
+            revoked_scopes: Vec::new(),
+            requested_deferred_tools: Vec::new(),
+        }
+    }
+}
+
+/// Outcome of bounded tool discovery preserving required governance tools (#48).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolDiscoveryResult {
+    pub exposed: Vec<DiscoveredToolDescriptor>,
+    pub deferred_available: Vec<String>,
+    pub required_governance_present: bool,
+    pub total_description_bytes: usize,
+}
+
+/// Live invocation grant decision evaluated at call time (independent of discovery) (#48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LiveToolGrantStatus {
+    Allowed,
+    RevokedAfterDiscovery { code: String, reason: String },
+    Denied { code: String, reason: String },
+}
+
+pub fn classify_tool_category(tool_name: &str) -> ToolCategory {
+    match tool_name {
+        "validate_and_commit" | "review_spec" | "request_human_decision" => {
+            ToolCategory::RequiredGovernance
+        }
+        "read_file" | "list_files" | "search_files" => ToolCategory::WorkspaceRead,
+        "write_file" | "edit_file" => ToolCategory::WorkspaceWrite,
+        _ => ToolCategory::WorkspaceCommand,
+    }
+}
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
+/// Discover runtime tools under a bounded context budget (#48).
+///
+/// Guarantees:
+/// - In `GovernedChange`, required governance tools (`validate_and_commit`, `review_spec`,
+///   `request_human_decision`) ALWAYS remain discoverable even under tight tool-count or
+///   description-byte budgets; optional/deferred tools yield budget first.
+/// - Every returned descriptor explicitly sets `grants_execution_authority = false` because
+///   discovery/description is never a live execution grant.
+pub fn discover_tools_for_context(policy: &ToolDiscoveryPolicy) -> ToolDiscoveryResult {
+    let all_defs = runtime_tool_definitions();
+    let required_names: Vec<&str> = match policy.request_mode {
+        RequestMode::GovernedChange => REQUIRED_GOVERNANCE_TOOLS.to_vec(),
+        RequestMode::ReadOnly => vec!["request_human_decision"],
+    };
+
+    let mut required_defs = Vec::new();
+    let mut optional_defs = Vec::new();
+    for def in all_defs {
+        let cat = classify_tool_category(&def.name);
+        if policy.request_mode == RequestMode::ReadOnly
+            && matches!(
+                cat,
+                ToolCategory::WorkspaceWrite | ToolCategory::WorkspaceCommand
+            )
+        {
+            continue;
+        }
+        if required_names.iter().any(|r| *r == def.name) {
+            required_defs.push(def);
+        } else {
+            optional_defs.push(def);
+        }
+    }
+
+    // Prioritize explicitly requested deferred tools ahead of unrequested optional tools.
+    optional_defs.sort_by_key(|d| {
+        let requested = policy
+            .requested_deferred_tools
+            .iter()
+            .any(|name| name == &d.name);
+        (!requested, d.name.clone())
+    });
+
+    let effective_slot_cap = policy.max_exposed_tools.max(required_defs.len());
+    let mut exposed = Vec::new();
+    let mut deferred_available = Vec::new();
+    let mut used_bytes: usize = 0;
+
+    // Reserve byte budget for required governance tools first so they are NEVER evicted.
+    let min_req_slice = if required_defs.is_empty() {
+        0
+    } else {
+        (policy.max_total_description_bytes / required_defs.len()).max(24)
+    };
+
+    for mut def in required_defs {
+        let remaining_budget = policy
+            .max_total_description_bytes
+            .saturating_sub(used_bytes);
+        let allowed_for_this = if remaining_budget > 0 {
+            remaining_budget
+                .min(def.description.len())
+                .max(min_req_slice.min(def.description.len()))
+        } else {
+            min_req_slice.min(def.description.len())
+        };
+        if policy.max_total_description_bytes > 0
+            && used_bytes + def.description.len() > policy.max_total_description_bytes
+        {
+            def.description = truncate_utf8_bytes(&def.description, allowed_for_this);
+        }
+        used_bytes = used_bytes.saturating_add(def.description.len());
+        exposed.push(DiscoveredToolDescriptor {
+            category: classify_tool_category(&def.name),
+            definition: def,
+            deferred: false,
+            required_governance: true,
+            grants_execution_authority: false,
+        });
+    }
+
+    for def in optional_defs {
+        let fits_slots = exposed.len() < effective_slot_cap;
+        let fits_bytes = policy.max_total_description_bytes == 0
+            || used_bytes.saturating_add(def.description.len())
+                <= policy.max_total_description_bytes;
+        if fits_slots && fits_bytes {
+            used_bytes = used_bytes.saturating_add(def.description.len());
+            let was_requested = policy
+                .requested_deferred_tools
+                .iter()
+                .any(|name| name == &def.name);
+            exposed.push(DiscoveredToolDescriptor {
+                category: classify_tool_category(&def.name),
+                definition: def,
+                deferred: was_requested,
+                required_governance: false,
+                grants_execution_authority: false,
+            });
+        } else {
+            deferred_available.push(def.name);
+        }
+    }
+
+    let required_governance_present = required_names
+        .iter()
+        .all(|req| exposed.iter().any(|d| d.definition.name == *req));
+
+    ToolDiscoveryResult {
+        exposed,
+        deferred_available,
+        required_governance_present,
+        total_description_bytes: used_bytes,
+    }
+}
+
+/// Evaluate live authorization for a tool invocation independent of prior discovery (#48).
+///
+/// Proves that discovery/description is NOT a live grant and revocation after discovery
+/// denies invocation fail-closed before execution.
+pub fn verify_live_tool_grant(
+    tool_name: &str,
+    target_path: Option<&str>,
+    discovered: &[DiscoveredToolDescriptor],
+    active_policy: &ToolDiscoveryPolicy,
+    lease_active: bool,
+) -> LiveToolGrantStatus {
+    let was_discovered = discovered.iter().any(|d| d.definition.name == tool_name);
+    if !lease_active {
+        return LiveToolGrantStatus::RevokedAfterDiscovery {
+            code: "LEASE_REVOKED_AFTER_DISCOVERY".to_string(),
+            reason: format!(
+                "LEASE_REVOKED_AFTER_DISCOVERY: live task custody lease is inactive for `{tool_name}` (prior discovery is not a live grant)"
+            ),
+        };
+    }
+
+    let is_revoked_tool = active_policy
+        .revoked_tools
+        .iter()
+        .any(|rev| rev.eq_ignore_ascii_case(tool_name));
+    if is_revoked_tool {
+        let code = if was_discovered {
+            "TOOL_GRANT_REVOKED_AFTER_DISCOVERY"
+        } else {
+            "TOOL_GRANT_REVOKED"
+        };
+        return LiveToolGrantStatus::RevokedAfterDiscovery {
+            code: code.to_string(),
+            reason: format!(
+                "{code}: tool `{tool_name}` grant was revoked before invocation; description/discovery does not grant execution authority"
+            ),
+        };
+    }
+
+    if let Some(target) = target_path {
+        let norm_target = normalize_tool_scope_path(target);
+        if active_policy
+            .revoked_scopes
+            .iter()
+            .any(|rev| tool_scope_paths_overlap(&norm_target, rev))
+        {
+            return LiveToolGrantStatus::RevokedAfterDiscovery {
+                code: "SCOPE_GRANT_REVOKED_AFTER_DISCOVERY".to_string(),
+                reason: format!(
+                    "SCOPE_GRANT_REVOKED_AFTER_DISCOVERY: target `{norm_target}` falls within a revoked scope"
+                ),
+            };
+        }
+    }
+
+    let cat = classify_tool_category(tool_name);
+    if active_policy.request_mode == RequestMode::ReadOnly
+        && matches!(
+            cat,
+            ToolCategory::WorkspaceWrite | ToolCategory::WorkspaceCommand
+        )
+    {
+        return LiveToolGrantStatus::Denied {
+            code: "READ_ONLY_INQUIRY_MUTATION_DENIED".to_string(),
+            reason: format!(
+                "READ_ONLY_INQUIRY_MUTATION_DENIED: `{tool_name}` is forbidden in read_only mode"
+            ),
+        };
+    }
+
+    LiveToolGrantStatus::Allowed
+}
+
+/// Classify a [`ModelToolCall`] into its canonical [`ToolWorkScope`] (#48).
+///
+/// Relative paths are normalized cleanly so path aliases (`./a.txt`, `sub/../a.txt`, `a.txt`)
+/// collide truthfully instead of falsely appearing disjoint.
+pub fn classify_tool_work_scope(worktree_root: &Path, tc: &ModelToolCall) -> ToolWorkScope {
+    let normalize_for_wt = |raw: &str| -> String {
+        let trimmed = raw.trim();
+        let path = Path::new(trimmed);
+        if path.is_absolute()
+            && let Ok(rel) = path.strip_prefix(worktree_root)
+        {
+            return normalize_tool_scope_path(&rel.to_string_lossy());
+        }
+        normalize_tool_scope_path(trimmed)
+    };
+
+    match tc.name.as_str() {
+        "read_file" => match serde_json::from_str::<ReadFileArgs>(&tc.arguments_json) {
+            Ok(args) => {
+                let norm = normalize_for_wt(&args.path);
+                if norm.is_empty() || norm.starts_with("..") {
+                    ToolWorkScope::SharedWorkspace {
+                        label: format!("unconfined_read:{}", tc.name),
+                    }
+                } else {
+                    ToolWorkScope::ReadOnly { path: Some(norm) }
+                }
+            }
+            Err(_) => ToolWorkScope::SharedWorkspace {
+                label: "malformed_read_file".to_string(),
+            },
+        },
+        "list_files" => match serde_json::from_str::<ListFilesArgs>(&tc.arguments_json) {
+            Ok(args) => {
+                let norm = args
+                    .path
+                    .as_deref()
+                    .map(normalize_for_wt)
+                    .filter(|s| !s.is_empty());
+                if norm.as_deref().is_some_and(|p| p.starts_with("..")) {
+                    ToolWorkScope::SharedWorkspace {
+                        label: "unconfined_list_files".to_string(),
+                    }
+                } else {
+                    ToolWorkScope::ReadOnly { path: norm }
+                }
+            }
+            Err(_) => ToolWorkScope::ReadOnly { path: None },
+        },
+        "search_files" => match serde_json::from_str::<SearchFilesArgs>(&tc.arguments_json) {
+            Ok(args) => {
+                let norm = args
+                    .path
+                    .as_deref()
+                    .map(normalize_for_wt)
+                    .filter(|s| !s.is_empty());
+                if norm.as_deref().is_some_and(|p| p.starts_with("..")) {
+                    ToolWorkScope::SharedWorkspace {
+                        label: "unconfined_search_files".to_string(),
+                    }
+                } else {
+                    ToolWorkScope::ReadOnly { path: norm }
+                }
+            }
+            Err(_) => ToolWorkScope::SharedWorkspace {
+                label: "malformed_search_files".to_string(),
+            },
+        },
+        "write_file" => match serde_json::from_str::<WriteFileArgs>(&tc.arguments_json) {
+            Ok(args) => {
+                let norm = normalize_for_wt(&args.path);
+                if norm.is_empty() || norm.starts_with("..") {
+                    ToolWorkScope::SharedWorkspace {
+                        label: "unconfined_write_file".to_string(),
+                    }
+                } else {
+                    ToolWorkScope::WritePath { path: norm }
+                }
+            }
+            Err(_) => ToolWorkScope::SharedWorkspace {
+                label: "malformed_write_file".to_string(),
+            },
+        },
+        "edit_file" => match serde_json::from_str::<EditFileArgs>(&tc.arguments_json) {
+            Ok(args) => {
+                let norm = normalize_for_wt(&args.path);
+                if norm.is_empty() || norm.starts_with("..") {
+                    ToolWorkScope::SharedWorkspace {
+                        label: "unconfined_edit_file".to_string(),
+                    }
+                } else {
+                    ToolWorkScope::WritePath { path: norm }
+                }
+            }
+            Err(_) => ToolWorkScope::SharedWorkspace {
+                label: "malformed_edit_file".to_string(),
+            },
+        },
+        other => ToolWorkScope::SharedWorkspace {
+            label: other.to_string(),
+        },
+    }
+}
+
+/// Deterministic wave of tool calls within a single provider turn (#48).
+///
+/// `concurrent == true` ONLY when `indices.len() > 1`, every call is provably disjoint
+/// in actual work scope, no call touches `SharedWorkspace`, no `tool_call_id` collides,
+/// and wave size stays within [`MAX_CONCURRENT_TOOL_CALLS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolExecutionWave {
+    pub indices: Vec<usize>,
+    pub scopes: Vec<ToolWorkScope>,
+    pub concurrent: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serialization_reason: Option<String>,
+}
+
+/// Partition a turn's tool calls into safe execution waves preserving turn order (#48).
+///
+/// Overlapping paths, duplicate `tool_call_id`s, and shared-workspace tools ALWAYS
+/// serialize cleanly under kernel policy instead of assuming distinct IDs imply safety.
+pub fn partition_tool_call_waves(
+    worktree_root: &Path,
+    tool_calls: &[ModelToolCall],
+) -> Vec<ToolExecutionWave> {
+    let mut waves: Vec<ToolExecutionWave> = Vec::new();
+    let mut current_indices: Vec<usize> = Vec::new();
+    let mut current_scopes: Vec<ToolWorkScope> = Vec::new();
+    let mut current_ids: Vec<&str> = Vec::new();
+
+    let flush = |waves: &mut Vec<ToolExecutionWave>,
+                 indices: &mut Vec<usize>,
+                 scopes: &mut Vec<ToolWorkScope>,
+                 ids: &mut Vec<&str>,
+                 reason: Option<String>| {
+        if indices.is_empty() {
+            return;
+        }
+        let is_concurrent = indices.len() > 1
+            && scopes
+                .iter()
+                .all(|s| !matches!(s, ToolWorkScope::SharedWorkspace { .. }));
+        waves.push(ToolExecutionWave {
+            indices: std::mem::take(indices),
+            scopes: std::mem::take(scopes),
+            concurrent: is_concurrent,
+            serialization_reason: if is_concurrent { None } else { reason },
+        });
+        ids.clear();
+    };
+
+    for (idx, tc) in tool_calls.iter().enumerate() {
+        let scope = classify_tool_work_scope(worktree_root, tc);
+
+        if matches!(scope, ToolWorkScope::SharedWorkspace { .. }) {
+            flush(
+                &mut waves,
+                &mut current_indices,
+                &mut current_scopes,
+                &mut current_ids,
+                None,
+            );
+            waves.push(ToolExecutionWave {
+                indices: vec![idx],
+                scopes: vec![scope.clone()],
+                concurrent: false,
+                serialization_reason: Some(format!(
+                    "shared_workspace_policy: `{}` ({}) serialized under kernel policy",
+                    tc.name,
+                    scope.canonical_label()
+                )),
+            });
+            continue;
+        }
+
+        let duplicate_id = current_ids.iter().any(|existing| *existing == tc.id);
+        let scope_conflict = current_scopes.iter().any(|s| s.conflicts_with(&scope));
+        let wave_full = current_indices.len() >= MAX_CONCURRENT_TOOL_CALLS;
+
+        if duplicate_id || scope_conflict || wave_full {
+            let reason = if duplicate_id {
+                Some(format!(
+                    "duplicate_tool_call_id: `{}` serialized to preserve action identity",
+                    tc.id
+                ))
+            } else if scope_conflict {
+                Some(format!(
+                    "overlapping_work_scope: `{}` conflicts with active wave scope",
+                    scope.canonical_label()
+                ))
+            } else {
+                Some(format!(
+                    "concurrency_bound: wave cap ({MAX_CONCURRENT_TOOL_CALLS}) enforced"
+                ))
+            };
+            flush(
+                &mut waves,
+                &mut current_indices,
+                &mut current_scopes,
+                &mut current_ids,
+                reason.clone(),
+            );
+            current_indices.push(idx);
+            current_scopes.push(scope);
+            current_ids.push(tc.id.as_str());
+            // Attach serialization note if this single-element wave ends up alone.
+            if idx + 1 == tool_calls.len() {
+                flush(
+                    &mut waves,
+                    &mut current_indices,
+                    &mut current_scopes,
+                    &mut current_ids,
+                    reason,
+                );
+            }
+            continue;
+        }
+
+        current_indices.push(idx);
+        current_scopes.push(scope);
+        current_ids.push(tc.id.as_str());
+    }
+
+    flush(
+        &mut waves,
+        &mut current_indices,
+        &mut current_scopes,
+        &mut current_ids,
+        None,
+    );
+    waves
 }

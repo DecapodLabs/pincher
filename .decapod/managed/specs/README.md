@@ -32,15 +32,15 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 56 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (31), `tests/` (20)
-- Core modules: 13 | Workflows: 1 | Integration targets: 20
+- Tracked significant codebase files: 57 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (31), `tests/` (21)
+- Core modules: 13 | Workflows: 1 | Integration targets: 21
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (20 files)
+- Repository signal fingerprint: `e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (21 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

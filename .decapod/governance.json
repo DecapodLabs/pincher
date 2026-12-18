@@ -128,6 +128,11 @@
       "id": "scanner-test-location",
       "summary": "Keep the Unicode regression beside prefix detection so concurrent tool identity additions remain intact.",
       "input_digest": "sha256:034899d5201ed7efef451166cf0579773272549f95073416c19b5a518d315e7a"
+    },
+    {
+      "id": "integrate-main",
+      "summary": "merge: reconcile origin/main (1f34ae53fd41) managed spec projections and governance journal",
+      "input_digest": "sha256:de24f1961d53cdeefeded4f6429780369d554dd0c30113075ab79a25bc906d98"
     }
   ],
   "intents": {

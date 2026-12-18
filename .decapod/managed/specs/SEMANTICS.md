@@ -12,6 +12,7 @@
 - **Zero-Plaintext Secret Reference & Extension Sandbox Invariant (`#41`):** Delivery action parameters and `decapod.secret.ref.v1` locators reject raw plaintext secrets (`INV_ZERO_PLAINTEXT_SECRETS_VIOLATION`); local extension sidecars run under `scrub_inherited_environment` with isolated `HOME`, `THIRD_PARTY_AUTH_PATHS` blocking, default-deny egress/SSRF/IMDS denial, secret canary detection, and `grants_readiness == false`.
 - **Tri-Mode Delivery & Non-Self-Approval Invariant (`#41`):** `DeliveryPolicy` defaults to `ObserveOnly` (`DELIVERY_EXECUTION_DISABLED`), requires commit-anchored unexpired `decapod validate` proof and independent post-action readback for execution, and remediation profiles never self-approve rollbacks or completion.
 - **Anti-Runaway Maintenance & Zero-Fabrication Verification Invariant (`#43`, `#44`):** Maintenance fleet candidates require commit-anchored `decapod validate` proof and non-breaking counterfactual `inquisition.simulate` checks within canonical path allowlists, blast-radius, budget, and circuit-breaker limits; formal CEGIS outcomes never conflate `SolverTimeout`, `SolverUnavailable`, or `Unproven` with `ProofObligationDischarged`; and comparative benchmarks use strictly exact integer `ExactRatio` denominators while rejecting fabricated claims (`FalseClaimDetected`).
+- **Action Identity, Uncertain-Effect Reconciliation & Evidence-Directed Continuation Invariant (`#48`):** Tool invocations keep `permission`, `attempted`, `actual_effect`, and `observed_outcome` strictly distinct; partial/timeout outputs and post-effect cancellations never claim rollback or authorize blind retry; cached idempotent replays never establish a fresh proof; required governance tools remain discoverable under bounded context while discovery descriptions never grant execution authority; relevant working-state edits, intermediate `A -> B -> A` mutations, and changed check requirements invalidate current applicability even while `HEAD` is unchanged; and repeat checks, read-only investigation without edits, and raw tool counts never claim completion, failure, or progress.
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -42,7 +43,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (20 files)
+- Repository signal fingerprint: `e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (21 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

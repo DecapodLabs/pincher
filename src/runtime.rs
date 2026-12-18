@@ -7,9 +7,9 @@
 
 use crate::governed_run::{
     BudgetCapAction, CrossRepoPrecondition, CrossRepoPreconditionOutcome, CustodyBinding,
-    DecapodPortError, MeteredValue, PoisonPolicy, RepositoryRef, ResourceBudgetCap,
-    ResourceMeterAccumulator, ResourceMeterReceipt, RetryPolicy, SessionRef, TaskRef, WorkClass,
-    WorkUnitRef, WorkspaceRef, evaluate_cross_repo_preconditions,
+    DecapodPortError, MeteredValue, PoisonPolicy, ReconciliationStatus, RepositoryRef,
+    ResourceBudgetCap, ResourceMeterAccumulator, ResourceMeterReceipt, RetryPolicy, SessionRef,
+    TaskRef, WorkClass, WorkUnitRef, WorkspaceRef, evaluate_cross_repo_preconditions,
 };
 use crate::host_contract::{
     AuthorityStatus, AutonomousOutcomeState, ComparisonContext, ComparisonTurnRecord,
@@ -21,8 +21,11 @@ use crate::host_contract::{
     ProgressObservation, ProgressObservationKind, ProofApplicability, ProviderErrorKind,
     RejectedHypothesisRecord, RepoBackendClassification, RequestMode, RunDetail, RunEventStore,
     RunInferenceBinding, RunSummary, SdlcFreshnessExpectation, SdlcFreshnessStatus,
-    SdlcObservationEntry, SdlcRevisionAnchor, SelectionContext, event_types,
-    reconcile_context_renewal_with_sdlc, redact_secrets,
+    SdlcObservationEntry, SdlcRevisionAnchor, SelectionContext, TOOL_EFFECT_RECEIPT_SCHEMA_VERSION,
+    ToolActionIdentity, ToolActualEffectState, ToolEffectReceipt, ToolExecutionLedger,
+    ToolExecutionLedgerSnapshot, ToolOutcomeStatus, ToolPermissionState, ToolRetryDecision,
+    ToolWorkScope, event_types, reconcile_context_renewal_with_sdlc,
+    reconstruct_tool_ledger_from_events, redact_secrets,
 };
 use crate::kernel_adapter::{
     ActionAdmissionOutcome, BoundedContextBundle, CheckpointValidationOutcome,
@@ -37,14 +40,18 @@ use crate::provider::{
     ChatMessage, CompletionOptions, DeltaCallback, ModelProvider, ModelToolCall, ProviderCallError,
 };
 use crate::tools::{
-    DEFAULT_COMMAND_TIMEOUT_SECS, EditFileArgs, ListFilesArgs, ReadFileArgs,
-    RequestHumanDecisionArgs, ReviewSpecArgs, RunCommandArgs, SearchFilesArgs, ToolExecutionGuard,
-    ToolGuardAuditReceipt, ToolGuardDecision, ToolGuardKind, ToolInputGuardOutcome,
-    ToolOutputGuardOutcome, ValidateAndCommitArgs, WriteFileArgs, execute_list_files,
-    execute_read_file, execute_run_command, execute_search_files, runtime_tool_definitions,
+    DEFAULT_COMMAND_TIMEOUT_SECS, DiscoveredToolDescriptor, EditFileArgs, ListFilesArgs,
+    LiveToolGrantStatus, ReadFileArgs, RequestHumanDecisionArgs, ReviewSpecArgs, RunCommandArgs,
+    SearchFilesArgs, ToolDiscoveryPolicy, ToolExecutionGuard, ToolGuardAuditReceipt,
+    ToolGuardDecision, ToolGuardKind, ToolInputGuardOutcome, ToolOutputGuardOutcome,
+    ValidateAndCommitArgs, WriteFileArgs, classify_tool_category, classify_tool_work_scope,
+    discover_tools_for_context, execute_list_files, execute_read_file, execute_run_command,
+    execute_search_files, partition_tool_call_waves, runtime_tool_definitions,
+    verify_live_tool_grant,
 };
 use anyhow::{Context, Result, anyhow};
 use chrono::Utc;
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -230,6 +237,8 @@ pub struct StartIntentOptions {
     pub cross_repo_preconditions: Vec<CrossRepoPrecondition>,
     /// Optional exact-integer local resource budget cap for this run (#42).
     pub resource_budget_cap: Option<ResourceBudgetCap>,
+    /// Optional bounded tool discovery and post-discovery revocation policy (#48).
+    pub tool_discovery_policy: Option<ToolDiscoveryPolicy>,
 }
 
 impl StartIntentOptions {
@@ -258,6 +267,7 @@ impl StartIntentOptions {
             todo_id: None,
             cross_repo_preconditions: Vec::new(),
             resource_budget_cap: None,
+            tool_discovery_policy: None,
         }
     }
 
@@ -278,6 +288,15 @@ impl StartIntentOptions {
         self.resource_budget_cap = Some(cap);
         self
     }
+
+    pub fn with_tool_discovery_policy(mut self, policy: ToolDiscoveryPolicy) -> Self {
+        self.tool_discovery_policy = Some(policy);
+        self
+    }
+}
+
+fn default_attempt_one() -> u32 {
+    1
 }
 
 /// Persisted non-authoritative run continuation envelope (stored alongside
@@ -346,6 +365,27 @@ struct PersistedLoopState {
     /// Rejected hypotheses accumulated during the run for zero-transcript handoff emission (#40).
     #[serde(default)]
     rejected_hypotheses: Vec<RejectedHypothesisRecord>,
+    /// Monotonic turn index bound into every tool action identity (#48).
+    #[serde(default)]
+    turn_index: u32,
+    /// Current run continuation attempt bound into every tool action identity (#48).
+    #[serde(default = "default_attempt_one")]
+    attempt_count: u32,
+    /// Monotonic working-state mutation counter detecting edits and A->B->A restores while HEAD is unchanged (#48).
+    #[serde(default)]
+    working_state_generation: u64,
+    /// Optional bounded tool discovery policy bound to this run (#48).
+    #[serde(default)]
+    tool_discovery_policy: Option<ToolDiscoveryPolicy>,
+    /// Snapshot of tool descriptors exposed during discovery (NEVER a live grant) (#48).
+    #[serde(default)]
+    discovered_tools: Vec<DiscoveredToolDescriptor>,
+    /// Tools revoked after discovery that MUST be denied at live invocation time (#48).
+    #[serde(default)]
+    revoked_tools: Vec<String>,
+    /// Unresolved ambiguous/timed-out tool invocations that MUST be reconciled before retry (#48).
+    #[serde(default)]
+    uncertain_tool_invocations: BTreeMap<String, ToolEffectReceipt>,
 }
 
 struct ActiveRunControl {
@@ -363,6 +403,7 @@ pub struct PincherRuntime {
     active_controls: Arc<Mutex<HashMap<String, ActiveRunControl>>>,
     retry_policy: RetryPolicy,
     poison_policy: PoisonPolicy,
+    command_timeout_secs: u64,
 }
 
 impl PincherRuntime {
@@ -382,7 +423,14 @@ impl PincherRuntime {
             active_controls: Arc::new(Mutex::new(HashMap::new())),
             retry_policy: RetryPolicy::bounded_default(),
             poison_policy: PoisonPolicy::bounded_default(),
+            command_timeout_secs: DEFAULT_COMMAND_TIMEOUT_SECS,
         }
+    }
+
+    /// Configure an explicit bounded command timeout in seconds for `run_command` tool calls (#48).
+    pub fn with_command_timeout_secs(mut self, timeout_secs: u64) -> Self {
+        self.command_timeout_secs = timeout_secs.max(1);
+        self
     }
 
     /// Configure an explicit bounded [`RetryPolicy`] for provider turns and runtime work classes (#8).
@@ -1992,6 +2040,197 @@ impl PincherRuntime {
         }
     }
 
+    /// Revoke a previously discovered tool on an existing run so subsequent live
+    /// invocations fail closed (`TOOL_GRANT_REVOKED_AFTER_DISCOVERY`) (#48).
+    pub fn revoke_tool_after_discovery(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        tool_name: &str,
+        reason: &str,
+    ) -> Result<RunDetail> {
+        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let mut detail = self
+            .load_and_reconcile_detail(&repo_root, run_id)?
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
+        let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        let clean_name = tool_name.trim().to_string();
+        if !loop_state
+            .revoked_tools
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case(&clean_name))
+        {
+            loop_state.revoked_tools.push(clean_name.clone());
+        }
+        if let Some(ref mut policy) = loop_state.tool_discovery_policy
+            && !policy
+                .revoked_tools
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case(&clean_name))
+        {
+            policy.revoked_tools.push(clean_name.clone());
+        }
+        self.emit(
+            &repo_root,
+            &mut detail,
+            &mut loop_state,
+            event_types::ACTION_DENIED,
+            HostSourceType::Decapod,
+            HostFreshness::Fresh,
+            serde_json::json!({
+                "code": "TOOL_GRANT_REVOKED_AFTER_DISCOVERY",
+                "tool": clean_name,
+                "reason": redact_secrets(reason),
+                "revocation_recorded": true,
+            }),
+        )?;
+        self.persist_state(&repo_root, &detail, &loop_state)?;
+        Ok(detail)
+    }
+
+    /// Reconcile an ambiguous/timed-out tool invocation against authoritative state
+    /// BEFORE permitting any retry or reuse (#48).
+    pub fn reconcile_uncertain_tool_effect(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        invocation_id: &str,
+        reconciliation: ReconciliationStatus,
+        observed_effect: Option<ToolActualEffectState>,
+        reconciled_by_session: &str,
+    ) -> Result<ToolRetryDecision> {
+        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let mut detail = self
+            .load_and_reconcile_detail(&repo_root, run_id)?
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
+        let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        let live_lease_gen = detail
+            .summary
+            .todo_id
+            .as_deref()
+            .and_then(|tid| self.kernel.current_task_lease_generation(&repo_root, tid))
+            .or(loop_state.bound_lease_generation);
+
+        let mut ledger = ToolExecutionLedger::new(
+            run_id,
+            loop_state.attempt_count.max(1),
+            loop_state.turn_index,
+            live_lease_gen,
+            Some(reconciled_by_session.to_string()),
+        );
+        for receipt in &detail.tool_effect_receipts {
+            let ev = crate::host_contract::ToolDeliveryEvent::Dispatched {
+                identity: receipt.identity.clone(),
+                permission: receipt.permission.clone(),
+                attempted: receipt.attempted,
+                supersedes_invocation_id: receipt.supersedes_invocation_id.clone(),
+                diagnostic: receipt.diagnostic.clone(),
+            };
+            ledger.apply_event(&ev, &[]);
+        }
+        let decision = ledger.evaluate_retry_before_reissue(
+            invocation_id,
+            Some(&reconciliation),
+            live_lease_gen,
+        );
+
+        let mut matched_scope_key = None;
+        for (k, rec) in &loop_state.uncertain_tool_invocations {
+            if rec.identity.invocation_id == invocation_id {
+                matched_scope_key = Some(k.clone());
+                break;
+            }
+        }
+
+        if let Some(receipt) = detail
+            .tool_effect_receipts
+            .iter_mut()
+            .find(|r| r.identity.invocation_id == invocation_id)
+        {
+            match &reconciliation {
+                ReconciliationStatus::VerifiedApplied { .. } => {
+                    if let Some(eff) = observed_effect {
+                        receipt.actual_effect = eff;
+                    }
+                    receipt.observed_outcome = ToolOutcomeStatus::Applied;
+                    receipt.reconciliation_required = false;
+                    receipt.blind_retry_authorized = false;
+                    receipt.diagnostic = Some(format!(
+                        "reconciled verified_applied by session `{reconciled_by_session}`"
+                    ));
+                    if let Some(key) = matched_scope_key {
+                        loop_state.uncertain_tool_invocations.remove(&key);
+                    }
+                }
+                ReconciliationStatus::VerifiedNotApplied => {
+                    receipt.actual_effect = ToolActualEffectState::NotAppliedVerified;
+                    receipt.reconciliation_required = false;
+                    receipt.blind_retry_authorized = false;
+                    receipt.diagnostic = Some(format!(
+                        "reconciled verified_not_applied by session `{reconciled_by_session}`"
+                    ));
+                    if let Some(key) = matched_scope_key {
+                        loop_state.uncertain_tool_invocations.remove(&key);
+                    }
+                }
+                ReconciliationStatus::StillUncertain { reason } => {
+                    receipt.actual_effect = ToolActualEffectState::Uncertain {
+                        reason: redact_secrets(reason),
+                    };
+                    receipt.observed_outcome = ToolOutcomeStatus::Unknown;
+                    receipt.reconciliation_required = true;
+                    receipt.blind_retry_authorized = false;
+                    receipt.diagnostic = Some(redact_secrets(reason));
+                }
+                ReconciliationStatus::NotRequired => {
+                    receipt.reconciliation_required = false;
+                }
+            }
+            receipt.sanitize_with_secrets(&[]);
+            let updated_clone = receipt.clone();
+            self.emit(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                event_types::TOOL_FINISHED,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                serde_json::json!({
+                    "tool": updated_clone.identity.tool_name,
+                    "tool_call_id": updated_clone.identity.tool_call_id,
+                    "invocation_id": updated_clone.identity.invocation_id,
+                    "reconciled": true,
+                    "tool_effect_receipt": updated_clone,
+                }),
+            )?;
+        }
+        self.persist_state(&repo_root, &detail, &loop_state)?;
+        Ok(decision)
+    }
+
+    /// Reconstruct deterministic tool execution state purely from the persisted
+    /// `pincher.host.v1` JSONL event stream without transferring credentials or raw transcripts (#48).
+    pub fn reconstruct_tool_state(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        extra_secrets: &[&str],
+    ) -> Result<ToolExecutionLedgerSnapshot> {
+        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let events = self.event_store.read_events(&repo_root, run_id, None)?;
+        Ok(reconstruct_tool_ledger_from_events(&events, extra_secrets))
+    }
+
     /// Resume an interrupted or persisted run, reconstructing state from
     /// non-authoritative logs + authoritative Decapod custody and re-ensuring
     /// the isolated worktree if needed.
@@ -2728,6 +2967,7 @@ impl PincherRuntime {
             handoff_envelopes: Vec::new(),
             resource_meters: Vec::new(),
             tool_guard_audits: Vec::new(),
+            tool_effect_receipts: Vec::new(),
             last_assistant_message: None,
         };
 
@@ -2761,6 +3001,17 @@ impl PincherRuntime {
             resource_budget_cap: opts.resource_budget_cap.clone(),
             sdlc_observations: Vec::new(),
             rejected_hypotheses: Vec::new(),
+            turn_index: 0,
+            attempt_count: 1,
+            working_state_generation: 0,
+            tool_discovery_policy: opts.tool_discovery_policy.clone(),
+            discovered_tools: Vec::new(),
+            revoked_tools: opts
+                .tool_discovery_policy
+                .as_ref()
+                .map(|p| p.revoked_tools.clone())
+                .unwrap_or_default(),
+            uncertain_tool_invocations: BTreeMap::new(),
         };
 
         let intent_payload = serde_json::json!({
@@ -3822,7 +4073,34 @@ impl PincherRuntime {
         meter: &mut ResourceMeterAccumulator,
         meter_emitted_in_loop: &mut bool,
     ) -> Result<()> {
-        let tools = runtime_tool_definitions();
+        let (tools, discovered_descriptors) =
+            if let Some(ref mut policy) = loop_state.tool_discovery_policy {
+                policy.request_mode = loop_state.request_mode;
+                let discovery = discover_tools_for_context(policy);
+                let defs = discovery
+                    .exposed
+                    .iter()
+                    .map(|d| d.definition.clone())
+                    .collect::<Vec<_>>();
+                (defs, discovery.exposed)
+            } else {
+                let defs = runtime_tool_definitions();
+                let descriptors = defs
+                    .iter()
+                    .map(|def| DiscoveredToolDescriptor {
+                        category: classify_tool_category(&def.name),
+                        definition: def.clone(),
+                        deferred: false,
+                        required_governance: matches!(
+                            def.name.as_str(),
+                            "validate_and_commit" | "review_spec" | "request_human_decision"
+                        ),
+                        grants_execution_authority: false,
+                    })
+                    .collect::<Vec<_>>();
+                (defs, descriptors)
+            };
+        loop_state.discovered_tools = discovered_descriptors;
         let worktree_root = PathBuf::from(
             detail
                 .summary
@@ -3858,6 +4136,7 @@ impl PincherRuntime {
             if cancelled.load(Ordering::Acquire) {
                 return Err(anyhow!("run cancelled"));
             }
+            loop_state.turn_index = loop_state.turn_index.saturating_add(1);
 
             let delta_tx = self.event_tx.clone();
             let delta_meta = DeltaMeta::from_detail(detail);
@@ -4193,22 +4472,20 @@ impl PincherRuntime {
                 return Ok(());
             }
 
-            for tc in &completion.tool_calls {
-                if cancelled.load(Ordering::Acquire) {
-                    return Err(anyhow!("run cancelled"));
-                }
-                let step = self
-                    .handle_tool_call(repo_root, &worktree_root, detail, loop_state, tc, meter)
-                    .await?;
-                match step {
-                    ToolStepOutcome::Continue(msg) => {
-                        loop_state.chat_history.push(msg);
-                    }
-                    ToolStepOutcome::PauseForDecision | ToolStepOutcome::HaltNoProgress => {
-                        self.persist_state(repo_root, detail, loop_state)?;
-                        return Ok(());
-                    }
-                }
+            if self
+                .execute_turn_tool_calls(
+                    repo_root,
+                    &worktree_root,
+                    detail,
+                    loop_state,
+                    &completion.tool_calls,
+                    cancelled,
+                    meter,
+                )
+                .await?
+            {
+                self.persist_state(repo_root, detail, loop_state)?;
+                return Ok(());
             }
 
             detail.modified_files = list_modified_files(&worktree_root, &loop_state.base_branch);
@@ -4223,6 +4500,1122 @@ impl PincherRuntime {
         ))
     }
 
+    /// Execute one provider turn's tool calls, dispatching provably disjoint read/write
+    /// waves concurrently with independent per-call authorization while serializing
+    /// overlapping scopes and shared-workspace operations under kernel policy (#48).
+    ///
+    /// Returns `Ok(true)` when execution should stop/pause early (`PauseForDecision` or
+    /// `HaltNoProgress`).
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_turn_tool_calls(
+        &self,
+        repo_root: &Path,
+        worktree_root: &Path,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        tool_calls: &[ModelToolCall],
+        cancelled: &AtomicBool,
+        meter: &mut ResourceMeterAccumulator,
+    ) -> Result<bool> {
+        let waves = partition_tool_call_waves(worktree_root, tool_calls);
+        for wave in waves {
+            if cancelled.load(Ordering::Acquire) {
+                return Err(anyhow!("run cancelled"));
+            }
+            if !wave.concurrent || wave.indices.len() <= 1 {
+                for idx in wave.indices {
+                    if cancelled.load(Ordering::Acquire) {
+                        return Err(anyhow!("run cancelled"));
+                    }
+                    let tc = &tool_calls[idx];
+                    let step = self
+                        .handle_tool_call(repo_root, worktree_root, detail, loop_state, tc, meter)
+                        .await?;
+                    match step {
+                        ToolStepOutcome::Continue(msg) => {
+                            loop_state.chat_history.push(msg);
+                        }
+                        ToolStepOutcome::PauseForDecision | ToolStepOutcome::HaltNoProgress => {
+                            return Ok(true);
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // Disjoint concurrent read/write wave:
+            // Phase 1: Independently authorize every call in deterministic turn order.
+            struct DisjointExecJob {
+                wave_pos: usize,
+                tc: ModelToolCall,
+                effective_tc: ModelToolCall,
+                identity: ToolActionIdentity,
+                admission_digest: String,
+                canonical_target: Option<PathBuf>,
+                mutating: bool,
+                dedup_key: String,
+                raw_target: Option<String>,
+                data_guard: ToolExecutionGuard,
+            }
+
+            enum WaveSlotResult {
+                Settled(ToolStepOutcome),
+                PendingExec,
+            }
+
+            let mut slots: Vec<WaveSlotResult> = (0..wave.indices.len())
+                .map(|_| WaveSlotResult::PendingExec)
+                .collect();
+            let mut exec_jobs: Vec<DisjointExecJob> = Vec::new();
+            let mut early_stop = false;
+
+            for (wave_pos, &idx) in wave.indices.iter().enumerate() {
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(anyhow!("run cancelled"));
+                }
+                let tc = &tool_calls[idx];
+                let scope = wave.scopes[wave_pos].clone();
+                let identity = self.build_tool_action_identity(detail, loop_state, tc, scope);
+
+                self.emit(
+                    repo_root,
+                    detail,
+                    loop_state,
+                    event_types::TOOL_PROPOSED,
+                    HostSourceType::Pincher,
+                    HostFreshness::Fresh,
+                    serde_json::json!({
+                        "tool_call_id": tc.id,
+                        "tool": tc.name,
+                        "invocation_id": identity.invocation_id,
+                        "identity": identity,
+                        "concurrent_wave": true,
+                    }),
+                )?;
+
+                // Check post-discovery revocation & live lease custody BEFORE execution.
+                let active_policy = self.active_discovery_policy(loop_state);
+                let live_lease_ok = self.is_live_lease_active(repo_root, detail, loop_state);
+                let parsed_action = parse_proposed_action(tc);
+                let (proposed, raw_target) = match parsed_action {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let receipt = self.record_denied_tool_receipt(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            identity,
+                            ToolPermissionState::Denied {
+                                code: "INVALID_TOOL_ARGUMENTS".to_string(),
+                            },
+                            ToolOutcomeStatus::Denied,
+                            Some(format!("invalid arguments for `{}`: {err}", tc.name)),
+                        )?;
+                        let err_json = serde_json::json!({
+                            "ok": false,
+                            "error": format!("invalid arguments for `{}`: {err}", tc.name),
+                            "invocation_id": receipt.identity.invocation_id,
+                        });
+                        slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                            ChatMessage::tool_result(&tc.id, &tc.name, err_json.to_string()),
+                        ));
+                        continue;
+                    }
+                };
+
+                match verify_live_tool_grant(
+                    &tc.name,
+                    raw_target.as_deref(),
+                    &loop_state.discovered_tools,
+                    &active_policy,
+                    live_lease_ok,
+                ) {
+                    LiveToolGrantStatus::Allowed => {}
+                    LiveToolGrantStatus::RevokedAfterDiscovery { code, reason } => {
+                        let outcome = if code.contains("LEASE") {
+                            ToolOutcomeStatus::Stale
+                        } else {
+                            ToolOutcomeStatus::Denied
+                        };
+                        let perm = if code.contains("LEASE") {
+                            ToolPermissionState::StaleLease {
+                                bound_generation: loop_state.bound_lease_generation,
+                                observed_generation: detail.summary.todo_id.as_deref().and_then(
+                                    |t| self.kernel.current_task_lease_generation(repo_root, t),
+                                ),
+                            }
+                        } else {
+                            ToolPermissionState::RevokedAfterDiscovery { code: code.clone() }
+                        };
+                        let denial = DeniedActionRecord {
+                            denial_id: format!(
+                                "den_{}",
+                                ulid::Ulid::new().to_string().to_lowercase()
+                            ),
+                            tool: tc.name.clone(),
+                            code: code.clone(),
+                            reason: reason.clone(),
+                            target: raw_target.clone(),
+                            occurred_at: Utc::now(),
+                            source_type: HostSourceType::Decapod,
+                        };
+                        detail.denied_actions.push(denial.clone());
+                        detail.summary.denied_actions = detail.denied_actions.len();
+                        let receipt = self.record_denied_tool_receipt(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            identity,
+                            perm,
+                            outcome,
+                            Some(reason.clone()),
+                        )?;
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::ACTION_DENIED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({
+                                "denial": denial,
+                                "tool_call_id": tc.id,
+                                "invocation_id": receipt.identity.invocation_id,
+                                "tool_effect_receipt": receipt,
+                            }),
+                        )?;
+                        let payload = serde_json::json!({
+                            "ok": false,
+                            "denied": true,
+                            "code": code,
+                            "reason": reason,
+                            "status": outcome.as_str(),
+                            "invocation_id": receipt.identity.invocation_id,
+                        });
+                        slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                            ChatMessage::tool_result(&tc.id, &tc.name, payload.to_string()),
+                        ));
+                        continue;
+                    }
+                    LiveToolGrantStatus::Denied { code, reason } => {
+                        let denial = DeniedActionRecord {
+                            denial_id: format!(
+                                "den_{}",
+                                ulid::Ulid::new().to_string().to_lowercase()
+                            ),
+                            tool: tc.name.clone(),
+                            code: code.clone(),
+                            reason: reason.clone(),
+                            target: raw_target.clone(),
+                            occurred_at: Utc::now(),
+                            source_type: HostSourceType::Decapod,
+                        };
+                        detail.denied_actions.push(denial.clone());
+                        detail.summary.denied_actions = detail.denied_actions.len();
+                        let receipt = self.record_denied_tool_receipt(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            identity,
+                            ToolPermissionState::Denied { code: code.clone() },
+                            ToolOutcomeStatus::Denied,
+                            Some(reason.clone()),
+                        )?;
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::ACTION_DENIED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({
+                                "denial": denial,
+                                "tool_call_id": tc.id,
+                                "invocation_id": receipt.identity.invocation_id,
+                                "tool_effect_receipt": receipt,
+                            }),
+                        )?;
+                        let payload = serde_json::json!({
+                            "ok": false,
+                            "denied": true,
+                            "code": code,
+                            "reason": reason,
+                            "invocation_id": receipt.identity.invocation_id,
+                        });
+                        slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                            ChatMessage::tool_result(&tc.id, &tc.name, payload.to_string()),
+                        ));
+                        continue;
+                    }
+                }
+
+                // Bounded path_scope enforcement (#31).
+                if !loop_state.path_scope.is_empty() && is_mutating_action(&proposed) {
+                    let scoped_target = match &proposed {
+                        ProposedAction::WriteFile { path, .. }
+                        | ProposedAction::EditFile { path } => Some(path.as_str()),
+                        _ => None,
+                    };
+                    if let Some(target_path) = scoped_target {
+                        let norm = target_path.trim().trim_start_matches("./");
+                        if !path_within_scope(norm, &loop_state.path_scope) {
+                            let code = "SCOPE_ESCAPE".to_string();
+                            let reason = format!(
+                                "SCOPE_ESCAPE: target path `{norm}` is outside bounded intent path_scope [{}]",
+                                loop_state.path_scope.join(", ")
+                            );
+                            let denial = DeniedActionRecord {
+                                denial_id: format!(
+                                    "den_{}",
+                                    ulid::Ulid::new().to_string().to_lowercase()
+                                ),
+                                tool: tc.name.clone(),
+                                code: code.clone(),
+                                reason: reason.clone(),
+                                target: Some(norm.to_string()),
+                                occurred_at: Utc::now(),
+                                source_type: HostSourceType::Decapod,
+                            };
+                            detail.denied_actions.push(denial.clone());
+                            detail.summary.denied_actions = detail.denied_actions.len();
+                            let receipt = self.record_denied_tool_receipt(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                identity,
+                                ToolPermissionState::Denied { code: code.clone() },
+                                ToolOutcomeStatus::Denied,
+                                Some(reason.clone()),
+                            )?;
+                            self.emit(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                event_types::ACTION_DENIED,
+                                HostSourceType::Decapod,
+                                HostFreshness::Fresh,
+                                serde_json::json!({
+                                    "denial": denial,
+                                    "tool_call_id": tc.id,
+                                    "invocation_id": receipt.identity.invocation_id,
+                                    "path_scope": loop_state.path_scope,
+                                    "tool_effect_receipt": receipt,
+                                }),
+                            )?;
+                            let payload = serde_json::json!({
+                                "ok": false,
+                                "denied": true,
+                                "code": code,
+                                "reason": reason,
+                                "invocation_id": receipt.identity.invocation_id,
+                            });
+                            slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                                ChatMessage::tool_result(&tc.id, &tc.name, payload.to_string()),
+                            ));
+                            continue;
+                        }
+                    }
+                }
+
+                // Repo-declared [data_governance] pre-execution input guard (#42).
+                let data_guard = match ToolExecutionGuard::from_repo(repo_root) {
+                    Ok(g) => g,
+                    Err(err) => {
+                        let code = "DATA_GOVERNANCE_POLICY_INVALID".to_string();
+                        let reason = err.to_string();
+                        let receipt = self.record_denied_tool_receipt(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            identity,
+                            ToolPermissionState::Denied { code: code.clone() },
+                            ToolOutcomeStatus::Denied,
+                            Some(reason.clone()),
+                        )?;
+                        let payload = serde_json::json!({
+                            "ok": false,
+                            "denied": true,
+                            "code": code,
+                            "reason": reason,
+                            "invocation_id": receipt.identity.invocation_id,
+                        });
+                        slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                            ChatMessage::tool_result(&tc.id, &tc.name, payload.to_string()),
+                        ));
+                        continue;
+                    }
+                };
+                let effective_tc =
+                    match data_guard.evaluate_tool_input(&tc.name, &tc.id, &tc.arguments_json) {
+                        ToolInputGuardOutcome::Allow {
+                            redacted_arguments_json,
+                            receipts,
+                        } => {
+                            for audit in receipts {
+                                detail.tool_guard_audits.push(audit.clone());
+                                self.emit(
+                                    repo_root,
+                                    detail,
+                                    loop_state,
+                                    event_types::TOOL_GUARD_AUDIT,
+                                    HostSourceType::Decapod,
+                                    HostFreshness::Fresh,
+                                    serde_json::json!({ "audit": audit }),
+                                )?;
+                            }
+                            match redacted_arguments_json {
+                                Some(redacted_args) => ModelToolCall {
+                                    id: tc.id.clone(),
+                                    name: tc.name.clone(),
+                                    arguments_json: redacted_args,
+                                },
+                                None => tc.clone(),
+                            }
+                        }
+                        ToolInputGuardOutcome::Deny {
+                            code,
+                            reason,
+                            target,
+                            receipts,
+                        } => {
+                            for audit in receipts {
+                                detail.tool_guard_audits.push(audit.clone());
+                                self.emit(
+                                    repo_root,
+                                    detail,
+                                    loop_state,
+                                    event_types::TOOL_GUARD_AUDIT,
+                                    HostSourceType::Decapod,
+                                    HostFreshness::Fresh,
+                                    serde_json::json!({ "audit": audit }),
+                                )?;
+                            }
+                            let denial = DeniedActionRecord {
+                                denial_id: format!(
+                                    "den_{}",
+                                    ulid::Ulid::new().to_string().to_lowercase()
+                                ),
+                                tool: tc.name.clone(),
+                                code: code.clone(),
+                                reason: reason.clone(),
+                                target: target.or_else(|| raw_target.clone()),
+                                occurred_at: Utc::now(),
+                                source_type: HostSourceType::Decapod,
+                            };
+                            detail.denied_actions.push(denial.clone());
+                            detail.summary.denied_actions = detail.denied_actions.len();
+                            let receipt = self.record_denied_tool_receipt(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                identity,
+                                ToolPermissionState::Denied { code: code.clone() },
+                                ToolOutcomeStatus::Denied,
+                                Some(reason.clone()),
+                            )?;
+                            self.emit(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                event_types::ACTION_DENIED,
+                                HostSourceType::Decapod,
+                                HostFreshness::Fresh,
+                                serde_json::json!({
+                                    "denial": denial,
+                                    "tool_call_id": tc.id,
+                                    "invocation_id": receipt.identity.invocation_id,
+                                    "tool_effect_receipt": receipt,
+                                }),
+                            )?;
+                            let payload = serde_json::json!({
+                                "ok": false,
+                                "denied": true,
+                                "code": code,
+                                "reason": reason,
+                                "invocation_id": receipt.identity.invocation_id,
+                            });
+                            slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                                ChatMessage::tool_result(&tc.id, &tc.name, payload.to_string()),
+                            ));
+                            continue;
+                        }
+                    };
+
+                // Uncertain-effect reconciliation check BEFORE blind retry (#48).
+                let uncertain_key = uncertain_invocation_scope_key(&identity);
+                if let Some(prev) = loop_state.uncertain_tool_invocations.get(&uncertain_key) {
+                    let reason = format!(
+                        "RECONCILIATION_REQUIRED_BEFORE_RETRY: prior invocation `{}` for `{}` ({}) has `{}` outcome; reconcile actual effect before retrying",
+                        prev.identity.invocation_id,
+                        tc.name,
+                        identity.work_scope.canonical_label(),
+                        prev.observed_outcome.as_str()
+                    );
+                    let receipt = self.record_denied_tool_receipt(
+                        repo_root,
+                        detail,
+                        loop_state,
+                        identity,
+                        ToolPermissionState::Denied {
+                            code: "RECONCILIATION_REQUIRED_BEFORE_RETRY".to_string(),
+                        },
+                        ToolOutcomeStatus::Unknown,
+                        Some(reason.clone()),
+                    )?;
+                    let payload = serde_json::json!({
+                        "ok": false,
+                        "denied": true,
+                        "code": "RECONCILIATION_REQUIRED_BEFORE_RETRY",
+                        "status": ToolOutcomeStatus::Unknown.as_str(),
+                        "reconciliation_required": true,
+                        "blind_retry_authorized": false,
+                        "reason": reason,
+                        "invocation_id": receipt.identity.invocation_id,
+                    });
+                    slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                        ChatMessage::tool_result(&tc.id, &tc.name, payload.to_string()),
+                    ));
+                    continue;
+                }
+
+                // Independent Decapod action admission for EVERY call in the disjoint wave.
+                let admission = self.kernel.admit_action(
+                    worktree_root,
+                    &proposed,
+                    &loop_state.approved_targets,
+                );
+                match admission {
+                    ActionAdmissionOutcome::Deny { code, reason } => {
+                        let safe_reason = redact_secrets(&reason);
+                        let denial = DeniedActionRecord {
+                            denial_id: format!(
+                                "den_{}",
+                                ulid::Ulid::new().to_string().to_lowercase()
+                            ),
+                            tool: tc.name.clone(),
+                            code: code.clone(),
+                            reason: safe_reason.clone(),
+                            target: raw_target.clone(),
+                            occurred_at: Utc::now(),
+                            source_type: HostSourceType::Decapod,
+                        };
+                        detail.denied_actions.push(denial.clone());
+                        detail.summary.denied_actions = detail.denied_actions.len();
+                        let receipt = self.record_denied_tool_receipt(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            identity,
+                            ToolPermissionState::Denied { code: code.clone() },
+                            ToolOutcomeStatus::Denied,
+                            Some(safe_reason.clone()),
+                        )?;
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::ACTION_DENIED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({
+                                "denial": denial,
+                                "tool_call_id": tc.id,
+                                "invocation_id": receipt.identity.invocation_id,
+                                "tool_effect_receipt": receipt,
+                            }),
+                        )?;
+                        let payload = serde_json::json!({
+                            "ok": false,
+                            "denied": true,
+                            "code": code,
+                            "reason": safe_reason,
+                            "invocation_id": receipt.identity.invocation_id,
+                        });
+                        slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                            ChatMessage::tool_result(&tc.id, &tc.name, payload.to_string()),
+                        ));
+                    }
+                    ActionAdmissionOutcome::RequireApproval {
+                        decision_id,
+                        title,
+                        reason,
+                        options,
+                        target_path,
+                    } => {
+                        let decision = PendingDecision {
+                            decision_id,
+                            run_id: detail.summary.run_id.clone(),
+                            title: redact_secrets(&title),
+                            rationale: redact_secrets(&reason),
+                            category: "action_admission".to_string(),
+                            options,
+                            requested_at: Utc::now(),
+                            proposed_action: Some(tc.name.clone()),
+                            target_path: target_path.clone(),
+                            target_repo: Some(detail.summary.repo_path.clone()),
+                            scope: target_path.or_else(|| detail.summary.branch.clone()),
+                            candidate_sha: detail.summary.head_sha.clone(),
+                            base_sha: detail.summary.accepted_base_sha.clone(),
+                            consequences: Some(redact_secrets(&reason)),
+                            authority_required: Some("human_action_approval".to_string()),
+                            expires_at: Some(Utc::now() + chrono::Duration::hours(1)),
+                            consent_channel: Some("local".to_string()),
+                            consent_url: None,
+                            cloud_request_id: None,
+                            expected_revision: None,
+                            authority_generation: None,
+                            resolved: false,
+                        };
+                        loop_state.deferred_tool_call = Some(tc.clone());
+                        detail.pending_decisions.push(decision.clone());
+                        detail.summary.pending_decisions = detail
+                            .pending_decisions
+                            .iter()
+                            .filter(|d| !d.resolved)
+                            .count();
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::APPROVAL_REQUESTED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({ "decision": decision }),
+                        )?;
+                        self.transition_state(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            HostRunState::AwaitingApproval,
+                            HostSourceType::Decapod,
+                        )?;
+                        slots[wave_pos] =
+                            WaveSlotResult::Settled(ToolStepOutcome::PauseForDecision);
+                        early_stop = true;
+                        break;
+                    }
+                    ActionAdmissionOutcome::Allow {
+                        canonical_target,
+                        admission_digest,
+                    } => {
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::ACTION_ADMITTED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({
+                                "tool": tc.name,
+                                "tool_call_id": tc.id,
+                                "invocation_id": identity.invocation_id,
+                                "admission_digest": admission_digest,
+                                "work_scope": identity.work_scope,
+                                "concurrent_wave": true,
+                            }),
+                        )?;
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::TOOL_STARTED,
+                            HostSourceType::Pincher,
+                            HostFreshness::Fresh,
+                            serde_json::json!({
+                                "tool": tc.name,
+                                "tool_call_id": tc.id,
+                                "invocation_id": identity.invocation_id,
+                                "work_scope": identity.work_scope,
+                                "concurrent_wave": true,
+                            }),
+                        )?;
+
+                        let mutating = is_mutating_action(&proposed);
+                        let dedup_key = tool_call_idempotency_key(tc);
+                        if mutating
+                            && !matches!(proposed, ProposedAction::ValidateAndCommit { .. })
+                            && let Some(cached_payload) =
+                                loop_state.completed_tool_calls.get(&dedup_key).cloned()
+                        {
+                            let mut receipt = ToolEffectReceipt {
+                                schema_version: TOOL_EFFECT_RECEIPT_SCHEMA_VERSION.to_string(),
+                                identity,
+                                permission: ToolPermissionState::Admitted { admission_digest },
+                                attempted: false,
+                                actual_effect: ToolActualEffectState::Applied {
+                                    effect_receipt_id: cached_payload
+                                        .get("receipt_id")
+                                        .and_then(|v| v.as_str())
+                                        .map(str::to_string),
+                                    effect_sha256: cached_payload
+                                        .get("receipt_sha256")
+                                        .and_then(|v| v.as_str())
+                                        .map(str::to_string),
+                                    witness_digest: cached_payload
+                                        .get("witness_digest")
+                                        .and_then(|v| v.as_str())
+                                        .map(str::to_string),
+                                },
+                                observed_outcome: ToolOutcomeStatus::Applied,
+                                cached_replay: true,
+                                fresh_proof: false,
+                                rolled_back: false,
+                                reconciliation_required: false,
+                                blind_retry_authorized: false,
+                                replaced_by_invocation_id: None,
+                                supersedes_invocation_id: None,
+                                diagnostic: Some(
+                                    "idempotent cached replay (not a fresh proof)".to_string(),
+                                ),
+                                grants_readiness: false,
+                            };
+                            receipt.sanitize_with_secrets(&[]);
+                            detail.tool_effect_receipts.push(receipt.clone());
+                            self.emit(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                event_types::TOOL_FINISHED,
+                                HostSourceType::Pincher,
+                                HostFreshness::Fresh,
+                                serde_json::json!({
+                                    "tool": tc.name,
+                                    "tool_call_id": tc.id,
+                                    "invocation_id": receipt.identity.invocation_id,
+                                    "ok": true,
+                                    "idempotent_replay": true,
+                                    "cached_replay": true,
+                                    "fresh_proof": false,
+                                    "tool_effect_receipt": receipt,
+                                }),
+                            )?;
+                            slots[wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                                ChatMessage::tool_result(
+                                    &tc.id,
+                                    &tc.name,
+                                    cached_payload.to_string(),
+                                ),
+                            ));
+                            continue;
+                        }
+
+                        exec_jobs.push(DisjointExecJob {
+                            wave_pos,
+                            tc: tc.clone(),
+                            effective_tc,
+                            identity,
+                            admission_digest,
+                            canonical_target,
+                            mutating,
+                            dedup_key,
+                            raw_target,
+                            data_guard,
+                        });
+                    }
+                }
+            }
+
+            // Phase 2: Execute all admitted disjoint read/write jobs genuinely concurrently.
+            let canonical_wt =
+                fs::canonicalize(worktree_root).unwrap_or_else(|_| worktree_root.to_path_buf());
+            let task_id_opt = detail.summary.todo_id.clone();
+            let agent_id_str = detail.summary.agent_id.clone();
+            let repo_root_owned = repo_root.to_path_buf();
+
+            let futs = exec_jobs.iter().map(|job| {
+                let kernel = Arc::clone(&self.kernel);
+                let repo_root_c = repo_root_owned.clone();
+                let wt_c = canonical_wt.clone();
+                let canonical_target_c = job.canonical_target.clone();
+                let effective_tc_c = job.effective_tc.clone();
+                let task_id_c = task_id_opt.clone();
+                let agent_id_c = agent_id_str.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        execute_disjoint_admitted_tool_sync(
+                            kernel.as_ref(),
+                            &repo_root_c,
+                            &wt_c,
+                            canonical_target_c.as_deref(),
+                            &agent_id_c,
+                            task_id_c.as_deref(),
+                            &effective_tc_c,
+                        )
+                    })
+                    .await
+                    .unwrap_or_else(|join_err| {
+                        Err(anyhow!("concurrent tool task panicked: {join_err}"))
+                    })
+                }
+            });
+
+            let exec_results = join_all(futs).await;
+
+            // Phase 3: Settle concurrent results in deterministic canonical wave order.
+            for (job, res) in exec_jobs.into_iter().zip(exec_results) {
+                meter.record_tool_invocation();
+                let (mut ok, raw_payload, mediated_denied) = match res {
+                    Ok((val, denied_outcome)) => (
+                        val.get("ok").and_then(|b| b.as_bool()).unwrap_or(true),
+                        val,
+                        denied_outcome,
+                    ),
+                    Err(err) => (
+                        false,
+                        serde_json::json!({
+                            "ok": false,
+                            "error": redact_secrets(&err.to_string()),
+                        }),
+                        None,
+                    ),
+                };
+
+                if let Some(outcome) = mediated_denied {
+                    let denial = DeniedActionRecord {
+                        denial_id: format!("den_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                        tool: job.tc.name.clone(),
+                        code: outcome.cause.clone(),
+                        reason: outcome.reason.clone(),
+                        target: job.raw_target.clone(),
+                        occurred_at: Utc::now(),
+                        source_type: HostSourceType::Decapod,
+                    };
+                    detail.denied_actions.push(denial.clone());
+                    detail.summary.denied_actions = detail.denied_actions.len();
+                    let receipt = self.record_denied_tool_receipt(
+                        repo_root,
+                        detail,
+                        loop_state,
+                        job.identity,
+                        ToolPermissionState::Denied {
+                            code: outcome.cause.clone(),
+                        },
+                        ToolOutcomeStatus::Denied,
+                        Some(outcome.reason.clone()),
+                    )?;
+                    self.emit(
+                        repo_root,
+                        detail,
+                        loop_state,
+                        event_types::ACTION_DENIED,
+                        HostSourceType::Decapod,
+                        HostFreshness::Fresh,
+                        serde_json::json!({
+                            "denial": denial,
+                            "tool_call_id": job.tc.id,
+                            "invocation_id": receipt.identity.invocation_id,
+                            "mediated_outcome": outcome,
+                            "tool_effect_receipt": receipt,
+                        }),
+                    )?;
+                    slots[job.wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                        ChatMessage::tool_result(&job.tc.id, &job.tc.name, raw_payload.to_string()),
+                    ));
+                    continue;
+                }
+
+                if let Some(content) = raw_payload.get("content").and_then(|v| v.as_str()) {
+                    meter.record_bytes_read(content.len() as u128);
+                }
+                if let Some(bytes_written) =
+                    raw_payload.get("bytes_written").and_then(|v| v.as_u64())
+                {
+                    meter.record_bytes_written(u128::from(bytes_written));
+                }
+
+                let payload = match job.data_guard.evaluate_tool_output(
+                    &job.effective_tc.name,
+                    &job.effective_tc.id,
+                    raw_payload,
+                ) {
+                    ToolOutputGuardOutcome::Allow { payload, receipts }
+                    | ToolOutputGuardOutcome::Redacted { payload, receipts } => {
+                        for audit in receipts {
+                            detail.tool_guard_audits.push(audit.clone());
+                            self.emit(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                event_types::TOOL_GUARD_AUDIT,
+                                HostSourceType::Decapod,
+                                HostFreshness::Fresh,
+                                serde_json::json!({ "audit": audit }),
+                            )?;
+                        }
+                        payload
+                    }
+                    ToolOutputGuardOutcome::Blocked {
+                        code,
+                        reason,
+                        receipts,
+                    } => {
+                        ok = false;
+                        for audit in receipts {
+                            detail.tool_guard_audits.push(audit.clone());
+                            self.emit(
+                                repo_root,
+                                detail,
+                                loop_state,
+                                event_types::TOOL_GUARD_AUDIT,
+                                HostSourceType::Decapod,
+                                HostFreshness::Fresh,
+                                serde_json::json!({ "audit": audit }),
+                            )?;
+                        }
+                        let denial = DeniedActionRecord {
+                            denial_id: format!(
+                                "den_{}",
+                                ulid::Ulid::new().to_string().to_lowercase()
+                            ),
+                            tool: job.effective_tc.name.clone(),
+                            code: code.clone(),
+                            reason: reason.clone(),
+                            target: job.raw_target.clone(),
+                            occurred_at: Utc::now(),
+                            source_type: HostSourceType::Decapod,
+                        };
+                        detail.denied_actions.push(denial.clone());
+                        detail.summary.denied_actions = detail.denied_actions.len();
+                        self.emit(
+                            repo_root,
+                            detail,
+                            loop_state,
+                            event_types::ACTION_DENIED,
+                            HostSourceType::Decapod,
+                            HostFreshness::Fresh,
+                            serde_json::json!({
+                                "denial": denial,
+                                "tool_call_id": job.effective_tc.id,
+                            }),
+                        )?;
+                        serde_json::json!({
+                            "ok": false,
+                            "denied": true,
+                            "code": code,
+                            "reason": reason,
+                        })
+                    }
+                };
+
+                if job.mutating && ok {
+                    if let Some(tid) = detail.summary.todo_id.as_deref() {
+                        let _ = self.kernel.record_action_effect(
+                            repo_root,
+                            tid,
+                            &format!(
+                                "[{}] {} receipt={} witness={}",
+                                job.tc.name,
+                                job.raw_target.as_deref().unwrap_or("unknown"),
+                                payload
+                                    .get("receipt_id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("none"),
+                                payload
+                                    .get("witness_digest")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("none"),
+                            ),
+                        );
+                    }
+                    loop_state.working_state_generation =
+                        loop_state.working_state_generation.saturating_add(1);
+                    invalidate_current_assessments_on_working_state_edit(detail);
+                    loop_state
+                        .completed_tool_calls
+                        .insert(job.dedup_key, payload.clone());
+                }
+
+                let actual_effect = if ok {
+                    if job.mutating {
+                        ToolActualEffectState::Applied {
+                            effect_receipt_id: payload
+                                .get("receipt_id")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                            effect_sha256: payload
+                                .get("receipt_sha256")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                            witness_digest: payload
+                                .get("witness_digest")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                        }
+                    } else {
+                        ToolActualEffectState::None
+                    }
+                } else {
+                    ToolActualEffectState::NotAppliedVerified
+                };
+                let observed_outcome = if ok {
+                    ToolOutcomeStatus::Applied
+                } else if payload.get("denied").and_then(|v| v.as_bool()) == Some(true) {
+                    ToolOutcomeStatus::Denied
+                } else {
+                    ToolOutcomeStatus::Unknown
+                };
+                let mut receipt = ToolEffectReceipt {
+                    schema_version: TOOL_EFFECT_RECEIPT_SCHEMA_VERSION.to_string(),
+                    identity: job.identity,
+                    permission: ToolPermissionState::Admitted {
+                        admission_digest: job.admission_digest,
+                    },
+                    attempted: true,
+                    actual_effect,
+                    observed_outcome,
+                    cached_replay: false,
+                    fresh_proof: false,
+                    rolled_back: false,
+                    reconciliation_required: observed_outcome.is_ambiguous(),
+                    blind_retry_authorized: false,
+                    replaced_by_invocation_id: None,
+                    supersedes_invocation_id: None,
+                    diagnostic: payload
+                        .get("error")
+                        .or_else(|| payload.get("reason"))
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
+                    grants_readiness: false,
+                };
+                receipt.sanitize_with_secrets(&[]);
+                detail.tool_effect_receipts.push(receipt.clone());
+
+                self.emit(
+                    repo_root,
+                    detail,
+                    loop_state,
+                    event_types::TOOL_FINISHED,
+                    HostSourceType::Pincher,
+                    HostFreshness::Fresh,
+                    serde_json::json!({
+                        "tool": job.tc.name,
+                        "tool_call_id": job.tc.id,
+                        "invocation_id": receipt.identity.invocation_id,
+                        "ok": ok,
+                        "concurrent_wave": true,
+                        "working_state_generation": loop_state.working_state_generation,
+                        "tool_effect_receipt": receipt,
+                    }),
+                )?;
+
+                slots[job.wave_pos] = WaveSlotResult::Settled(ToolStepOutcome::Continue(
+                    ChatMessage::tool_result(&job.tc.id, &job.tc.name, payload.to_string()),
+                ));
+            }
+
+            // Append tool results into chat history in exact canonical turn order.
+            for slot in slots {
+                if let WaveSlotResult::Settled(step) = slot {
+                    match step {
+                        ToolStepOutcome::Continue(msg) => loop_state.chat_history.push(msg),
+                        ToolStepOutcome::PauseForDecision | ToolStepOutcome::HaltNoProgress => {
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
+            if early_stop {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn active_discovery_policy(&self, loop_state: &PersistedLoopState) -> ToolDiscoveryPolicy {
+        let mut policy = loop_state.tool_discovery_policy.clone().unwrap_or_default();
+        policy.request_mode = loop_state.request_mode;
+        for rev in &loop_state.revoked_tools {
+            if !policy
+                .revoked_tools
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(rev))
+            {
+                policy.revoked_tools.push(rev.clone());
+            }
+        }
+        policy
+    }
+
+    fn is_live_lease_active(
+        &self,
+        repo_root: &Path,
+        detail: &RunDetail,
+        loop_state: &PersistedLoopState,
+    ) -> bool {
+        if loop_state.request_mode == RequestMode::ReadOnly {
+            return true;
+        }
+        let Some(bound_gen) = loop_state.bound_lease_generation else {
+            return true;
+        };
+        let Some(tid) = detail.summary.todo_id.as_deref() else {
+            return true;
+        };
+        match self.kernel.current_task_lease_generation(repo_root, tid) {
+            Some(live_gen) => live_gen == bound_gen,
+            None => false,
+        }
+    }
+
+    fn build_tool_action_identity(
+        &self,
+        detail: &RunDetail,
+        loop_state: &PersistedLoopState,
+        tc: &ModelToolCall,
+        work_scope: ToolWorkScope,
+    ) -> ToolActionIdentity {
+        let mut hasher = Sha256::new();
+        hasher.update(tc.name.as_bytes());
+        hasher.update(b"|");
+        hasher.update(tc.arguments_json.as_bytes());
+        let argument_digest = format!("sha256:{:x}", hasher.finalize());
+        ToolActionIdentity {
+            run_id: detail.summary.run_id.clone(),
+            attempt: loop_state.attempt_count.max(1),
+            turn_index: loop_state.turn_index,
+            tool_call_id: tc.id.clone(),
+            invocation_id: format!("inv_{}", ulid::Ulid::new().to_string().to_lowercase()),
+            tool_name: tc.name.clone(),
+            work_scope,
+            bound_lease_generation: loop_state.bound_lease_generation,
+            session_id: Some(detail.summary.agent_id.clone()),
+            argument_digest,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_denied_tool_receipt(
+        &self,
+        _repo_root: &Path,
+        detail: &mut RunDetail,
+        _loop_state: &mut PersistedLoopState,
+        identity: ToolActionIdentity,
+        permission: ToolPermissionState,
+        observed_outcome: ToolOutcomeStatus,
+        diagnostic: Option<String>,
+    ) -> Result<ToolEffectReceipt> {
+        let mut receipt = ToolEffectReceipt {
+            schema_version: TOOL_EFFECT_RECEIPT_SCHEMA_VERSION.to_string(),
+            identity,
+            permission,
+            attempted: false,
+            actual_effect: ToolActualEffectState::None,
+            observed_outcome,
+            cached_replay: false,
+            fresh_proof: false,
+            rolled_back: false,
+            reconciliation_required: observed_outcome.is_ambiguous(),
+            blind_retry_authorized: false,
+            replaced_by_invocation_id: None,
+            supersedes_invocation_id: None,
+            diagnostic,
+            grants_readiness: false,
+        };
+        receipt.sanitize_with_secrets(&[]);
+        detail.tool_effect_receipts.push(receipt.clone());
+        Ok(receipt)
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn handle_tool_call(
         &self,
@@ -4233,6 +5626,9 @@ impl PincherRuntime {
         tc: &ModelToolCall,
         meter: &mut ResourceMeterAccumulator,
     ) -> Result<ToolStepOutcome> {
+        let work_scope = classify_tool_work_scope(worktree_root, tc);
+        let identity = self.build_tool_action_identity(detail, loop_state, tc, work_scope);
+
         self.emit(
             repo_root,
             detail,
@@ -4243,6 +5639,8 @@ impl PincherRuntime {
             serde_json::json!({
                 "tool_call_id": tc.id,
                 "tool": tc.name,
+                "invocation_id": identity.invocation_id,
+                "identity": identity,
             }),
         )?;
 
@@ -4343,6 +5741,17 @@ impl PincherRuntime {
         let (proposed, raw_target) = match parsed_action {
             Ok(v) => v,
             Err(err) => {
+                let _ = self.record_denied_tool_receipt(
+                    repo_root,
+                    detail,
+                    loop_state,
+                    identity,
+                    ToolPermissionState::Denied {
+                        code: "INVALID_TOOL_ARGUMENTS".to_string(),
+                    },
+                    ToolOutcomeStatus::Denied,
+                    Some(format!("invalid arguments for `{}`: {err}", tc.name)),
+                );
                 let err_json = serde_json::json!({
                     "ok": false,
                     "error": format!("invalid arguments for `{}`: {err}", tc.name),
@@ -4354,6 +5763,150 @@ impl PincherRuntime {
                 )));
             }
         };
+
+        // Live post-discovery revocation & lease check (#48): discovery/description
+        // is NEVER a live execution grant.
+        let active_policy = self.active_discovery_policy(loop_state);
+        let live_lease_ok = self.is_live_lease_active(repo_root, detail, loop_state);
+        if let LiveToolGrantStatus::RevokedAfterDiscovery { code, reason } = verify_live_tool_grant(
+            &tc.name,
+            raw_target.as_deref(),
+            &loop_state.discovered_tools,
+            &active_policy,
+            live_lease_ok,
+        ) {
+            let is_lease = code.contains("LEASE");
+            let outcome = if is_lease {
+                ToolOutcomeStatus::Stale
+            } else {
+                ToolOutcomeStatus::Denied
+            };
+            let perm = if is_lease {
+                ToolPermissionState::StaleLease {
+                    bound_generation: loop_state.bound_lease_generation,
+                    observed_generation: detail
+                        .summary
+                        .todo_id
+                        .as_deref()
+                        .and_then(|t| self.kernel.current_task_lease_generation(repo_root, t)),
+                }
+            } else {
+                ToolPermissionState::RevokedAfterDiscovery { code: code.clone() }
+            };
+            let denial = DeniedActionRecord {
+                denial_id: format!("den_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                tool: tc.name.clone(),
+                code: code.clone(),
+                reason: reason.clone(),
+                target: raw_target.clone(),
+                occurred_at: Utc::now(),
+                source_type: HostSourceType::Decapod,
+            };
+            detail.denied_actions.push(denial.clone());
+            detail.summary.denied_actions = detail.denied_actions.len();
+            let receipt = self.record_denied_tool_receipt(
+                repo_root,
+                detail,
+                loop_state,
+                identity,
+                perm,
+                outcome,
+                Some(reason.clone()),
+            )?;
+            self.emit(
+                repo_root,
+                detail,
+                loop_state,
+                event_types::ACTION_DENIED,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                serde_json::json!({
+                    "denial": denial,
+                    "tool_call_id": tc.id,
+                    "invocation_id": receipt.identity.invocation_id,
+                    "tool_effect_receipt": receipt,
+                }),
+            )?;
+            let payload = serde_json::json!({
+                "ok": false,
+                "denied": true,
+                "code": code,
+                "reason": reason,
+                "status": outcome.as_str(),
+                "invocation_id": receipt.identity.invocation_id,
+            });
+            return Ok(ToolStepOutcome::Continue(ChatMessage::tool_result(
+                &tc.id,
+                &tc.name,
+                payload.to_string(),
+            )));
+        }
+
+        // Refuse blind reissue of an unresolved ambiguous/timed-out effect before reconciliation (#48).
+        let uncertain_scope_key = uncertain_invocation_scope_key(&identity);
+        if let Some(prev) = loop_state
+            .uncertain_tool_invocations
+            .get(&uncertain_scope_key)
+        {
+            let reason = format!(
+                "RECONCILIATION_REQUIRED_BEFORE_RETRY: prior invocation `{}` for `{}` ({}) has `{}` outcome; reconcile actual effect before retrying",
+                prev.identity.invocation_id,
+                tc.name,
+                identity.work_scope.canonical_label(),
+                prev.observed_outcome.as_str()
+            );
+            let denial = DeniedActionRecord {
+                denial_id: format!("den_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                tool: tc.name.clone(),
+                code: "RECONCILIATION_REQUIRED_BEFORE_RETRY".to_string(),
+                reason: reason.clone(),
+                target: raw_target.clone(),
+                occurred_at: Utc::now(),
+                source_type: HostSourceType::Decapod,
+            };
+            detail.denied_actions.push(denial.clone());
+            detail.summary.denied_actions = detail.denied_actions.len();
+            let receipt = self.record_denied_tool_receipt(
+                repo_root,
+                detail,
+                loop_state,
+                identity,
+                ToolPermissionState::Denied {
+                    code: "RECONCILIATION_REQUIRED_BEFORE_RETRY".to_string(),
+                },
+                ToolOutcomeStatus::Unknown,
+                Some(reason.clone()),
+            )?;
+            self.emit(
+                repo_root,
+                detail,
+                loop_state,
+                event_types::ACTION_DENIED,
+                HostSourceType::Decapod,
+                HostFreshness::Fresh,
+                serde_json::json!({
+                    "denial": denial,
+                    "tool_call_id": tc.id,
+                    "invocation_id": receipt.identity.invocation_id,
+                    "tool_effect_receipt": receipt,
+                }),
+            )?;
+            let payload = serde_json::json!({
+                "ok": false,
+                "denied": true,
+                "code": "RECONCILIATION_REQUIRED_BEFORE_RETRY",
+                "status": ToolOutcomeStatus::Unknown.as_str(),
+                "reconciliation_required": true,
+                "blind_retry_authorized": false,
+                "reason": reason,
+                "invocation_id": receipt.identity.invocation_id,
+            });
+            return Ok(ToolStepOutcome::Continue(ChatMessage::tool_result(
+                &tc.id,
+                &tc.name,
+                payload.to_string(),
+            )));
+        }
 
         // Enforce strict RequestMode::ReadOnly BEFORE execution so read-only
         // inquiries NEVER silently become repository mutations!
@@ -4714,7 +6267,9 @@ impl PincherRuntime {
                     serde_json::json!({
                         "tool": tc.name,
                         "tool_call_id": tc.id,
+                        "invocation_id": identity.invocation_id,
                         "admission_digest": admission_digest,
+                        "work_scope": identity.work_scope,
                     }),
                 )?;
                 self.emit(
@@ -4727,15 +6282,56 @@ impl PincherRuntime {
                     serde_json::json!({
                         "tool": tc.name,
                         "tool_call_id": tc.id,
+                        "invocation_id": identity.invocation_id,
+                        "work_scope": identity.work_scope,
                     }),
                 )?;
 
                 let mutating = is_mutating_action(&proposed);
+                let is_validation = matches!(proposed, ProposedAction::ValidateAndCommit { .. });
                 let dedup_key = tool_call_idempotency_key(tc);
+                // Cached success is NEVER a fresh proof (#48): `validate_and_commit`
+                // MUST ALWAYS run fresh Decapod validation and never replay from cache.
                 if mutating
+                    && !is_validation
                     && let Some(cached_payload) =
                         loop_state.completed_tool_calls.get(&dedup_key).cloned()
                 {
+                    let mut receipt = ToolEffectReceipt {
+                        schema_version: TOOL_EFFECT_RECEIPT_SCHEMA_VERSION.to_string(),
+                        identity,
+                        permission: ToolPermissionState::Admitted { admission_digest },
+                        attempted: false,
+                        actual_effect: ToolActualEffectState::Applied {
+                            effect_receipt_id: cached_payload
+                                .get("receipt_id")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                            effect_sha256: cached_payload
+                                .get("receipt_sha256")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                            witness_digest: cached_payload
+                                .get("witness_digest")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                        },
+                        observed_outcome: ToolOutcomeStatus::Applied,
+                        cached_replay: true,
+                        fresh_proof: false,
+                        rolled_back: false,
+                        reconciliation_required: false,
+                        blind_retry_authorized: false,
+                        replaced_by_invocation_id: None,
+                        supersedes_invocation_id: None,
+                        diagnostic: Some(
+                            "idempotent cached replay (cached success is not a fresh proof)"
+                                .to_string(),
+                        ),
+                        grants_readiness: false,
+                    };
+                    receipt.sanitize_with_secrets(&[]);
+                    detail.tool_effect_receipts.push(receipt.clone());
                     self.emit(
                         repo_root,
                         detail,
@@ -4746,8 +6342,12 @@ impl PincherRuntime {
                         serde_json::json!({
                             "tool": tc.name,
                             "tool_call_id": tc.id,
+                            "invocation_id": receipt.identity.invocation_id,
                             "ok": true,
                             "idempotent_replay": true,
+                            "cached_replay": true,
+                            "fresh_proof": false,
+                            "tool_effect_receipt": receipt,
                         }),
                     )?;
                     return Ok(ToolStepOutcome::Continue(ChatMessage::tool_result(
@@ -4893,13 +6493,110 @@ impl PincherRuntime {
                     .get("no_progress")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
+                let timed_out = payload
+                    .get("timed_out")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let denied_flag = payload
+                    .get("denied")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
 
-                if mutating && ok && !paused_for_decision && !no_progress {
+                if matches!(
+                    proposed,
+                    ProposedAction::WriteFile { .. } | ProposedAction::EditFile { .. }
+                ) && ok
+                    && !paused_for_decision
+                    && !no_progress
+                {
+                    loop_state.working_state_generation =
+                        loop_state.working_state_generation.saturating_add(1);
+                    invalidate_current_assessments_on_working_state_edit(detail);
+                }
+
+                if mutating && !is_validation && ok && !paused_for_decision && !no_progress {
                     loop_state
                         .completed_tool_calls
                         .insert(dedup_key, payload.clone());
                     let _ = self.persist_state(repo_root, detail, loop_state);
                 }
+
+                let (actual_effect, observed_outcome) = if timed_out {
+                    (
+                        ToolActualEffectState::Uncertain {
+                            reason: "TOOL_EXECUTION_TIMED_OUT: partial/timeout output does not roll back effect or authorize blind retry".to_string(),
+                        },
+                        ToolOutcomeStatus::Partial,
+                    )
+                } else if denied_flag {
+                    (ToolActualEffectState::None, ToolOutcomeStatus::Denied)
+                } else if ok {
+                    if mutating {
+                        (
+                            ToolActualEffectState::Applied {
+                                effect_receipt_id: payload
+                                    .get("receipt_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string),
+                                effect_sha256: payload
+                                    .get("receipt_sha256")
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string),
+                                witness_digest: payload
+                                    .get("witness_digest")
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string),
+                            },
+                            ToolOutcomeStatus::Applied,
+                        )
+                    } else {
+                        (ToolActualEffectState::None, ToolOutcomeStatus::Applied)
+                    }
+                } else if payload.get("code").and_then(|v| v.as_str())
+                    == Some("COMPETING_SESSION_CONFLICT")
+                {
+                    (
+                        ToolActualEffectState::Uncertain {
+                            reason: "COMPETING_SESSION_CONFLICT".to_string(),
+                        },
+                        ToolOutcomeStatus::Stale,
+                    )
+                } else {
+                    (
+                        ToolActualEffectState::NotAppliedVerified,
+                        ToolOutcomeStatus::Unknown,
+                    )
+                };
+
+                let mut receipt = ToolEffectReceipt {
+                    schema_version: TOOL_EFFECT_RECEIPT_SCHEMA_VERSION.to_string(),
+                    identity,
+                    permission: ToolPermissionState::Admitted { admission_digest },
+                    attempted: true,
+                    actual_effect,
+                    observed_outcome,
+                    cached_replay: false,
+                    fresh_proof: false,
+                    rolled_back: false,
+                    reconciliation_required: timed_out || observed_outcome.is_ambiguous(),
+                    blind_retry_authorized: false,
+                    replaced_by_invocation_id: None,
+                    supersedes_invocation_id: None,
+                    diagnostic: payload
+                        .get("error")
+                        .or_else(|| payload.get("reason"))
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
+                    grants_readiness: false,
+                };
+                receipt.sanitize_with_secrets(&[]);
+                if timed_out {
+                    let key = uncertain_invocation_scope_key(&receipt.identity);
+                    loop_state
+                        .uncertain_tool_invocations
+                        .insert(key, receipt.clone());
+                }
+                detail.tool_effect_receipts.push(receipt.clone());
 
                 self.emit(
                     repo_root,
@@ -4911,7 +6608,11 @@ impl PincherRuntime {
                     serde_json::json!({
                         "tool": tc.name,
                         "tool_call_id": tc.id,
+                        "invocation_id": receipt.identity.invocation_id,
                         "ok": ok,
+                        "timed_out": timed_out,
+                        "working_state_generation": loop_state.working_state_generation,
+                        "tool_effect_receipt": receipt,
                     }),
                 )?;
 
@@ -5135,7 +6836,7 @@ impl PincherRuntime {
                     &canonical_wt,
                     &args.command,
                     &args.args,
-                    DEFAULT_COMMAND_TIMEOUT_SECS,
+                    self.command_timeout_secs,
                 )
                 .await?;
                 self.emit(
@@ -6801,4 +8502,168 @@ pub fn extract_irreducible_gate(
     }
 
     None
+}
+
+fn uncertain_invocation_scope_key(identity: &ToolActionIdentity) -> String {
+    format!(
+        "{}|{}|{}",
+        identity.tool_name,
+        identity.work_scope.canonical_label(),
+        identity.argument_digest
+    )
+}
+
+/// Downgrade previously `"current"` independent assessments to `"historical"` whenever
+/// a relevant working-state edit lands inside the worktree even while `HEAD` is unchanged (#48).
+fn invalidate_current_assessments_on_working_state_edit(detail: &mut RunDetail) {
+    for assessment in &mut detail.assessments {
+        if assessment.applicability.eq_ignore_ascii_case("current") {
+            assessment.applicability = "historical".to_string();
+        }
+    }
+}
+
+/// Execute a single admitted disjoint read/write tool call synchronously inside a
+/// Tokio blocking worker thread for concurrent disjoint wave execution (#48).
+fn execute_disjoint_admitted_tool_sync(
+    kernel: &dyn GovernanceKernel,
+    repo_root: &Path,
+    canonical_wt: &Path,
+    canonical_target: Option<&Path>,
+    agent_id: &str,
+    task_id_opt: Option<&str>,
+    tc: &ModelToolCall,
+) -> Result<(
+    serde_json::Value,
+    Option<crate::kernel_adapter::MediatedWriteOutcome>,
+)> {
+    match tc.name.as_str() {
+        "read_file" => {
+            let args: ReadFileArgs = serde_json::from_str(&tc.arguments_json)?;
+            let target = canonical_target.ok_or_else(|| anyhow!("missing target"))?;
+            Ok((
+                execute_read_file(target, args.start_line, args.end_line)?,
+                None,
+            ))
+        }
+        "list_files" => {
+            let args: ListFilesArgs =
+                serde_json::from_str(&tc.arguments_json).unwrap_or(ListFilesArgs {
+                    path: None,
+                    max_depth: None,
+                });
+            let target = canonical_target.unwrap_or(canonical_wt);
+            Ok((
+                execute_list_files(canonical_wt, target, args.max_depth)?,
+                None,
+            ))
+        }
+        "search_files" => {
+            let args: SearchFilesArgs = serde_json::from_str(&tc.arguments_json)?;
+            let target = canonical_target.unwrap_or(canonical_wt);
+            Ok((
+                execute_search_files(canonical_wt, target, &args.query)?,
+                None,
+            ))
+        }
+        "write_file" => {
+            let args: WriteFileArgs = serde_json::from_str(&tc.arguments_json)?;
+            let target = canonical_target.ok_or_else(|| anyhow!("missing target"))?;
+            let rel_path = target
+                .strip_prefix(canonical_wt)
+                .unwrap_or(target)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let task_id = task_id_opt.ok_or_else(|| {
+                anyhow!("EXECUTION_CUSTODY_MISSING: write_file requires an active Decapod task_id")
+            })?;
+            let outcome = kernel.execute_mediated_write(
+                repo_root,
+                canonical_wt,
+                agent_id,
+                task_id,
+                &rel_path,
+                &args.content,
+                &format!("pincher governed write_file: {}", args.path),
+            )?;
+            if !outcome.admitted || !outcome.governed_ready {
+                return Ok((
+                    serde_json::json!({
+                        "ok": false,
+                        "denied": true,
+                        "code": outcome.cause,
+                        "reason": outcome.reason,
+                        "governed_ready": outcome.governed_ready,
+                    }),
+                    Some(outcome),
+                ));
+            }
+            Ok((
+                serde_json::json!({
+                    "ok": true,
+                    "bytes_written": args.content.len(),
+                    "governed_ready": outcome.governed_ready,
+                    "receipt_id": outcome.receipt_id,
+                    "receipt_sha256": outcome.receipt_sha256,
+                    "witness_digest": outcome.witness_digest,
+                    "boundary_qualification": outcome.boundary_qualification,
+                }),
+                None,
+            ))
+        }
+        "edit_file" => {
+            let args: EditFileArgs = serde_json::from_str(&tc.arguments_json)?;
+            let target = canonical_target.ok_or_else(|| anyhow!("missing target"))?;
+            let existing = fs::read_to_string(target)
+                .with_context(|| format!("failed to read {}", target.display()))?;
+            if !existing.contains(&args.old_text) {
+                return Err(anyhow!("old_text was not found in {}", target.display()));
+            }
+            let replaced = existing.replacen(&args.old_text, &args.new_text, 1);
+            let rel_path = target
+                .strip_prefix(canonical_wt)
+                .unwrap_or(target)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let task_id = task_id_opt.ok_or_else(|| {
+                anyhow!("EXECUTION_CUSTODY_MISSING: edit_file requires an active Decapod task_id")
+            })?;
+            let outcome = kernel.execute_mediated_write(
+                repo_root,
+                canonical_wt,
+                agent_id,
+                task_id,
+                &rel_path,
+                &replaced,
+                &format!("pincher governed edit_file: {}", args.path),
+            )?;
+            if !outcome.admitted || !outcome.governed_ready {
+                return Ok((
+                    serde_json::json!({
+                        "ok": false,
+                        "denied": true,
+                        "code": outcome.cause,
+                        "reason": outcome.reason,
+                        "governed_ready": outcome.governed_ready,
+                    }),
+                    Some(outcome),
+                ));
+            }
+            Ok((
+                serde_json::json!({
+                    "ok": true,
+                    "bytes_written": replaced.len(),
+                    "governed_ready": outcome.governed_ready,
+                    "receipt_id": outcome.receipt_id,
+                    "receipt_sha256": outcome.receipt_sha256,
+                    "witness_digest": outcome.witness_digest,
+                    "boundary_qualification": outcome.boundary_qualification,
+                }),
+                None,
+            ))
+        }
+        other => Err(anyhow!(
+            "tool `{other}` is not eligible for concurrent disjoint wave execution"
+        )),
+    }
 }

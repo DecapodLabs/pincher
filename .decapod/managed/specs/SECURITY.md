@@ -27,6 +27,7 @@
 - **Repo-Declared Egress Allowlists, Deterministic PII/PCI/PHI/Secret Tool Guards & Exact Metering (`#42`, `src/tools.rs`, `src/governed_run.rs`, `src/runtime.rs`):** `ToolExecutionGuard::from_repo(repo_root)` loads `[data_governance]` and optional `.decapod/data-catalog.toml` strictly from the accepted repository root (never the untrusted worktree) and fails closed on malformed TOML, invalid IPv4/IPv6 CIDRs, invalid schemes/hosts, or unknown modes. Egress defaults fail-closed to `EgressPolicyMode::DenyByDefault`, denying disallowed schemes (`EGRESS_SCHEME_DENIED`), URL userinfo spoofing (`EGRESS_USERINFO_SPOOFING_DENIED`), opaque dynamic shell targets (`EGRESS_OPAQUE_TARGET_DENIED`), and non-allowlisted hosts/CIDRs (`EGRESS_TARGET_DENIED`) BEFORE `admit_action` or tool execution. Deterministic linear-time scanning (`scan_and_redact_sensitive_data`, exact Luhn PAN check) enforces repo-declared `Block`/`Redact`/`AuditOnly` rules on tool inputs and outputs while emitting secret-free SHA-256 `ToolGuardAuditReceipt`s (`decapod.tool-guard-audit.v1`) for every decision. `ResourceMeterReceipt` uses strictly checked `u64`/`u128` integers (`MeteredValue::{Observed, Incomplete, Unobserved, Overflow}`) with zero floating-point drift and optional local `ResourceBudgetCap` escalation.
 - **Tri-Mode Delivery Policy, Non-Shell Confinement, Zero-Plaintext Secret Locators & Extension Sandboxing (`#41`, `src/delivery_remediation.rs`, `src/tools.rs`):** `DeliveryPolicy` defaults fail-closed to `ObserveOnly` (`DELIVERY_EXECUTION_DISABLED`), refuses disabling independent post-action readback (`DELIVERY_READBACK_POLICY_WEAKENING_DENIED`), requires commit-anchored unexpired `decapod validate` proof and `action.admit` digests before executing narrow non-shell delivery actions, and enforces `INV-ZERO-PLAINTEXT-SECRETS` (`decapod.secret.ref.v1` opaque locators only). `RemediationRunProfile` enforces `self_approved_rollback == false` and `self_approved_completion == false` at both deserialization and runtime. `LocalExtensionSidecarRunner` enforces `scrub_inherited_environment`, isolated ephemeral `HOME`, `THIRD_PARTY_AUTH_PATHS` denial, default-deny egress & SSRF/IMDS (`169.254.169.254`, `fd00:ec2::254`, loopback/IP-literal) blocking, secret canary leak detection (`SECRET_CANARY_LEAKED_IN_OUTPUT`), `grants_readiness == false` enforcement, and bounded wall-clock/memory/output/WASM-fuel limits.
 - **Autonomous Maintenance Anti-Runaway & Formal/Benchmark Zero-Fabrication Controls (`#43`, `#44`, `src/maintenance_fleet.rs`, `src/formal_benchmark.rs`):** `MaintenanceFleetRunner` enforces canonical relative path allowlists (rejecting `.git`, `.decapod`, absolute paths, and `..` traversal), blast-radius/concurrency/retry/budget ceilings, stale-baseline and consecutive-failure circuit breakers, counterfactual-only `inquisition.simulate` validation (`SIMULATION_AUTHORITY_SPOOFING_DENIED`), and mandatory commit-anchored `decapod validate` proof prior to any PR proposal (`auto_merged == false`). `CegisLoopRunner` and `ComparativeBenchmarkRunner` prohibit treating `SolverTimeout` or `SolverUnavailable` as proved, automatically invalidate formal proofs when guarded file digests change, reject fabricated harness claims (`FalseClaimDetected`), and refuse to promote unverified harnesses or synthesize percentages on empty denominators.
+- **Concurrent Tool Identity, Post-Discovery Revocation, Uncertain-Effect Fencing & Canary Redaction (`#48`, `src/host_contract.rs`, `src/tools.rs`, `src/runtime.rs`):** Distinct `tool_call_id`s never imply concurrency safety; `classify_tool_work_scope` and `partition_tool_call_waves` normalize path aliases (`./`, `..`) and serialize overlapping or shared-workspace operations under current kernel policy while running independent per-call admission (`admit_action`, `ToolExecutionGuard`, `path_scope`, `RequestMode`) for every disjoint call. `DiscoveredToolDescriptor` fails closed on `grants_execution_authority = true`, `verify_live_tool_grant` / `PincherRuntime::revoke_tool_after_discovery` deny revoked tools fail-closed (`TOOL_GRANT_REVOKED_AFTER_DISCOVERY`) before execution, `validate_and_commit` is never replayed from `completed_tool_calls` (cached success is not a fresh proof), ambiguous/partial/timed-out effects refuse blind reissue (`RECONCILIATION_REQUIRED_BEFORE_RETRY`) until reconciled against authoritative state, late previous-turn replies, stale leases, replaced invocations, and conflicting duplicates are rejected as `Stale`, `ToolEffectReceipt::sanitize_with_secrets` and `reconstruct_tool_ledger_from_events` redact synthetic credential canaries across live and reconstructed diagnostics without transferring prior session credentials or transcripts, and `evaluate_check_applicability` / `evaluate_evidence_continuation` reject stale working-state edits, `A -> B -> A` intermediate mutations, requirement changes, revoked custody, and raw tool-count progress claims fail-closed with `grants_readiness == false`.
 
 Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, `detect_prefixed_secrets` compares ASCII prefixes as bytes because the scan advances one byte at a time. Only matched spans are replaced by `scan_and_redact_sensitive_data`, preserving the surrounding UTF-8 text.
 
@@ -34,21 +35,6 @@ Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, 
 - API keys and session secrets exist only in `SecretString` memory or 0600 user-level `~/.config/pincher/provider.json` and are never written to repositories, logs, `HostEvent`, or `GET /v1/provider` responses.
 
 <!-- decapod:declared-capabilities:start -->
-
-## Declared Capability Surfaces
-
-These declarations select authoring and proof obligations; they do not attest implemented runtime guarantees.
-
-- `agent-loop`
-- `amnion-host-integration`
-- `decapod-trigger-integration`
-- `model-inference`
-- `multi-agent-coordination`
-- `prompt-actor`
-- `prompt-context-construction`
-- `tool-function-calling`
-- `typed-event-emission`
-
 <!-- decapod:declared-capabilities:end -->
 
 <!-- decapod:codebase-contract:start -->
@@ -62,7 +48,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (20 files)
+- Repository signal fingerprint: `e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9`
+- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (21 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

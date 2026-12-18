@@ -581,6 +581,7 @@ async fn handle_submit_intent(
         todo_id: validated_todo_id,
         cross_repo_preconditions: body.cross_repo_preconditions,
         resource_budget_cap: body.resource_budget_cap,
+        tool_discovery_policy: None,
     };
     let detail = if body.synchronous {
         state
