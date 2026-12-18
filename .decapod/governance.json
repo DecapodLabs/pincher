@@ -1,8 +1,13 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "a49603a92d378f214be12cd68e159971f1767041",
+    "accepted_commit": "b01da997da2cfb5afa35a33ccddfe07780ebb3fa",
     "unresolved": {
+      "claim:handoff-wire-v2": {
+        "falsifier": "The adapter drops a known field, or reports an unsupported bundle as hydrated.",
+        "statement": "A valid portable handoff preserves the operative rule, identified open checks and unknowns in the host summary.",
+        "status": "open"
+      },
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
         "assessment": {
@@ -97,112 +102,69 @@
     }
   },
   "change": {
-    "id": "change_01MA400Z96SVMHH2DF6TF2V26M",
-    "base_commit": "a49603a92d378f214be12cd68e159971f1767041",
+    "id": "change_01MA43VHZ73Z02E8D8R9TR1MC5",
+    "base_commit": "b01da997da2cfb5afa35a33ccddfe07780ebb3fa",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-48-attribution-replay": {
-      "statement": "Tool action/result attribution binds to run, attempt, turn, invocation, work scope, and lease generation; injected reorder, loss, duplicate, pre/post-effect cancellation, late previous-turn reply, stale lease, and replacement yield explicit status without blind retry, and reconstructed event state matches live state with synthetic credential canaries redacted.",
-      "falsifier": "Any injected fault corrupts active state, triggers blind reissue of uncertain effects, loses a post-effect receipt, diverges between live and reconstructed snapshots, or leaks synthetic credential canaries.",
-      "status": "supported",
-      "proof_refs": [
-        "cargo test --test concurrent_tool_identity_48::fault_injection_attribution_reconciliation_canary_redaction_and_replay_equivalence_48"
-      ]
-    },
-    "claim-48-concurrent-scope": {
-      "statement": "Disjoint read/write tool calls execute concurrently with independent per-call Decapod admission and distinct effect receipts while overlapping or shared-workspace calls serialize strictly under kernel policy.",
-      "falsifier": "Overlapping paths or shared-workspace tools run concurrently, or disjoint calls bypass independent admission or alias effect receipts.",
-      "status": "supported",
-      "proof_refs": [
-        "cargo test --test concurrent_tool_identity_48::disjoint_concurrent_read_write_and_overlapping_kernel_policy_serialization_48",
-        "cargo test --test concurrent_tool_identity_48::real_process_transport_current_release_concurrent_and_replay_conformance_48",
-        "cargo test --test session_native_autonomy::one_prompt_unattended_delivery_with_proof_contract_evolution_native"
-      ]
-    },
-    "claim-48-discovery-continuation": {
-      "statement": "Bounded tool discovery keeps required governance tools discoverable, treats descriptions as non-grants, denies invocation after revocation, refuses cached validation proofs, invalidates check applicability on relevant staged/unstaged/restored/requirement changes while HEAD is unchanged, resumes lost acknowledgments cleanly across sessions, and never mistakes investigation or raw tool counts for completion or progress.",
-      "falsifier": "Bounded discovery drops required governance tools, allows post-revocation execution, reuses cached validation proof, keeps stale checks current across working-state edits, or grants completion/progress from investigation or tool counts alone.",
-      "status": "supported",
-      "proof_refs": [
-        "cargo test --test concurrent_tool_identity_48::deferred_tool_discovery_post_revocation_partial_timeout_and_no_cached_proof_48",
-        "cargo test --test concurrent_tool_identity_48::evidence_directed_continuation_working_state_invalidation_and_cross_session_resume_48"
-      ]
+    "process-handoff": {
+      "statement": "A bound process inquiry preserves a usable rule and open checks with independent repository identity and no readiness grant.",
+      "falsifier": "Absent rules hydrate, the wrong task is queried, partial evidence appears fresh, Unicode scanning fails or authority is granted.",
+      "status": "open"
     }
   },
   "checkpoints": [
     {
-      "id": "chk-48-v1",
-      "summary": "Deliver pincher#48: preserve tool action identity, uncertain-effect reconciliation, disjoint concurrent read/write waves with per-store mediated write locking, bounded deferred tool discovery, post-discovery revocation, non-cached validation proofs, working-state check invalidation, and evidence-directed continuation across native and process transports",
-      "input_digest": "sha256:188d2d7bf9f5326c448cbf3da6e5a413fb61c1c65837804acc80c56ec8d5a5f3",
-      "proof_refs": [
-        "cargo test --test concurrent_tool_identity_48",
-        "cargo test --test session_native_autonomy",
-        "cargo-clippy",
-        "cargo-fmt"
-      ]
+      "id": "process-read",
+      "summary": "Bind process handoff reads to the verified task and observe repository identity independently",
+      "input_digest": "sha256:3ea9af9381b9e93c11a2d45f14c6f8c9818029d0503673f8f2672f641187f33e"
     },
     {
-      "id": "chk-48-v2",
-      "summary": "Merge origin/main (PR #47) into #48 workbranch, reconcile governance journal, refresh specs, and bind content reviews for concurrent tool action identity, uncertain effects, bounded discovery, and evidence-directed continuation",
-      "input_digest": "sha256:78d2314c81a0c73fd025ddb1ca19aef04ee14a58197ec19e4894b2cc977c842e",
-      "proof_refs": [
-        "cargo test --test concurrent_tool_identity_48",
-        "cargo test --test session_native_autonomy",
-        "cargo-clippy",
-        "cargo-fmt"
-      ]
+      "id": "managed-release",
+      "summary": "Refresh managed projections for the installed Decapod release",
+      "input_digest": "sha256:3aa694670a2f9ff9380678827b797ba2cff2011a60aec907b1f0463c9d12827f"
     },
     {
-      "id": "chk-48-v3",
-      "summary": "Bind post-merge living-spec review diff fingerprints on exact merged candidate for #48",
-      "input_digest": "sha256:ba0d7aca1c250dd09768e4c85906a02e58f1637c45452a1830840bf0aff0c802",
-      "proof_refs": [
-        "cargo test --test concurrent_tool_identity_48",
-        "cargo-clippy",
-        "cargo-fmt"
-      ]
+      "id": "scanner-test-location",
+      "summary": "Keep the Unicode regression beside prefix detection so concurrent tool identity additions remain intact.",
+      "input_digest": "sha256:034899d5201ed7efef451166cf0579773272549f95073416c19b5a518d315e7a"
     },
     {
-      "id": "chk-48-v4",
-      "summary": "Make #48 conformance tests hermetic under restricted validation PATH (disable git gpgsign in disposable repos, pure POSIX shell timeout, CARGO_HOME decapod discovery)",
-      "input_digest": "sha256:81691555eb68458c79a77c78229c6013f47bf1cd594e50ae61b75d815597c671",
-      "proof_refs": [
-        "cargo test --test concurrent_tool_identity_48",
-        "cargo-clippy",
-        "cargo-fmt"
-      ]
+      "id": "integrate-main",
+      "summary": "merge: reconcile origin/main (1f34ae53fd41) managed spec projections and governance journal",
+      "input_digest": "sha256:de24f1961d53cdeefeded4f6429780369d554dd0c30113075ab79a25bc906d98"
     },
     {
-      "id": "chk-48-v5",
-      "summary": "Refresh release-bound entrypoints, managed Dockerfile pin, and specs manifest for Decapod 0.194.2",
-      "input_digest": "sha256:207b03b504d4164f09766f1584c2a4ecc0a7eb90bab6110a024179752db2530e"
-    },
-    {
-      "id": "chk-48-v6",
-      "summary": "Bind living-spec reviews to Decapod 0.194.2 release-bound diff fingerprint",
-      "input_digest": "sha256:ef1dd3d392ce21cc144dc2ff767dc65a802fff630f1f48194441ac24ccf08f30"
+      "id": "integrated-reviews",
+      "summary": "Review task-bound process handoff and Unicode coverage against the integrated runtime and refreshed specs.",
+      "input_digest": "sha256:ca32773c744267892b2ee3ebd28b4dc3707e18b9ddc1c7259a49c2d9d890d7cb"
     }
   ],
   "intents": {
-    "intent:change_01MA400Z96SVMHH2DF6TF2V26M": {
+    "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
         "Current claimed task and isolated work branch"
       ],
       "constraints": [
-        "root"
+        ".decapod/governance.json",
+        ".decapod/managed/specs",
+        "src/adapter_envelopes.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/tools.rs",
+        "tests/inquisition_handoff_40.rs"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MA400Z96SVMHH2DF6TF2V26M",
+      "id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Deliver pincher#48: preserve action identity, uncertain effects, deferred discovery, and evidence-directed continuation across concurrent tool results",
-      "refined_intent": "Deliver pincher#48: preserve action identity, uncertain effects, deferred discovery, and evidence-directed continuation across concurrent tool results",
+      "raw_intent": "Complete process handoff hydration on the accepted typed adapter\n\nUse independent workspace identity, require usable task rules and preserve multilingual tool text. Test valid and unavailable handoffs, preserve pinned native behavior and non-readiness.",
+      "refined_intent": "Complete process handoff hydration on the accepted typed adapter\n\nUse independent workspace identity, require usable task rules and preserve multilingual tool text. Test valid and unavailable handoffs, preserve pinned native behavior and non-readiness.",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -215,7 +177,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Deliver pincher#48: preserve action identity, uncertain effects, deferred discovery, and evidence-directed continuation across concurrent tool results",
+      "intent": "Carry the verified task into process handoff reads. Require an observed workspace identity for freshness and preserve multilingual text around redactions. No native dependency or authority changes.",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -223,161 +185,227 @@
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Refreshed release-bound entrypoints, managed Dockerfile pin, and specs manifest for Decapod 0.194.2; #48 architecture remains accurate.",
-          "reviewed_code_fingerprint": "21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7",
-          "reviewed_diff_fingerprint": "7dcf1b6f7cf61231cf5d55b4d9bb7dee62ed77d3f9844207cbba40782ffc87c2",
+          "reason": "Process handoff stays within the existing bounded RPC adapter and orientation capsule. Concurrent tool dispatch and native dependencies are unchanged.",
+          "reviewed_code_fingerprint": "e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9",
+          "reviewed_diff_fingerprint": "afef691d0ac951854c03681c67828a29fcca786edaad9aee37c01ee895f2b11f",
           "spec_material_hash": "cbfb505a47981f97d34d9a6ed43a02ccfe433e5a809abc7559fe6376e11763b3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Refreshed release-bound surfaces for Decapod 0.194.2; #48 public interfaces remain accurate.",
-          "reviewed_code_fingerprint": "21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7",
-          "reviewed_diff_fingerprint": "7dcf1b6f7cf61231cf5d55b4d9bb7dee62ed77d3f9844207cbba40782ffc87c2",
-          "spec_material_hash": "345b0a9927b8f06a7cd71530bcb4355658978177e1964ce687e4b1ecae9a10d0"
+          "reason": "The read-only process path uses the bound task, requires a usable rule and checks freshness against an independent workspace observation.",
+          "reviewed_code_fingerprint": "e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9",
+          "reviewed_diff_fingerprint": "afef691d0ac951854c03681c67828a29fcca786edaad9aee37c01ee895f2b11f",
+          "spec_material_hash": "79b3f2cdd011a745873c29426a229429d2f375a2aa4a2092fa8e6eaa5e2fd374"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Refreshed release-bound surfaces for Decapod 0.194.2; #48 operational invariants remain accurate.",
-          "reviewed_code_fingerprint": "21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7",
-          "reviewed_diff_fingerprint": "7dcf1b6f7cf61231cf5d55b4d9bb7dee62ed77d3f9844207cbba40782ffc87c2",
+          "reason": "Existing process setup supports the independent workspace observation without new operator steps or permissions.",
+          "reviewed_code_fingerprint": "e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9",
+          "reviewed_diff_fingerprint": "afef691d0ac951854c03681c67828a29fcca786edaad9aee37c01ee895f2b11f",
           "spec_material_hash": "627a6c3101c273bfa96ee9970e327330a803b977346a0f3f25079f83a1fd4be3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Refreshed release-bound surfaces for Decapod 0.194.2; #48 security invariants remain accurate.",
-          "reviewed_code_fingerprint": "21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7",
-          "reviewed_diff_fingerprint": "7dcf1b6f7cf61231cf5d55b4d9bb7dee62ed77d3f9844207cbba40782ffc87c2",
-          "spec_material_hash": "71420364b41072db698117a641ffc5f4172949034c42cceda66a9ee1ad68a6cc"
+          "reason": "The scanner preserves multilingual text around ASCII matches. Read-only handoff cannot confer custody or readiness.",
+          "reviewed_code_fingerprint": "e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9",
+          "reviewed_diff_fingerprint": "afef691d0ac951854c03681c67828a29fcca786edaad9aee37c01ee895f2b11f",
+          "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Deliver pincher#48: preserve action identity, uncertain effects, deferred discovery, and evidence-directed continuation across concurrent tool results",
+      "title": "Complete process handoff hydration on the accepted typed adapter",
       "todo_ids": [
-        "code_01ma3zwr9pnkmkh8"
+        "code_01ma43t8yszy2jqf"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797586439Z"
+      "updated_at": "1797590506Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:1bc932b565a1f0c75cbbb7174bfd05f038d65e3a631539acfdfebc8a931973c0",
+      "artifact_hash": "sha256:c76314c612f6c38ab7b2d1fb597a5bd00a99700d6af6e22c012c91c102c2bbe6",
       "checks": [
         {
-          "name": "cargo-clippy",
+          "name": "diff-check",
           "status": "passed"
         },
         {
-          "name": "cargo-fmt",
+          "name": "merge-preview",
+          "status": "failed"
+        },
+        {
+          "name": "merge-reconciliation",
           "status": "passed"
         },
         {
-          "name": "concurrent-tool-identity-48",
-          "status": "passed"
+          "name": "post-merge-spec-review",
+          "status": "failed"
         },
         {
-          "name": "session-native-autonomy-regression",
-          "status": "passed"
+          "name": "release-currency",
+          "status": "failed"
         }
       ],
-      "current_phase": "verification",
+      "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MA400Z96SVMHH2DF6TF2V26M",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MA400Z96SVMHH2DF6TF2V26M",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MA400ZSTA4NG2X8BM70CDM1Y",
+            "detail": "trajectory:branch_01MA43VJ4KCK3EJ9CGW00200WJ",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MA400Z96SVMHH2DF6TF2V26M",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           },
           {
-            "detail": "trajectory:branch_01MA400ZSTA4NG2X8BM70CDM1Y",
+            "detail": "trajectory:branch_01MA43VJ4KCK3EJ9CGW00200WJ",
             "event_id": "event:5",
-            "intent_id": "intent:change_01MA400Z96SVMHH2DF6TF2V26M",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "trajectory_step_recorded",
             "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MA43VJ4KCK3EJ9CGW00200WJ",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
+          },
+          {
+            "detail": "trajectory:branch_01MA43VJ4KCK3EJ9CGW00200WJ",
+            "event_id": "event:7",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
+            "kind": "trajectory_step_recorded",
+            "sequence": 7
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 7,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MA400ZSTA4NG2X8BM70CDM1Y": {
+          "branch_01MA43VJ4KCK3EJ9CGW00200WJ": {
             "evidence_only": true,
-            "id": "branch_01MA400ZSTA4NG2X8BM70CDM1Y",
-            "intent_id": "intent:change_01MA400Z96SVMHH2DF6TF2V26M",
+            "id": "branch_01MA43VJ4KCK3EJ9CGW00200WJ",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "steps": [
               {
-                "action": "design",
+                "action": "trajectory.record",
+                "command": "git diff --check",
                 "custody_event_id": "event:4",
                 "observations": [
+                  "src/host_contract.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/adapter_envelopes.rs",
+                  "src/runtime.rs",
+                  "src/kernel_adapter.rs",
+                  "src/tools.rs",
+                  "tests/inquisition_handoff_40.rs",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "Reviewed the typed adapter and runtime against the accepted task binding. Added process read, missing-rule, independent identity, partial response and multilingual regression cases."
+                ],
+                "proof_refs": [
+                  "diff-check"
+                ],
+                "scope": [
+                  ".decapod/governance.json",
+                  ".decapod/managed/specs",
+                  "src/adapter_envelopes.rs",
+                  "src/kernel_adapter.rs",
                   "src/runtime.rs",
                   "src/tools.rs",
-                  "src/host_contract.rs",
-                  "src/governed_run.rs",
-                  "src/kernel_adapter.rs",
-                  "tests/evidence_progress_renewal_33.rs",
-                  "tests/resume_cancel_retry_idempotency.rs"
-                ],
-                "proof_refs": [],
-                "scope": [
-                  "root"
+                  "tests/inquisition_handoff_40.rs"
                 ],
                 "sequence": 4,
                 "validation_findings": []
               },
               {
-                "action": "verification",
-                "command": "cargo fmt --check",
+                "action": "trajectory.record",
+                "command": "decapod validate",
                 "custody_event_id": "event:5",
                 "observations": [
-                  "src/host_contract.rs",
-                  "src/tools.rs",
-                  "src/runtime.rs",
-                  "src/kernel_adapter.rs",
-                  "src/server.rs",
-                  "src/lib.rs",
-                  "tests/concurrent_tool_identity_48.rs",
-                  "tests/decision_recovery.rs",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/SECURITY.md",
-                  ".decapod/managed/specs/SEMANTICS.md",
-                  ".decapod/managed/specs/VALIDATION.md",
-                  "cargo fmt --check passed; cargo clippy --all-targets -- -D warnings passed with 0 warnings; tests/concurrent_tool_identity_48.rs 5/5 passed including real external decapod v0.194.1 process transport; session_native_autonomy one_prompt_unattended_delivery_with_proof_contract_evolution_native passed after per-store mediated write critical-section fix."
+                  "The installed controller advanced during publication. Validation refreshed managed release pins and entrypoints. The new commit requires full verification."
                 ],
                 "proof_refs": [
-                  "cargo-fmt",
-                  "cargo-clippy",
-                  "concurrent-tool-identity-48",
-                  "session-native-autonomy-regression"
+                  "release-currency"
                 ],
                 "scope": [
-                  "root"
+                  ".decapod/governance.json",
+                  ".decapod/managed/specs",
+                  "src/adapter_envelopes.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "tests/inquisition_handoff_40.rs"
                 ],
                 "sequence": 5,
+                "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "decapod workspace reconcile --dry-run",
+                "custody_event_id": "event:6",
+                "observations": [
+                  "src/tools.rs",
+                  "src/tools.rs"
+                ],
+                "proof_refs": [
+                  "merge-preview"
+                ],
+                "scope": [
+                  ".decapod/governance.json",
+                  ".decapod/managed/specs",
+                  "src/adapter_envelopes.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "tests/inquisition_handoff_40.rs"
+                ],
+                "sequence": 6,
+                "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "decapod workspace reconcile --apply --commit",
+                "custody_event_id": "event:7",
+                "observations": [
+                  "src/runtime.rs",
+                  "src/kernel_adapter.rs"
+                ],
+                "proof_refs": [
+                  "merge-reconciliation",
+                  "post-merge-spec-review"
+                ],
+                "scope": [
+                  ".decapod/governance.json",
+                  ".decapod/managed/specs",
+                  "src/adapter_envelopes.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "tests/inquisition_handoff_40.rs"
+                ],
+                "sequence": 7,
                 "validation_findings": []
               }
             ]
@@ -385,54 +413,48 @@
         }
       },
       "declared_commands": [
-        "cargo clippy --all-targets -- -D warnings",
-        "cargo fmt --check",
-        "cargo test --test concurrent_tool_identity_48",
-        "cargo test --test session_native_autonomy one_prompt_unattended_delivery_with_proof_contract_evolution_native"
+        "decapod validate",
+        "decapod workspace reconcile --apply --commit",
+        "decapod workspace reconcile --dry-run",
+        "git diff --check"
       ],
       "destination": "pull request",
       "evidence": [
-        "cargo fmt --check passed; cargo clippy --all-targets -- -D warnings passed with 0 warnings; tests/concurrent_tool_identity_48.rs 5/5 passed including real external decapod v0.194.1 process transport; session_native_autonomy one_prompt_unattended_delivery_with_proof_contract_evolution_native passed after per-store mediated write critical-section fix."
+        "Reviewed the typed adapter and runtime against the accepted task binding. Added process read, missing-rule, independent identity, partial response and multilingual regression cases.",
+        "The installed controller advanced during publication. Validation refreshed managed release pins and entrypoints. The new commit requires full verification."
       ],
       "inspected_files": [
-        "src/governed_run.rs",
         "src/host_contract.rs",
         "src/kernel_adapter.rs",
         "src/runtime.rs",
-        "src/tools.rs",
-        "tests/evidence_progress_renewal_33.rs",
-        "tests/resume_cancel_retry_idempotency.rs"
+        "src/tools.rs"
       ],
-      "intent_id": "intent:change_01MA400Z96SVMHH2DF6TF2V26M",
+      "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
       "modified_files": [
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/OPERATIONS.md",
         ".decapod/managed/specs/SECURITY.md",
-        ".decapod/managed/specs/SEMANTICS.md",
-        ".decapod/managed/specs/VALIDATION.md",
-        "src/host_contract.rs",
+        "src/adapter_envelopes.rs",
         "src/kernel_adapter.rs",
-        "src/lib.rs",
         "src/runtime.rs",
-        "src/server.rs",
         "src/tools.rs",
-        "tests/concurrent_tool_identity_48.rs",
-        "tests/decision_recovery.rs"
+        "tests/inquisition_handoff_40.rs"
       ],
       "next_transitions": [
-        "Implement #48 additive contracts, runtime concurrent wave dispatch and reconciliation, and conformance tests",
-        "Refine plan and declare falsifiable checks",
-        "Stage material, checkpoint, commit, verify-checkpoints, and run plain decapod validate"
+        "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
-        "root"
+        ".decapod/governance.json",
+        ".decapod/managed/specs",
+        "src/adapter_envelopes.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/tools.rs",
+        "tests/inquisition_handoff_40.rs"
       ],
-      "run_id": "branch_01MA400ZSTA4NG2X8BM70CDM1Y",
+      "run_id": "branch_01MA43VJ4KCK3EJ9CGW00200WJ",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01ma3zwr9pnkmkh8",
+      "task_id": "code_01ma43t8yszy2jqf",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

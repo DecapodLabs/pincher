@@ -29,25 +29,12 @@
 - **Autonomous Maintenance Anti-Runaway & Formal/Benchmark Zero-Fabrication Controls (`#43`, `#44`, `src/maintenance_fleet.rs`, `src/formal_benchmark.rs`):** `MaintenanceFleetRunner` enforces canonical relative path allowlists (rejecting `.git`, `.decapod`, absolute paths, and `..` traversal), blast-radius/concurrency/retry/budget ceilings, stale-baseline and consecutive-failure circuit breakers, counterfactual-only `inquisition.simulate` validation (`SIMULATION_AUTHORITY_SPOOFING_DENIED`), and mandatory commit-anchored `decapod validate` proof prior to any PR proposal (`auto_merged == false`). `CegisLoopRunner` and `ComparativeBenchmarkRunner` prohibit treating `SolverTimeout` or `SolverUnavailable` as proved, automatically invalidate formal proofs when guarded file digests change, reject fabricated harness claims (`FalseClaimDetected`), and refuse to promote unverified harnesses or synthesize percentages on empty denominators.
 - **Concurrent Tool Identity, Post-Discovery Revocation, Uncertain-Effect Fencing & Canary Redaction (`#48`, `src/host_contract.rs`, `src/tools.rs`, `src/runtime.rs`):** Distinct `tool_call_id`s never imply concurrency safety; `classify_tool_work_scope` and `partition_tool_call_waves` normalize path aliases (`./`, `..`) and serialize overlapping or shared-workspace operations under current kernel policy while running independent per-call admission (`admit_action`, `ToolExecutionGuard`, `path_scope`, `RequestMode`) for every disjoint call. `DiscoveredToolDescriptor` fails closed on `grants_execution_authority = true`, `verify_live_tool_grant` / `PincherRuntime::revoke_tool_after_discovery` deny revoked tools fail-closed (`TOOL_GRANT_REVOKED_AFTER_DISCOVERY`) before execution, `validate_and_commit` is never replayed from `completed_tool_calls` (cached success is not a fresh proof), ambiguous/partial/timed-out effects refuse blind reissue (`RECONCILIATION_REQUIRED_BEFORE_RETRY`) until reconciled against authoritative state, late previous-turn replies, stale leases, replaced invocations, and conflicting duplicates are rejected as `Stale`, `ToolEffectReceipt::sanitize_with_secrets` and `reconstruct_tool_ledger_from_events` redact synthetic credential canaries across live and reconstructed diagnostics without transferring prior session credentials or transcripts, and `evaluate_check_applicability` / `evaluate_evidence_continuation` reject stale working-state edits, `A -> B -> A` intermediate mutations, requirement changes, revoked custody, and raw tool-count progress claims fail-closed with `grants_readiness == false`.
 
+Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, `detect_prefixed_secrets` compares ASCII prefixes as bytes because the scan advances one byte at a time. Only matched spans are replaced by `scan_and_redact_sensitive_data`, preserving the surrounding UTF-8 text.
+
 ## Data Classification
 - API keys and session secrets exist only in `SecretString` memory or 0600 user-level `~/.config/pincher/provider.json` and are never written to repositories, logs, `HostEvent`, or `GET /v1/provider` responses.
 
 <!-- decapod:declared-capabilities:start -->
-
-## Declared Capability Surfaces
-
-These declarations select authoring and proof obligations; they do not attest implemented runtime guarantees.
-
-- `agent-loop`
-- `amnion-host-integration`
-- `decapod-trigger-integration`
-- `model-inference`
-- `multi-agent-coordination`
-- `prompt-actor`
-- `prompt-context-construction`
-- `tool-function-calling`
-- `typed-event-emission`
-
 <!-- decapod:declared-capabilities:end -->
 
 <!-- decapod:codebase-contract:start -->
@@ -61,7 +48,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7`
+- Repository signal fingerprint: `e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (21 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

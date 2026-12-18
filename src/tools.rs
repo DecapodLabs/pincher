@@ -878,6 +878,20 @@ fn detect_bearer_tokens(input: &str, out: &mut Vec<DetectedSpan>) {
     }
 }
 
+#[test]
+fn tool_scan_preserves_multilingual_text_around_ascii_spans() {
+    let policy = DataGovernancePolicy::default();
+    let text = "Café — 東京 🦀";
+    let clean = scan_and_redact_sensitive_data(text, &policy);
+    assert_eq!(clean.redacted_text, text);
+    assert!(clean.findings.is_empty());
+
+    let sample = ["sk", "proj", "ExampleOnly"].join("-");
+    let mixed = scan_and_redact_sensitive_data(&format!("{text} {sample} ✓"), &policy);
+    assert_eq!(mixed.redacted_text, format!("{text} [REDACTED:SECRET] ✓"));
+    assert_eq!(mixed.findings.len(), 1);
+}
+
 fn detect_prefixed_secrets(input: &str, out: &mut Vec<DetectedSpan>) {
     let prefixes: &[(&str, usize, &'static str)] = &[
         ("sk-proj-", 8, "secret_api_key"),
@@ -906,7 +920,7 @@ fn detect_prefixed_secrets(input: &str, out: &mut Vec<DetectedSpan>) {
         }
         let mut matched = false;
         for &(prefix, min_suffix, kind) in prefixes {
-            if input[i..].starts_with(prefix) {
+            if bytes[i..].starts_with(prefix.as_bytes()) {
                 let mut end = i + prefix.len();
                 while end < bytes.len()
                     && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'_' | b'-'))
@@ -929,7 +943,7 @@ fn detect_prefixed_secrets(input: &str, out: &mut Vec<DetectedSpan>) {
         }
         if !matched {
             // AWS Access Key ID: `AKIA` + 16 uppercase alphanumeric chars on word boundaries.
-            if input[i..].starts_with("AKIA") && i + 20 <= bytes.len() {
+            if bytes[i..].starts_with(b"AKIA") && i + 20 <= bytes.len() {
                 let tail = &bytes[i + 4..i + 20];
                 if tail
                     .iter()

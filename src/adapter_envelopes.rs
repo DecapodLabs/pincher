@@ -1624,6 +1624,17 @@ pub fn translate_inquisition_handoff_envelope(
         custody.task.as_str(),
         custody.receipt.as_str()
     ));
+    translate_handoff_response(resp, custody_ref, transport, kernel_version, extra_secrets)
+}
+
+// A read-only runtime inquiry has a task binding but no authoring custody receipt.
+pub(crate) fn translate_handoff_response(
+    resp: RpcResponse,
+    custody_ref: Option<String>,
+    transport: &str,
+    kernel_version: &str,
+    extra_secrets: &[&str],
+) -> Result<(InquisitionHandoffSummary, EnvelopeAuditRecord), DecapodPortError> {
     let audit = EnvelopeAuditRecord::from_rpc_response(
         "inquisition.handoff",
         transport,
@@ -1673,26 +1684,31 @@ pub fn translate_inquisition_handoff_envelope(
 
     reject_readiness_escalation_in_value("inquisition.handoff", result)?;
 
-    let stale = result
-        .get("stale")
+    let partial = result
+        .pointer("/receipt/coverage/partial_response")
         .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+        == Some(true);
+    let stale = partial
+        || result
+            .get("stale")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
         || result
             .get("freshness")
             .and_then(|v| v.as_str())
             .is_some_and(|s| s.eq_ignore_ascii_case("stale"));
 
+    let unavailable = |reason: &str| {
+        (
+            InquisitionHandoffSummary {
+                status: InquisitionSurfaceStatus::Unavailable,
+                unavailable_reason: Some(reason.to_string()),
+                ..Default::default()
+            },
+            audit.clone(),
+        )
+    };
     if result.get("schema_version").is_some() || result.pointer("/result/bundle").is_some() {
-        let unavailable = |reason: &str| {
-            (
-                InquisitionHandoffSummary {
-                    status: InquisitionSurfaceStatus::Unavailable,
-                    unavailable_reason: Some(reason.to_string()),
-                    ..Default::default()
-                },
-                audit.clone(),
-            )
-        };
         let Some(bundle) = result.pointer("/result/bundle") else {
             return Ok(unavailable(
                 "Inquisition handoff response has no portable bundle",
@@ -1716,6 +1732,15 @@ pub fn translate_inquisition_handoff_envelope(
         .flatten()
         .map(|intent| redact(&intent))
         .find(|intent| !intent.is_empty());
+
+        if converged_intent.is_none()
+            || bundle
+                .risk_and_abstention_signals
+                .iter()
+                .any(|signal| signal == "handoff_task_intent_unavailable")
+        {
+            return Ok(unavailable("Portable handoff has no available task rule"));
+        }
 
         return Ok((
             InquisitionHandoffSummary {
@@ -1799,6 +1824,9 @@ pub fn translate_inquisition_handoff_envelope(
         grants_readiness: false,
     };
 
+    if summary.converged_intent.is_none() {
+        return Ok(unavailable("Handoff has no available task rule"));
+    }
     Ok((summary, audit))
 }
 

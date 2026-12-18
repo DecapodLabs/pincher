@@ -579,6 +579,39 @@ fn portable_handoff_rpc_preserves_rule_and_pending_check() {
     assert_eq!(summary.snapshot_revision.as_deref(), Some("snapshot-1"));
     assert!(!summary.grants_readiness);
 
+    for intent in [
+        serde_json::json!({}),
+        serde_json::json!({"refined_intent": " ", "original_intent": null}),
+        serde_json::json!({"refined_intent": 12}),
+    ] {
+        let mut incomplete = result.clone();
+        incomplete["result"]["bundle"]["converged_intent"] = intent;
+        let missing = decode(incomplete);
+        assert_eq!(missing.status, InquisitionSurfaceStatus::Unavailable);
+        assert!(missing.unavailable_reason.is_some());
+        assert!(missing.open_obligations.is_empty());
+        assert!(!missing.grants_readiness);
+    }
+    let mut fallback = result.clone();
+    fallback["result"]["bundle"]["converged_intent"]["refined_intent"] = serde_json::Value::Null;
+    assert_eq!(
+        decode(fallback).converged_intent.as_deref(),
+        Some("Format the greeting")
+    );
+    let mut unbound = result.clone();
+    unbound["result"]["bundle"]["risk_and_abstention_signals"] =
+        serde_json::json!(["handoff_task_intent_unavailable"]);
+    assert_eq!(
+        decode(unbound).status,
+        InquisitionSurfaceStatus::Unavailable
+    );
+    for legacy in [
+        serde_json::json!({}),
+        serde_json::json!({"converged_intent": " "}),
+    ] {
+        assert_eq!(decode(legacy).status, InquisitionSurfaceStatus::Unavailable);
+    }
+
     result["result"]["bundle"]["schema_version"] = serde_json::json!("future-bundle");
     assert_eq!(decode(result).status, InquisitionSurfaceStatus::Unavailable);
     let (unsupported, _) = translate_inquisition_handoff_envelope(
@@ -1360,4 +1393,104 @@ async fn runtime_hydrates_inquisition_capsule_tags_stale_sdlc_and_emits_handoff_
             .iter()
             .any(|e| e.event_type == event_types::HANDOFF_ENVELOPE_EMITTED)
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn process_inquiry_reads_task_handoff_without_authoring_receipt() {
+    use pincher::kernel_adapter::{ProcessDecapodAdapter, REQUIRED_PROCESS_CAPABILITIES};
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    let binary = root.join("reader");
+    let capabilities: Vec<_> = REQUIRED_PROCESS_CAPABILITIES
+        .iter()
+        .map(|name| serde_json::json!({"name":name}))
+        .collect();
+    let caps = serde_json::json!({"version":"0.194.1", "capabilities":capabilities});
+    fs::write(
+        &binary,
+        format!(
+            r#"#!/bin/sh
+if [ "$1" = capabilities ]; then
+    echo '{caps}'
+else
+    test "$1" = rpc && test "$2" = --stdin || exit 1
+    # The native proof runner exposes the shell without external utilities.
+    copy_json() {{
+        while IFS= read -r line || [ -n "$line" ]; do
+            printf '%s\n' "$line"
+        done
+    }}
+    copy_json > request.json
+    copy_json < response.json
+fi
+"#
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    let payload = serde_json::json!({
+        "receipt":{"coverage":{"partial_response":true}},
+        "result":{"bundle":{
+            "schema_version":"decapod.portable-context-bundle.v2",
+            "converged_intent":{"refined_intent":"Keep the greeting plain"},
+            "open_obligations":[{"obligation_id":"check-plain","status":"open","detail":"Check the greeting"}],
+            "rejected_alternatives":[], "unresolved_assumptions":[], "risk_and_abstention_signals":[]
+        }}
+    });
+    fs::write(
+        root.join("response.json"),
+        make_rpc_ok("inquisition.handoff", payload),
+    )
+    .unwrap();
+    let adapter = ProcessDecapodAdapter::new("reader").with_binary(&binary);
+    let capsule =
+        GovernanceKernel::hydrate_inquisition_capsule(&adapter, root, "reader", "task-40").unwrap();
+    let request: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("request.json")).unwrap()).unwrap();
+    assert_eq!(request["op"], "inquisition.handoff");
+    assert_eq!(request["params"]["task_id"], "task-40");
+    assert_eq!(capsule.handoff.status, InquisitionSurfaceStatus::Stale);
+    assert_eq!(capsule.impact.status, InquisitionSurfaceStatus::Unavailable);
+    assert!(!capsule.grants_readiness);
+    let text = capsule.to_bounded_orientation_text();
+    assert!(text.contains("Keep the greeting plain"));
+    assert!(text.contains("Check the greeting"));
+
+    let observe = |snapshot| {
+        fs::write(
+            root.join("response.json"),
+            make_rpc_ok(
+                "observe.workspace",
+                serde_json::json!({
+                    "schema_version":"decapod.observe.v1", "read_only":true, "snapshot":snapshot
+                }),
+            ),
+        )
+        .unwrap();
+        adapter.observe_inquisition_repo_id(root, "head")
+    };
+    let snapshot = serde_json::json!({
+        "schema_version":"decapod.observe.v1", "read_only":true, "implicit_fallback_occurred":false,
+        "repository":{"repo_id":"repo-example"}, "worktree":{"head_commit":"head"},
+        "consistency":{"consistent":true, "partial_read":false, "git_head_moved":false}
+    });
+    assert_eq!(observe(snapshot.clone()).as_deref(), Some("repo-example"));
+    let request: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("request.json")).unwrap()).unwrap();
+    assert_eq!(request["op"], "observe.workspace");
+    for (path, value) in [
+        ("/worktree/head_commit", serde_json::json!("other")),
+        ("/repository/repo_id", serde_json::Value::Null),
+        ("/consistency/partial_read", serde_json::json!(true)),
+        ("/consistency/consistent", serde_json::json!(false)),
+        ("/consistency/git_head_moved", serde_json::json!(true)),
+        ("/implicit_fallback_occurred", serde_json::json!(true)),
+    ] {
+        let mut incomplete = snapshot.clone();
+        *incomplete.pointer_mut(path).unwrap() = value;
+        assert_eq!(observe(incomplete), None);
+    }
 }

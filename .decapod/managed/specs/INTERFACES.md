@@ -51,7 +51,7 @@
 - Bound runs populate `todo_id` and `work_unit_id = "wu_<todo_id>"` from initial event `seq = 1` (`intent.created`) onward and surface `todo_id` consistently across `GET /v1/runs`, `GET /v1/runs/{run_id}`, `GET /v1/inbox`, and `GET /v1/events` SSE streams. Omitting `todo_id` preserves unchanged default auto-creation behavior; standalone `decapod todo` workflows remain completely independent of Pincher.
 
 ## Inquisition Hydration, SDLC Freshness, Cross-Repo Preconditions & Zero-Transcript Handoffs (#40)
-- **Inquisition & SDLC Capsule Surface (`src/host_contract.rs`, `src/adapter_envelopes.rs`, `src/decapod/{native,process}.rs`, `src/kernel_adapter.rs`):** Defines `decapod.inquisition-capsule.v1` (`InquisitionContextCapsule`, `InquisitionHandoffSummary`, `InquisitionImpactSummary`, `InquisitionSurfaceStatus`, `SdlcObservationEntry`, `SdlcRevisionAnchor`, `SdlcFreshnessExpectation`, `SdlcFreshnessStatus::{Fresh, Stale, Missing, Mismatch, Unavailable}`, `SdlcFreshnessVerdict`, `verify_sdlc_freshness`, `tag_stale_sdlc_observations`, `reconcile_context_renewal_with_sdlc`). `DecapodControlPlane::hydrate_inquisition_capsule` and `GovernanceKernel::hydrate_inquisition_capsule` consume optional read-only `inquisition.handoff`, `inquisition.impact`, and `observe.sdlc` RPCs during context resolution, truthfully surfacing `Unavailable`/`Stale` when absent, strictly rejecting `grants_readiness = true`, capping observations (`MAX_INQUISITION_OBSERVATIONS = 64`) and prompt orientation text (`MAX_INQUISITION_ORIENTATION_CHARS = 4096`), and tagging stale or unlinked observations `[STALE / ORIENTATION ONLY]`. For the versioned portable handoff bundle, the shared adapter reads the rule, obligation identity and status, and reported uncertainties from the typed result and takes snapshot identity from its receipt. An unsupported bundle version or incomplete typed payload surfaces as unavailable.
+- **Inquisition & SDLC Capsule Surface (`src/host_contract.rs`, `src/adapter_envelopes.rs`, `src/decapod/{native,process}.rs`, `src/kernel_adapter.rs`):** Defines `decapod.inquisition-capsule.v1` (`InquisitionContextCapsule`, `InquisitionHandoffSummary`, `InquisitionImpactSummary`, `InquisitionSurfaceStatus`, `SdlcObservationEntry`, `SdlcRevisionAnchor`, `SdlcFreshnessExpectation`, `SdlcFreshnessStatus::{Fresh, Stale, Missing, Mismatch, Unavailable}`, `SdlcFreshnessVerdict`, `verify_sdlc_freshness`, `tag_stale_sdlc_observations`, `reconcile_context_renewal_with_sdlc`). `DecapodControlPlane::hydrate_inquisition_capsule` and `GovernanceKernel::hydrate_inquisition_capsule` consume optional read-only `inquisition.handoff`, `inquisition.impact`, and `observe.sdlc` RPCs during context resolution, truthfully surfacing `Unavailable`/`Stale` when absent, strictly rejecting `grants_readiness = true`, capping observations (`MAX_INQUISITION_OBSERVATIONS = 64`) and prompt orientation text (`MAX_INQUISITION_ORIENTATION_CHARS = 4096`), and tagging stale or unlinked observations `[STALE / ORIENTATION ONLY]`. For the versioned portable handoff bundle, the shared adapter reads the rule, obligation identity and status, and reported uncertainties from the typed result and takes snapshot identity from its receipt. An unsupported bundle version, malformed typed payload or explicit task-intent abstention surfaces as unavailable. A task handoff requires a nonblank refined or original rule. The legacy flat response likewise requires a nonblank rule before hydration. A read-only inquiry in `src/runtime.rs` passes the verified todo ID to both context and handoff resolution. `ProcessDecapodAdapter` uses its negotiated stdin RPC to read that handoff without manufacturing an authoring receipt. It carries the returned revision anchor for freshness checks, marks partial responses stale and leaves unqueried surfaces unavailable. Process freshness requires a second read through `observe.workspace` at the expected HEAD. The runtime compares the handoff repository ID with the consistent workspace observation. Without that independent identity, freshness remains unproven.
 - **Cross-Repo Precondition Contract (`src/governed_run.rs`, `src/runtime.rs`, `src/server.rs`):** `RunRequest`, `StartIntentOptions`, and `SubmitIntentBody` carry optional `cross_repo_preconditions: Vec<CrossRepoPrecondition>` (`upstream_repo_id`, `upstream_receipt_digest`, `correlation_id`, optional `upstream_commit_sha`, `artifact_ref`, `required_check`) verified fail-closed via `evaluate_cross_repo_preconditions` and `DecapodControlPlane::verify_cross_repo_precondition` / `GovernanceKernel::verify_cross_repo_precondition` before execution while keeping `CustodyBinding` strictly single-repository. Unsatisfied outcomes preserve explicit `Failed`, `Conflict`, and `Abstained` states (`BlockedReason::CrossRepoPrecondition`, `CROSS_REPO_AUTHORITY_SPOOFING_DENIED`) with zero provider inference turns.
 - **Zero-Transcript Handoff Packet (`decapod.handoff-envelope.v2`):** `HandoffEnvelopeV2` (alias `HandoffEnvelope`), `RejectedHypothesisRecord`, `HandoffVerificationError`, and `HandoffEmissionReceipt` emit `< 256 KiB` (`MAX_HANDOFF_ENVELOPE_BYTES`) deterministic SHA-256-digested custody packets on `Blocked`, `Failed`, and `Cancelled`/`Interrupted` runs via `DecapodControlPlane::emit_handoff_envelope` / `GovernanceKernel::emit_handoff_envelope` and `RunDetail::handoff_envelopes`. `HandoffEnvelopeV2::from_json_verified` and `verify_replay` fail closed on schema mismatch, digest tampering (`DigestMismatch`), raw transcript fields or `raw_transcript_included = true` (`TranscriptBloatDenied`), and size overflow (`Oversized`).
 - **Host Events (`pincher.host.v1`):** Adds `inquisition.capsule.hydrated`, `sdlc.freshness.checked`, `cross_repo.precondition.evaluated`, and `handoff.envelope.emitted` to `event_types::ALL` and backwards-compatible `#[serde(default, skip_serializing_if = ...)]` fields (`inquisition_capsule`, `handoff_envelopes`) on `RunDetail`.
@@ -79,21 +79,6 @@
 - **Working-State Check Applicability & Continuation Control (`src/host_contract.rs`):** Defines `WorkingStateSnapshot`, `compute_working_state_snapshot`, `CheckApplicabilityStatus` (`Applicable`, `ApplicableScopedOnly`, `StaleWorkingStateChanged`, `StaleIntermediateMutation`, `StaleRequirementChanged`, `InsufficientCoverage`, `StaleCustodyOrScope`), `CheckEvidenceRecord`, `CheckApplicabilityVerdict`, `evaluate_check_applicability`, `ContinuationDisposition`, `EvidenceContinuationInput`, `EvidenceContinuationDecision`, and `evaluate_evidence_continuation` composing `#33` (`IndependentAssessment`, `ProgressDeltaKind`, `ObservationCoverageStatus`), `#40` (`HandoffEnvelopeV2`), `#42` (`ResourceMeterReceipt`), and `#48` (`ToolEffectReceipt`).
 
 <!-- decapod:declared-capabilities:start -->
-
-## Declared Capability Surfaces
-
-These declarations select authoring and proof obligations; they do not attest implemented runtime guarantees.
-
-- `agent-loop`
-- `amnion-host-integration`
-- `decapod-trigger-integration`
-- `model-inference`
-- `multi-agent-coordination`
-- `prompt-actor`
-- `prompt-context-construction`
-- `tool-function-calling`
-- `typed-event-emission`
-
 <!-- decapod:declared-capabilities:end -->
 
 <!-- decapod:codebase-contract:start -->
@@ -108,7 +93,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7`
+- Repository signal fingerprint: `e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (21 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
