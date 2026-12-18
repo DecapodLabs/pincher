@@ -519,6 +519,80 @@ impl GovernanceKernel for TestInquisitionKernel {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn portable_handoff_rpc_preserves_rule_and_pending_check() {
+    let custody = make_custody_evidence();
+    let mut result = serde_json::json!({
+        "schema_version": "decapod.inquisition.v1",
+        "grants_current_readiness": false,
+        "receipt": {
+            "query_digest": "query-1",
+            "snapshot_revision": "snapshot-1",
+            "result_digest": "result-1"
+        },
+        "result": {
+            "bundle": {
+                "schema_version": "decapod.portable-context-bundle.v2",
+                "grants_current_readiness": false,
+                "transcript_included": false,
+                "converged_intent": {
+                    "original_intent": "Format the greeting",
+                    "refined_intent": "Keep the greeting plain"
+                },
+                "open_obligations": [{
+                    "obligation_id": "check-plain",
+                    "status": "open",
+                    "detail": "Verify exact greeting"
+                }],
+                "rejected_alternatives": [{ "option": "Add punctuation" }],
+                "unresolved_assumptions": [{ "statement": "Locale is unknown" }],
+                "risk_and_abstention_signals": ["No recorded output"]
+            }
+        }
+    });
+    let decode = |result| {
+        translate_inquisition_handoff_envelope(
+            &custody,
+            "process-cli-rpc",
+            "0.194.1",
+            &make_rpc_ok("inquisition.handoff", result),
+            &[],
+        )
+        .unwrap()
+        .0
+    };
+
+    let summary = decode(result.clone());
+    assert_eq!(summary.status, InquisitionSurfaceStatus::Hydrated);
+    assert_eq!(
+        summary.converged_intent.as_deref(),
+        Some("Keep the greeting plain")
+    );
+    assert_eq!(
+        summary.open_obligations,
+        ["check-plain (open): Verify exact greeting"]
+    );
+    assert_eq!(summary.rejected_alternatives, ["Add punctuation"]);
+    assert_eq!(
+        summary.epistemic_unknowns,
+        ["Locale is unknown", "No recorded output"]
+    );
+    assert_eq!(summary.snapshot_revision.as_deref(), Some("snapshot-1"));
+    assert!(!summary.grants_readiness);
+
+    result["result"]["bundle"]["schema_version"] = serde_json::json!("future-bundle");
+    assert_eq!(decode(result).status, InquisitionSurfaceStatus::Unavailable);
+    let (unsupported, _) = translate_inquisition_handoff_envelope(
+        &custody,
+        "native-library",
+        "0.185.0",
+        &make_rpc_unsupported("inquisition.handoff"),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(unsupported.status, InquisitionSurfaceStatus::Unavailable);
+}
+
+#[test]
 fn inquisition_capsule_truthfully_handles_unavailable_partial_and_grants_readiness_rejection() {
     let now = Utc::now();
     let sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
