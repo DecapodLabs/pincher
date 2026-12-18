@@ -177,6 +177,11 @@
       "id": "chk-48-v5",
       "summary": "Refresh release-bound entrypoints, managed Dockerfile pin, and specs manifest for Decapod 0.194.2",
       "input_digest": "sha256:207b03b504d4164f09766f1584c2a4ecc0a7eb90bab6110a024179752db2530e"
+    },
+    {
+      "id": "chk-48-v6",
+      "summary": "Bind living-spec reviews to Decapod 0.194.2 release-bound diff fingerprint",
+      "input_digest": "sha256:ef1dd3d392ce21cc144dc2ff767dc65a802fff630f1f48194441ac24ccf08f30"
     }
   ],
   "intents": {
@@ -220,33 +225,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated #48 test harness for restricted validation PATH (commit.gpgsign=false, pure POSIX shell timeout loop, CARGO_HOME external decapod binary discovery); architecture unchanged and accurate.",
+          "reason": "Refreshed release-bound entrypoints, managed Dockerfile pin, and specs manifest for Decapod 0.194.2; #48 architecture remains accurate.",
           "reviewed_code_fingerprint": "21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7",
-          "reviewed_diff_fingerprint": "2d7d65a7c61250d8a7ac03fde2acd46335a7720d668097d2b3591589aecbcb29",
+          "reviewed_diff_fingerprint": "7dcf1b6f7cf61231cf5d55b4d9bb7dee62ed77d3f9844207cbba40782ffc87c2",
           "spec_material_hash": "cbfb505a47981f97d34d9a6ed43a02ccfe433e5a809abc7559fe6376e11763b3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated #48 test harness for restricted validation PATH; public interfaces unchanged and accurate.",
+          "reason": "Refreshed release-bound surfaces for Decapod 0.194.2; #48 public interfaces remain accurate.",
           "reviewed_code_fingerprint": "21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7",
-          "reviewed_diff_fingerprint": "2d7d65a7c61250d8a7ac03fde2acd46335a7720d668097d2b3591589aecbcb29",
+          "reviewed_diff_fingerprint": "7dcf1b6f7cf61231cf5d55b4d9bb7dee62ed77d3f9844207cbba40782ffc87c2",
           "spec_material_hash": "345b0a9927b8f06a7cd71530bcb4355658978177e1964ce687e4b1ecae9a10d0"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated #48 test harness for restricted validation PATH; operational invariants unchanged and accurate.",
+          "reason": "Refreshed release-bound surfaces for Decapod 0.194.2; #48 operational invariants remain accurate.",
           "reviewed_code_fingerprint": "21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7",
-          "reviewed_diff_fingerprint": "2d7d65a7c61250d8a7ac03fde2acd46335a7720d668097d2b3591589aecbcb29",
+          "reviewed_diff_fingerprint": "7dcf1b6f7cf61231cf5d55b4d9bb7dee62ed77d3f9844207cbba40782ffc87c2",
           "spec_material_hash": "627a6c3101c273bfa96ee9970e327330a803b977346a0f3f25079f83a1fd4be3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Updated #48 test harness for restricted validation PATH; security invariants unchanged and accurate.",
+          "reason": "Refreshed release-bound surfaces for Decapod 0.194.2; #48 security invariants remain accurate.",
           "reviewed_code_fingerprint": "21541342dbcd2b4d71477fdfacbfbec155249bcb77d15314791bdcf3ffe6acb7",
-          "reviewed_diff_fingerprint": "2d7d65a7c61250d8a7ac03fde2acd46335a7720d668097d2b3591589aecbcb29",
+          "reviewed_diff_fingerprint": "7dcf1b6f7cf61231cf5d55b4d9bb7dee62ed77d3f9844207cbba40782ffc87c2",
           "spec_material_hash": "71420364b41072db698117a641ffc5f4172949034c42cceda66a9ee1ad68a6cc"
         }
       ],
@@ -258,7 +263,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797583338Z"
+      "updated_at": "1797586439Z"
     },
     "trajectory": {
       "active_boundaries": [
