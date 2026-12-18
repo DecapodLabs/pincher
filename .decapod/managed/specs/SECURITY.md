@@ -28,6 +28,8 @@
 - **Tri-Mode Delivery Policy, Non-Shell Confinement, Zero-Plaintext Secret Locators & Extension Sandboxing (`#41`, `src/delivery_remediation.rs`, `src/tools.rs`):** `DeliveryPolicy` defaults fail-closed to `ObserveOnly` (`DELIVERY_EXECUTION_DISABLED`), refuses disabling independent post-action readback (`DELIVERY_READBACK_POLICY_WEAKENING_DENIED`), requires commit-anchored unexpired `decapod validate` proof and `action.admit` digests before executing narrow non-shell delivery actions, and enforces `INV-ZERO-PLAINTEXT-SECRETS` (`decapod.secret.ref.v1` opaque locators only). `RemediationRunProfile` enforces `self_approved_rollback == false` and `self_approved_completion == false` at both deserialization and runtime. `LocalExtensionSidecarRunner` enforces `scrub_inherited_environment`, isolated ephemeral `HOME`, `THIRD_PARTY_AUTH_PATHS` denial, default-deny egress & SSRF/IMDS (`169.254.169.254`, `fd00:ec2::254`, loopback/IP-literal) blocking, secret canary leak detection (`SECRET_CANARY_LEAKED_IN_OUTPUT`), `grants_readiness == false` enforcement, and bounded wall-clock/memory/output/WASM-fuel limits.
 - **Autonomous Maintenance Anti-Runaway & Formal/Benchmark Zero-Fabrication Controls (`#43`, `#44`, `src/maintenance_fleet.rs`, `src/formal_benchmark.rs`):** `MaintenanceFleetRunner` enforces canonical relative path allowlists (rejecting `.git`, `.decapod`, absolute paths, and `..` traversal), blast-radius/concurrency/retry/budget ceilings, stale-baseline and consecutive-failure circuit breakers, counterfactual-only `inquisition.simulate` validation (`SIMULATION_AUTHORITY_SPOOFING_DENIED`), and mandatory commit-anchored `decapod validate` proof prior to any PR proposal (`auto_merged == false`). `CegisLoopRunner` and `ComparativeBenchmarkRunner` prohibit treating `SolverTimeout` or `SolverUnavailable` as proved, automatically invalidate formal proofs when guarded file digests change, reject fabricated harness claims (`FalseClaimDetected`), and refuse to promote unverified harnesses or synthesize percentages on empty denominators.
 
+Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, `detect_prefixed_secrets` compares ASCII prefixes as bytes because the scan advances one byte at a time. Only matched spans are replaced by `scan_and_redact_sensitive_data`, preserving the surrounding UTF-8 text.
+
 ## Data Classification
 - API keys and session secrets exist only in `SecretString` memory or 0600 user-level `~/.config/pincher/provider.json` and are never written to repositories, logs, `HostEvent`, or `GET /v1/provider` responses.
 
@@ -60,7 +62,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `397400e45429e2a8dbe3caa0198aebe3c3acdc19b32b92c38ab9e65b6f2e37a0`
+- Repository signal fingerprint: `378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537`
 - Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (31 files), `tests/` (20 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

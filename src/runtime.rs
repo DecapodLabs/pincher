@@ -3161,6 +3161,7 @@ impl PincherRuntime {
 
             let ro_head = git_rev_parse_head(&repo_root).ok();
             let ro_todo_id = detail.summary.todo_id.clone();
+            let inquiry_task = ro_todo_id.as_deref().unwrap_or("read_only_inquiry");
             detail.summary.worktree_path = Some(repo_root.to_string_lossy().to_string());
             detail.summary.head_sha = ro_head.clone();
             detail.summary.candidate_tree_sha = git_rev_parse_tree(&repo_root).ok();
@@ -3185,14 +3186,14 @@ impl PincherRuntime {
             let mut ctx_bundle = self.kernel.resolve_bounded_context(
                 &repo_root,
                 &agent_id,
-                "read_only_inquiry",
+                inquiry_task,
                 &opts.intent,
             )?;
             self.hydrate_inquisition_for_run(
                 &repo_root,
                 &repo_root,
                 &agent_id,
-                "read_only_inquiry",
+                inquiry_task,
                 &opts.intent,
                 ro_head.as_deref(),
                 &mut detail,
@@ -5887,7 +5888,16 @@ impl PincherRuntime {
         capsule.grants_readiness = false;
         let verdict = current_head_sha.map(|head| {
             let expectation = SdlcFreshnessExpectation {
-                expected_repo_id: detail.summary.repo_path.clone(),
+                expected_repo_id: if self.kernel.transport() == GovernanceTransport::ProcessCliRpc {
+                    // An empty expectation deliberately yields Missing, never Fresh.
+                    capsule
+                        .anchor
+                        .as_ref()
+                        .and_then(|_| self.kernel.observe_inquisition_repo_id(ctx_root, head))
+                        .unwrap_or_default()
+                } else {
+                    detail.summary.repo_path.clone()
+                },
                 expected_commit_sha: head.to_string(),
                 expected_hash_alg: "sha1".to_string(),
                 max_ttl_seconds: None,

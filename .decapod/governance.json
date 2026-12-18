@@ -1,8 +1,13 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "a49603a92d378f214be12cd68e159971f1767041",
+    "accepted_commit": "b01da997da2cfb5afa35a33ccddfe07780ebb3fa",
     "unresolved": {
+      "claim:handoff-wire-v2": {
+        "falsifier": "The adapter drops a known field, or reports an unsupported bundle as hydrated.",
+        "statement": "A valid portable handoff preserves the operative rule, identified open checks and unknowns in the host summary.",
+        "status": "open"
+      },
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
         "actor": "antigravity-v4",
         "assessment": {
@@ -97,53 +102,49 @@
     }
   },
   "change": {
-    "id": "change_01MA2M6YD5Z33Z99CRTMNPNESJ",
-    "base_commit": "a49603a92d378f214be12cd68e159971f1767041",
+    "id": "change_01MA43VHZ73Z02E8D8R9TR1MC5",
+    "base_commit": "b01da997da2cfb5afa35a33ccddfe07780ebb3fa",
     "target_base": "origin/main"
   },
   "claims": {
-    "handoff-wire-v2": {
-      "statement": "A valid portable handoff preserves the operative rule, identified open checks and unknowns in the host summary.",
-      "falsifier": "The adapter drops a known field, or reports an unsupported bundle as hydrated.",
+    "process-handoff": {
+      "statement": "A bound process inquiry preserves a usable rule and open checks with independent repository identity and no readiness grant.",
+      "falsifier": "Absent rules hydrate, the wrong task is queried, partial evidence appears fresh, Unicode scanning fails or authority is granted.",
       "status": "open"
     }
   },
   "checkpoints": [
     {
-      "id": "handoff-wire-v2",
-      "summary": "Decode portable handoff responses into the existing host summary and cover supported and unsupported versions.",
-      "input_digest": "sha256:72406d595f4c6b451440defe6c71a2d9eaf4deee533666ec90a8e9f6d1de0337"
-    },
-    {
-      "id": "handoff-wire-plan",
-      "summary": "Record scoped approval of the portable handoff repair plan before exact-candidate validation.",
-      "input_digest": "sha256:f7527c69bdf316eefb014933e874ef24ac3be1e98e1a6fbb4b30cf82f8232b22"
-    },
-    {
-      "id": "handoff-spec-review",
-      "summary": "Record content-bound reviews of the adapter interface and the existing architecture and security boundaries.",
-      "input_digest": "sha256:be96afe5f8023d23f4269648889fbeb261cdfc8cb09d9ddcd97718b78f816d10"
+      "id": "process-read",
+      "summary": "Bind process handoff reads to the verified task and observe repository identity independently",
+      "input_digest": "sha256:3ea9af9381b9e93c11a2d45f14c6f8c9818029d0503673f8f2672f641187f33e"
     }
   ],
   "intents": {
-    "intent:change_01MA2M6YD5Z33Z99CRTMNPNESJ": {
+    "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
         "Current claimed task and isolated work branch"
       ],
       "constraints": [
-        "root"
+        ".decapod/governance.json",
+        ".decapod/managed/specs",
+        "src/adapter_envelopes.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/tools.rs",
+        "tests/inquisition_handoff_40.rs"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MA2M6YD5Z33Z99CRTMNPNESJ",
+      "id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Decode typed Inquisition handoff bundles\n\nPreserve the rule, identified open checks, evidence gaps and revision from the supported RPC shape in the shared adapter. Preserve legacy and explicit unsupported behavior; no kernel dependency bump.",
-      "refined_intent": "Decode typed Inquisition handoff bundles\n\nPreserve the rule, identified open checks, evidence gaps and revision from the supported RPC shape in the shared adapter. Preserve legacy and explicit unsupported behavior; no kernel dependency bump.",
+      "raw_intent": "Complete process handoff hydration on the accepted typed adapter\n\nUse independent workspace identity, require usable task rules and preserve multilingual tool text. Test valid and unavailable handoffs, preserve pinned native behavior and non-readiness.",
+      "refined_intent": "Complete process handoff hydration on the accepted typed adapter\n\nUse independent workspace identity, require usable task rules and preserve multilingual tool text. Test valid and unavailable handoffs, preserve pinned native behavior and non-readiness.",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -156,7 +157,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Decode typed Inquisition handoff bundles\n\nPreserve the rule, identified open checks, evidence gaps and revision from the supported RPC shape in the shared adapter. Preserve legacy and explicit unsupported behavior; no kernel dependency bump.",
+      "intent": "Carry the verified task into process handoff reads. Require an observed workspace identity for freshness and preserve multilingual text around redactions. No native dependency or authority changes.",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -166,63 +167,76 @@
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Both transport adapters call the same existing translator. Decoding the versioned response inside that translator preserves the capsule hydration step and requires no new host component or flow.",
-          "reviewed_code_fingerprint": "397400e45429e2a8dbe3caa0198aebe3c3acdc19b32b92c38ab9e65b6f2e37a0",
-          "reviewed_diff_fingerprint": "0417870c1155dd6520aed2352b52a66ec383c8165ca88db32b2e755adc69e4e9",
+          "reason": "The runtime continues to use the existing process transport, typed adapter, and orientation capsule.",
+          "reviewed_code_fingerprint": "378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537",
+          "reviewed_diff_fingerprint": "58701d75b3ee82db632140e39ee4f41b12877e0ff188b4f55ada5ef06d759d24",
           "spec_material_hash": "54ef93989c49bd85fb09d6a51e4d9c425c2e461ca4d2f0426ec015466154ca15"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "The shared adapter now maps the portable result objects and their receipt into the existing host summary. Regression coverage checks identified pending work and unavailable versions.",
-          "reviewed_code_fingerprint": "397400e45429e2a8dbe3caa0198aebe3c3acdc19b32b92c38ab9e65b6f2e37a0",
-          "reviewed_diff_fingerprint": "0417870c1155dd6520aed2352b52a66ec383c8165ca88db32b2e755adc69e4e9",
-          "spec_material_hash": "25e65f09bf23bda97b6a0ca85b84f52f94ba13d66a1a222e0f7b7bd6dacaea5a"
+          "reason": "Document the task argument, usable rule requirement and independent workspace observation for freshness.",
+          "reviewed_code_fingerprint": "378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537",
+          "reviewed_diff_fingerprint": "58701d75b3ee82db632140e39ee4f41b12877e0ff188b4f55ada5ef06d759d24",
+          "spec_material_hash": "1b6e1102efd9e01c209e5c415ea19f71750c065fa46766cc4609c03d64375afb"
         },
         {
           "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Existing process invocation and unavailable handling remain intact without additional setup, credentials or deployment steps.",
+          "reviewed_code_fingerprint": "378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537",
+          "reviewed_diff_fingerprint": "58701d75b3ee82db632140e39ee4f41b12877e0ff188b4f55ada5ef06d759d24",
+          "spec_material_hash": "2ff2caed98b69d53695e8386cfd7ae4d27bd15ed9b046795c961806744871c4f"
+        },
+        {
+          "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "The portable bundle is observational and may only populate the existing bounded, redacted summary. The decoder checks the nested readiness flag and keeps readiness false on the output, preserving the existing authority and transcript boundary.",
-          "reviewed_code_fingerprint": "397400e45429e2a8dbe3caa0198aebe3c3acdc19b32b92c38ab9e65b6f2e37a0",
-          "reviewed_diff_fingerprint": "0417870c1155dd6520aed2352b52a66ec383c8165ca88db32b2e755adc69e4e9",
-          "spec_material_hash": "d8e90c3039fe29921ad51b7fc083f60c746913b0333ef0ec0fa1a99be5209b8d"
+          "reason": "Document preservation of multilingual text during scanning. The handoff remains read-only and cannot provide authority.",
+          "reviewed_code_fingerprint": "378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537",
+          "reviewed_diff_fingerprint": "58701d75b3ee82db632140e39ee4f41b12877e0ff188b4f55ada5ef06d759d24",
+          "spec_material_hash": "e5507603b7a38852bad254935eb3702bd577dbcab7dc80987a34530de091c9d2"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Decode typed Inquisition handoff bundles",
+      "title": "Complete process handoff hydration on the accepted typed adapter",
       "todo_ids": [
-        "fend_01ma2m62dxbev7xx"
+        "code_01ma43t8yszy2jqf"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797532604Z"
+      "updated_at": "1797582152Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:efdc2857e1e843c80b4589b42e9dc1a5c283a2b4a8d99535dd8f9d4eadfd5b3f",
-      "checks": [],
+      "artifact_hash": "sha256:9d5242147d973359ca8c8f51c1b42723fb202d4097663187226f864ce66260d4",
+      "checks": [
+        {
+          "name": "diff-check",
+          "status": "passed"
+        }
+      ],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MA2M6YD5Z33Z99CRTMNPNESJ",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MA2M6YD5Z33Z99CRTMNPNESJ",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MA2M6YM5THF7Z2RMDPDHG0EG",
+            "detail": "trajectory:branch_01MA43VJ4KCK3EJ9CGW00200WJ",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MA2M6YD5Z33Z99CRTMNPNESJ",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           }
@@ -231,22 +245,39 @@
         "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MA2M6YM5THF7Z2RMDPDHG0EG": {
+          "branch_01MA43VJ4KCK3EJ9CGW00200WJ": {
             "evidence_only": true,
-            "id": "branch_01MA2M6YM5THF7Z2RMDPDHG0EG",
-            "intent_id": "intent:change_01MA2M6YD5Z33Z99CRTMNPNESJ",
+            "id": "branch_01MA43VJ4KCK3EJ9CGW00200WJ",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "steps": [
               {
                 "action": "trajectory.record",
+                "command": "git diff --check",
                 "custody_event_id": "event:4",
                 "observations": [
+                  "src/host_contract.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
                   "src/adapter_envelopes.rs",
+                  "src/runtime.rs",
+                  "src/kernel_adapter.rs",
+                  "src/tools.rs",
                   "tests/inquisition_handoff_40.rs",
-                  ".decapod/managed/specs/INTERFACES.md"
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "Reviewed the typed adapter and runtime against the accepted task binding. Added process read, missing-rule, independent identity, partial response and multilingual regression cases."
                 ],
-                "proof_refs": [],
+                "proof_refs": [
+                  "diff-check"
+                ],
                 "scope": [
-                  "root"
+                  ".decapod/governance.json",
+                  ".decapod/managed/specs",
+                  "src/adapter_envelopes.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "tests/inquisition_handoff_40.rs"
                 ],
                 "sequence": 4,
                 "validation_findings": []
@@ -255,27 +286,44 @@
           }
         }
       },
-      "declared_commands": [],
+      "declared_commands": [
+        "git diff --check"
+      ],
       "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [],
-      "intent_id": "intent:change_01MA2M6YD5Z33Z99CRTMNPNESJ",
+      "evidence": [
+        "Reviewed the typed adapter and runtime against the accepted task binding. Added process read, missing-rule, independent identity, partial response and multilingual regression cases."
+      ],
+      "inspected_files": [
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs"
+      ],
+      "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
       "modified_files": [
         ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/SECURITY.md",
         "src/adapter_envelopes.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/tools.rs",
         "tests/inquisition_handoff_40.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
-        "Shared handoff decoding and typed status compatibility",
-        "root"
+        ".decapod/governance.json",
+        ".decapod/managed/specs",
+        "src/adapter_envelopes.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/tools.rs",
+        "tests/inquisition_handoff_40.rs"
       ],
-      "run_id": "branch_01MA2M6YM5THF7Z2RMDPDHG0EG",
+      "run_id": "branch_01MA43VJ4KCK3EJ9CGW00200WJ",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "fend_01ma2m62dxbev7xx",
+      "task_id": "code_01ma43t8yszy2jqf",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

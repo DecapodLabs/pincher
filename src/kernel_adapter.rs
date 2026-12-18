@@ -755,6 +755,11 @@ pub trait GovernanceKernel: Send + Sync {
         })
     }
 
+    /// Query repository identity independently of the handoff being evaluated.
+    fn observe_inquisition_repo_id(&self, _root: &Path, _head: &str) -> Option<String> {
+        None
+    }
+
     /// Hydrate a bounded, read-only [`InquisitionContextCapsule`] (`grants_readiness == false`)
     /// from Decapod's read-only Inquisition and SDLC observation surfaces (#40).
     ///
@@ -3352,6 +3357,75 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         };
         let _resp = self.call_rpc_typed(worktree_root, "context.resolve", &params)?;
         resolve_bounded_context_common(worktree_root, &self.agent_id, task_id, intent, "process")
+    }
+
+    fn observe_inquisition_repo_id(&self, root: &Path, head: &str) -> Option<String> {
+        let reply = self
+            .call_rpc_typed(root, "observe.workspace", &serde_json::json!({}))
+            .ok()?;
+        let result = reply.get("result")?;
+        let snapshot = result.get("snapshot")?;
+        let consistency = snapshot.get("consistency")?;
+        if result.get("schema_version")? != "decapod.observe.v1"
+            || result.get("read_only")? != true
+            || snapshot.get("schema_version")? != "decapod.observe.v1"
+            || snapshot.get("read_only")? != true
+            || snapshot.get("implicit_fallback_occurred")? != false
+            || consistency.get("consistent")? != true
+            || consistency.get("partial_read")? != false
+            || consistency.get("git_head_moved")? != false
+            || snapshot.pointer("/worktree/head_commit")?.as_str()? != head
+        {
+            return None;
+        }
+        let id = snapshot.pointer("/repository/repo_id")?.as_str()?.trim();
+        (!id.is_empty()).then(|| id.to_owned())
+    }
+
+    fn hydrate_inquisition_capsule(
+        &self,
+        worktree_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+    ) -> Result<InquisitionContextCapsule> {
+        validate_actor_principal(&self.agent_id, agent_id)?;
+        if task_id == "read_only_inquiry" {
+            return Ok(InquisitionContextCapsule::unavailable(
+                None,
+                "No task bound to inquiry",
+            ));
+        }
+        let op = "inquisition.handoff";
+        let raw = self.call_rpc_raw_json(
+            worktree_root,
+            "hydrate_inquisition_capsule",
+            op,
+            &serde_json::json!({ "task_id": task_id }),
+        )?;
+        let response = crate::adapter_envelopes::parse_rpc_envelope(op, &raw)?;
+        let anchor = response
+            .result
+            .as_ref()
+            .and_then(|r| r.pointer("/result/bundle/revision_anchor"))
+            .and_then(|value| SdlcRevisionAnchor::deserialize(value).ok());
+        let password = self.current_session_password();
+        let extra: Vec<_> = password.as_deref().into_iter().collect();
+        let (handoff, _) = crate::adapter_envelopes::translate_handoff_response(
+            response,
+            None,
+            "process-cli-rpc",
+            &self.kernel_version(),
+            &extra,
+        )?;
+        let mut capsule =
+            InquisitionContextCapsule::unavailable(anchor, "Only task handoff requested");
+        if handoff.status != crate::host_contract::InquisitionSurfaceStatus::Unavailable {
+            capsule.unavailable_surfaces.retain(|surface| surface != op);
+            capsule.freshness = crate::host_contract::SdlcFreshnessStatus::Missing;
+        }
+        capsule.handoff = handoff;
+        capsule.capsule_digest = capsule.compute_digest();
+        Ok(capsule)
     }
 
     fn admit_action(
