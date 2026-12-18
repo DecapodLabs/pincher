@@ -36,6 +36,7 @@ use crate::kernel_adapter::{
     verify_effective_backend_parity, verify_expected_base_matches,
     verify_validation_outcome_freshness,
 };
+use crate::orchestration::{ConciseLifecycleResponse, OrchestrationEnvelope, ResolvedRoute};
 use crate::provider::{
     ChatMessage, CompletionOptions, DeltaCallback, ModelProvider, ModelToolCall, ProviderCallError,
 };
@@ -239,6 +240,10 @@ pub struct StartIntentOptions {
     pub resource_budget_cap: Option<ResourceBudgetCap>,
     /// Optional bounded tool discovery and post-discovery revocation policy (#48).
     pub tool_discovery_policy: Option<ToolDiscoveryPolicy>,
+    /// Optional intelligence-first Darkmatter orchestration envelope (#51).
+    pub orchestration_envelope: Option<OrchestrationEnvelope>,
+    /// Optional resolved harness+model route with failover audit trail (#51).
+    pub resolved_route: Option<ResolvedRoute>,
 }
 
 impl StartIntentOptions {
@@ -268,7 +273,19 @@ impl StartIntentOptions {
             cross_repo_preconditions: Vec::new(),
             resource_budget_cap: None,
             tool_discovery_policy: None,
+            orchestration_envelope: None,
+            resolved_route: None,
         }
+    }
+
+    pub fn with_orchestration_envelope(mut self, envelope: OrchestrationEnvelope) -> Self {
+        self.orchestration_envelope = Some(envelope);
+        self
+    }
+
+    pub fn with_resolved_route(mut self, resolved: ResolvedRoute) -> Self {
+        self.resolved_route = Some(resolved);
+        self
     }
 
     pub fn with_todo_id(mut self, todo_id: impl Into<String>) -> Self {
@@ -386,6 +403,12 @@ struct PersistedLoopState {
     /// Unresolved ambiguous/timed-out tool invocations that MUST be reconciled before retry (#48).
     #[serde(default)]
     uncertain_tool_invocations: BTreeMap<String, ToolEffectReceipt>,
+    /// Optional Darkmatter orchestration envelope preserved across turns (#51).
+    #[serde(default)]
+    orchestration_envelope: Option<OrchestrationEnvelope>,
+    /// Optional resolved harness+model route preserved across turns (#51).
+    #[serde(default)]
+    resolved_route: Option<ResolvedRoute>,
 }
 
 struct ActiveRunControl {
@@ -2903,6 +2926,15 @@ impl PincherRuntime {
             config_revision: provider_status.config_revision.clone(),
         };
 
+        let initial_usage_posture = opts
+            .resolved_route
+            .as_ref()
+            .map(|r| r.usage_posture.clone())
+            .or_else(|| {
+                opts.orchestration_envelope
+                    .as_ref()
+                    .and_then(|e| e.usage_posture.clone())
+            });
         let mut detail = RunDetail {
             summary: RunSummary {
                 schema_version: HOST_CONTRACT_SCHEMA_VERSION.to_string(),
@@ -2968,8 +3000,15 @@ impl PincherRuntime {
             resource_meters: Vec::new(),
             tool_guard_audits: Vec::new(),
             tool_effect_receipts: Vec::new(),
+            orchestration_route: opts.resolved_route.clone(),
+            concise_lifecycle: None,
+            usage_posture: initial_usage_posture,
             last_assistant_message: None,
         };
+        detail.concise_lifecycle = Some(ConciseLifecycleResponse::from_run_detail(
+            &detail,
+            detail.orchestration_route.as_ref(),
+        ));
 
         let mut loop_state = PersistedLoopState {
             chat_history: Vec::new(),
@@ -3012,6 +3051,8 @@ impl PincherRuntime {
                 .map(|p| p.revoked_tools.clone())
                 .unwrap_or_default(),
             uncertain_tool_invocations: BTreeMap::new(),
+            orchestration_envelope: opts.orchestration_envelope.clone(),
+            resolved_route: opts.resolved_route.clone(),
         };
 
         let intent_payload = serde_json::json!({
@@ -3474,6 +3515,13 @@ impl PincherRuntime {
                 sys_prompt.push_str("\n\n");
                 sys_prompt.push_str(&cmp_text);
             }
+            if let (Some(env), Some(resolved)) = (
+                opts.orchestration_envelope.as_ref(),
+                opts.resolved_route.as_ref(),
+            ) {
+                sys_prompt.push_str("\n\n");
+                sys_prompt.push_str(&env.to_bounded_orientation_text(resolved));
+            }
             loop_state
                 .chat_history
                 .push(ChatMessage::system(sys_prompt));
@@ -3751,13 +3799,21 @@ impl PincherRuntime {
             }),
         )?;
 
+        let mut governed_sys_prompt = build_system_prompt(
+            &ctx_bundle,
+            opts.request_mode,
+            opts.selection_context.as_ref(),
+        );
+        if let (Some(env), Some(resolved)) = (
+            opts.orchestration_envelope.as_ref(),
+            opts.resolved_route.as_ref(),
+        ) {
+            governed_sys_prompt.push_str("\n\n");
+            governed_sys_prompt.push_str(&env.to_bounded_orientation_text(resolved));
+        }
         loop_state
             .chat_history
-            .push(ChatMessage::system(build_system_prompt(
-                &ctx_bundle,
-                opts.request_mode,
-                opts.selection_context.as_ref(),
-            )));
+            .push(ChatMessage::system(governed_sys_prompt));
         loop_state
             .chat_history
             .push(ChatMessage::user(redact_secrets(&opts.intent)));
@@ -3963,6 +4019,14 @@ impl PincherRuntime {
                         reason.as_deref(),
                     );
                 }
+                let refreshed_lifecycle = ConciseLifecycleResponse::from_run_detail(
+                    &detail,
+                    detail.orchestration_route.as_ref(),
+                );
+                if let Some(ref posture) = refreshed_lifecycle.usage_posture {
+                    detail.usage_posture = Some(posture.clone());
+                }
+                detail.concise_lifecycle = Some(refreshed_lifecycle);
                 self.persist_state(repo_root, &detail, &loop_state)?;
                 Ok(detail)
             }
