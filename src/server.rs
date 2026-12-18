@@ -13,6 +13,10 @@ use crate::host_contract::{
     ModelCatalogSnapshot, RequestMode, SelectionContext, redact_secrets,
 };
 use crate::kernel_adapter::{CloudDecisionEvidence, validate_decapod_todo_id};
+use crate::orchestration::{
+    CANONICAL_HARNESS_IDS, ConciseLifecycleResponse, OrchestrationEnvelope, RoutingConfigError,
+    canonical_available_harnesses, load_repo_agent_routing, resolve_route_with_failover,
+};
 use crate::provider::{
     OpenAiCompatibleProvider, ProviderStatus, ProviderUpdateRequest, SecretString,
 };
@@ -33,6 +37,7 @@ use axum::{
 };
 use futures_util::stream::Stream;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::fs;
 use std::net::SocketAddr;
@@ -147,6 +152,41 @@ impl ApiError {
         }
     }
 
+    fn bad_request_with_code(code: impl Into<String>, msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            code: Some(code.into()),
+            message: msg.into(),
+        }
+    }
+
+    fn service_unavailable_with_code(code: impl Into<String>, msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: Some(code.into()),
+            message: msg.into(),
+        }
+    }
+
+    fn from_routing_error(err: RoutingConfigError) -> Self {
+        match err {
+            RoutingConfigError::AllRoutesUnavailable { .. } => {
+                Self::service_unavailable_with_code("ALL_ROUTES_UNAVAILABLE", err.to_string())
+            }
+            RoutingConfigError::UnsupportedHarness { .. } => {
+                Self::bad_request_with_code("UNSUPPORTED_HARNESS", err.to_string())
+            }
+            RoutingConfigError::InvalidEnvelope(_) => {
+                Self::bad_request_with_code("INVALID_ORCHESTRATION_ENVELOPE", err.to_string())
+            }
+            RoutingConfigError::Io(_)
+            | RoutingConfigError::TomlParse(_)
+            | RoutingConfigError::InvalidRouting(_) => {
+                Self::bad_request_with_code("INVALID_ROUTING_CONFIG", err.to_string())
+            }
+        }
+    }
+
     fn not_found(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::NOT_FOUND,
@@ -229,7 +269,7 @@ struct EventsQuery {
 #[derive(Debug, Deserialize)]
 struct SubmitIntentBody {
     repo: String,
-    #[serde(alias = "prompt")]
+    #[serde(default, alias = "prompt")]
     intent: String,
     agent_id: Option<String>,
     #[serde(default = "default_true")]
@@ -264,6 +304,10 @@ struct SubmitIntentBody {
     cross_repo_preconditions: Vec<CrossRepoPrecondition>,
     #[serde(default)]
     resource_budget_cap: Option<ResourceBudgetCap>,
+    #[serde(default)]
+    orchestration_envelope: Option<OrchestrationEnvelope>,
+    #[serde(default)]
+    unavailable_harnesses: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -372,6 +416,7 @@ pub fn build_router(state: ServerState) -> Router {
             get(handle_get_provider).post(handle_post_provider),
         )
         .route("/v1/models", get(handle_list_models))
+        .route("/v1/routing", get(handle_get_routing))
         .route("/v1/init-repo", post(handle_init_repo))
         .route("/v1/runs", get(handle_list_runs))
         .route("/v1/inbox", get(handle_inbox))
@@ -476,6 +521,28 @@ async fn handle_list_models(
     Ok(Json(catalog))
 }
 
+async fn handle_get_routing(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Query(q): Query<RepoQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state.verify_bearer(&headers)?;
+    let repo = state.verify_repo_allowed(&q.repo)?;
+    let repo_routing = load_repo_agent_routing(&repo).map_err(ApiError::from_routing_error)?;
+    let fallback_chain = repo_routing
+        .as_ref()
+        .map(|r| r.fallback_chain())
+        .unwrap_or_default();
+    Ok(Json(serde_json::json!({
+        "schema_version": crate::orchestration::ORCHESTRATION_ENVELOPE_SCHEMA_V1,
+        "repo": repo.to_string_lossy(),
+        "canonical_harnesses": CANONICAL_HARNESS_IDS,
+        "available_harnesses": canonical_available_harnesses(),
+        "routing": repo_routing,
+        "fallback_chain": fallback_chain,
+    })))
+}
+
 async fn handle_init_repo(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
@@ -552,9 +619,45 @@ async fn handle_submit_intent(
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     state.verify_bearer(&headers)?;
     let repo = state.verify_repo_allowed(&body.repo)?;
-    if body.intent.trim().is_empty() {
-        return Err(ApiError::bad_request("intent must not be empty"));
+    let has_orchestration_envelope = body.orchestration_envelope.is_some();
+    if let Some(ref envelope) = body.orchestration_envelope {
+        envelope.validate().map_err(ApiError::from_routing_error)?;
     }
+
+    // Preserve raw user_prompt verbatim (zero keyword-scraping heuristics).
+    let effective_intent = if !body.intent.trim().is_empty() {
+        body.intent
+    } else if let Some(ref envelope) = body.orchestration_envelope {
+        envelope.user_prompt.clone()
+    } else {
+        return Err(ApiError::bad_request("intent must not be empty"));
+    };
+
+    let repo_routing = load_repo_agent_routing(&repo).map_err(ApiError::from_routing_error)?;
+    let resolved_route = if has_orchestration_envelope
+        || repo_routing.is_some()
+        || !body.unavailable_harnesses.is_empty()
+    {
+        let provider_model = state.runtime.provider().status().model;
+        Some(
+            resolve_route_with_failover(
+                repo_routing.as_ref(),
+                body.orchestration_envelope.as_ref(),
+                body.model.as_deref(),
+                &provider_model,
+                &body.unavailable_harnesses,
+            )
+            .map_err(ApiError::from_routing_error)?,
+        )
+    } else {
+        None
+    };
+
+    let effective_model = body
+        .model
+        .clone()
+        .or_else(|| resolved_route.as_ref().map(|r| r.selected.model.clone()));
+
     let validated_todo_id = match body.todo_id.as_deref() {
         Some(raw) => Some(validate_decapod_todo_id(raw).map_err(|e| {
             ApiError::from_runtime(RuntimeActionError::from_todo_binding(&e).into())
@@ -563,7 +666,7 @@ async fn handle_submit_intent(
     };
     let opts = StartIntentOptions {
         repo_path: repo,
-        intent: body.intent,
+        intent: effective_intent,
         agent_id: body.agent_id,
         auto_init_local: body.auto_init_local,
         max_turns: 24,
@@ -572,7 +675,7 @@ async fn handle_submit_intent(
         selection_context: body.selection_context,
         comparison_context: body.comparison_context,
         plan_approved: body.plan_approved,
-        model: body.model,
+        model: effective_model,
         reasoning_effort: body.reasoning_effort,
         required_egress_scope: body.egress_scope,
         expected_base: body.expected_base,
@@ -582,8 +685,10 @@ async fn handle_submit_intent(
         cross_repo_preconditions: body.cross_repo_preconditions,
         resource_budget_cap: body.resource_budget_cap,
         tool_discovery_policy: None,
+        orchestration_envelope: body.orchestration_envelope,
+        resolved_route: resolved_route.clone(),
     };
-    let detail = if body.synchronous {
+    let mut detail = if body.synchronous {
         state
             .runtime
             .run_intent(opts)
@@ -596,10 +701,56 @@ async fn handle_submit_intent(
             .await
             .map_err(ApiError::from_runtime)?
     };
-    Ok((
-        StatusCode::CREATED,
-        Json(serde_json::to_value(detail).unwrap_or_default()),
-    ))
+    let lifecycle = ConciseLifecycleResponse::from_run_detail(
+        &detail,
+        resolved_route
+            .as_ref()
+            .or(detail.orchestration_route.as_ref()),
+    );
+    detail.concise_lifecycle = Some(lifecycle.clone());
+    if let Some(ref posture) = lifecycle.usage_posture {
+        detail.usage_posture = Some(posture.clone());
+    }
+
+    if has_orchestration_envelope {
+        let mut resp = serde_json::json!({
+            "schema_version": lifecycle.schema_version,
+            "run_id": lifecycle.run_id,
+            "state": lifecycle.state,
+            "summary": lifecycle.summary,
+            "effective_route": lifecycle.effective_route,
+            "route_resolution": lifecycle.route_resolution,
+            "usage_posture": lifecycle.usage_posture,
+            "lifecycle": lifecycle,
+            "run_detail": detail,
+        });
+        if let Some(q) = lifecycle.question
+            && let Some(obj) = resp.as_object_mut()
+        {
+            obj.insert("question".to_string(), serde_json::Value::String(q));
+        }
+        return Ok((StatusCode::CREATED, Json(resp)));
+    }
+
+    let mut payload = serde_json::to_value(&detail).unwrap_or_default();
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "run_id".to_string(),
+            serde_json::Value::String(lifecycle.run_id.clone()),
+        );
+        obj.insert(
+            "state".to_string(),
+            serde_json::Value::String(lifecycle.state.as_str().to_string()),
+        );
+        obj.insert(
+            "lifecycle_summary".to_string(),
+            serde_json::Value::String(lifecycle.summary.clone()),
+        );
+        if let Some(q) = lifecycle.question {
+            obj.insert("question".to_string(), serde_json::Value::String(q));
+        }
+    }
+    Ok((StatusCode::CREATED, Json(payload)))
 }
 
 async fn handle_explain(

@@ -14,6 +14,7 @@ pub mod governed_run;
 pub mod host_contract;
 pub mod kernel_adapter;
 pub mod maintenance_fleet;
+pub mod orchestration;
 pub mod provider;
 pub mod runtime;
 pub mod server;
@@ -70,6 +71,15 @@ pub use maintenance_fleet::{
     MaintenanceFleetRunner, MaintenanceItemExecutor, MaintenanceItemOutcome, MaintenanceItemStatus,
     MaintenanceLoopClass, MaintenanceProgramContract, MaintenanceTriggerPredicate,
     PreMergeSimulationReport, SIMULATION_REPORT_SCHEMA_VERSION,
+};
+
+pub use orchestration::{
+    AgentRoutingConfig, AvailableHarness, BudgetSteeringAction, CANONICAL_HARNESS_IDS,
+    CONCISE_LIFECYCLE_SCHEMA_V1, CanonicalHarness, ConciseLifecycleResponse, ConciseLifecycleState,
+    HarnessRoute, ORCHESTRATION_ENVELOPE_SCHEMA_V1, OrchestrationEnvelope, OrchestratorPolicy,
+    PromptSource, QuotaPressure, RecentIntentRef, ResolvedRoute, RouteFailoverAttempt, RouteSource,
+    RoutingConfigError, UsageBudgetPosture, canonical_available_harnesses, is_canonical_harness,
+    load_repo_agent_routing, parse_agent_routing_toml, resolve_route_with_failover,
 };
 
 pub use governed_run::{

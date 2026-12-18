@@ -3295,6 +3295,15 @@ pub struct RunDetail {
     /// Exact per-invocation tool effect attribution receipts bound to run/attempt/turn/scope (#48).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_effect_receipts: Vec<ToolEffectReceipt>,
+    /// Resolved primary-orchestrator harness/model route & failover trail (#51).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestration_route: Option<crate::orchestration::ResolvedRoute>,
+    /// Concise `ack -> (question) -> result` lifecycle projection (#51).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concise_lifecycle: Option<crate::orchestration::ConciseLifecycleResponse>,
+    /// Usage/quota posture and steering recommendation (#51).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_posture: Option<crate::orchestration::UsageBudgetPosture>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_message: Option<String>,
 }

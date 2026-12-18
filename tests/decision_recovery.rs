@@ -1583,6 +1583,9 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
         resource_meters: vec![],
         tool_guard_audits: vec![],
         tool_effect_receipts: vec![],
+        orchestration_route: None,
+        concise_lifecycle: None,
+        usage_posture: None,
         last_assistant_message: None,
     };
 
