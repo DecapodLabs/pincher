@@ -70,7 +70,7 @@ use decapod_kernel::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::fs;
 use std::io::Write;
@@ -78,6 +78,27 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Per-repository `.decapod/data` SQLite critical-section lock ensuring that
+/// Decapod's 3-step mediated write (`admit -> execute -> reconcile`) never collides
+/// mid-transaction on `decapod.db` across concurrent disjoint waves, preventing
+/// orphaned `SECURITY_UNRECONCILED_EXECUTION` claims while preserving concurrency
+/// for disjoint reads and independent repositories (#48).
+fn with_mediated_store_lock<T>(store_root: &Path, f: impl FnOnce() -> T) -> T {
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let canonical = fs::canonicalize(store_root).unwrap_or_else(|_| store_root.to_path_buf());
+    let repo_lock = {
+        let map_lock = LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut guard = map_lock.lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(
+            guard
+                .entry(canonical)
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
+    };
+    let _guard = repo_lock.lock().unwrap_or_else(|e| e.into_inner());
+    f()
+}
 
 /// Transport identifier reported on every `pincher.host.v1` event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1533,20 +1554,22 @@ impl GovernanceKernel for NativeDecapodAdapter {
         let active_session_token = self.resolve_session_token(repo_root, &canonical_wt, agent_id);
         let kernel_ctx = KernelCustodyContext {
             project_root: canonical_wt,
-            store_root,
+            store_root: store_root.clone(),
             agent_id: agent_id.to_string(),
             active_session_token,
             task_id: Some(task_id.to_string()),
             now_epoch: now_epoch_secs(),
         };
 
-        let outcome = action_admission::execute_mediated_workspace_write(
-            &kernel_ctx,
-            &norm_rel,
-            content,
-            purpose,
-            None,
-        )
+        let outcome = with_mediated_store_lock(&store_root, || {
+            action_admission::execute_mediated_workspace_write(
+                &kernel_ctx,
+                &norm_rel,
+                content,
+                purpose,
+                None,
+            )
+        })
         .map_err(|e| {
             anyhow!(
                 "decapod mediated workspace write failed: {}",
@@ -3365,7 +3388,7 @@ impl GovernanceKernel for ProcessDecapodAdapter {
 
     fn execute_mediated_write(
         &self,
-        _repo_root: &Path,
+        repo_root: &Path,
         worktree_root: &Path,
         agent_id: &str,
         task_id: &str,
@@ -3395,24 +3418,28 @@ impl GovernanceKernel for ProcessDecapodAdapter {
 
         // Strictly use `base_command` (`DECAPOD_AGENT_ID = &self.agent_id`);
         // never override child identity with an unauthenticated label.
-        let output = self
-            .base_command(&canonical_wt)
-            .args([
-                "action",
-                "write",
-                "--task-id",
-                task_id,
-                "--path",
-                &norm_rel,
-                "--from-file",
-                tmp_path.to_str().unwrap_or_default(),
-                "--purpose",
-                purpose,
-                "--format",
-                "json",
-            ])
-            .output()
-            .context("failed to spawn decapod action write")?;
+        // Serialize the 3-step mediated write per repository `.decapod/data` SQLite
+        // store so concurrent disjoint waves never strand unreconciled claims (#48).
+        let store_root = repo_root.join(".decapod").join("data");
+        let output = with_mediated_store_lock(&store_root, || {
+            self.base_command(&canonical_wt)
+                .args([
+                    "action",
+                    "write",
+                    "--task-id",
+                    task_id,
+                    "--path",
+                    &norm_rel,
+                    "--from-file",
+                    tmp_path.to_str().unwrap_or_default(),
+                    "--purpose",
+                    purpose,
+                    "--format",
+                    "json",
+                ])
+                .output()
+        })
+        .context("failed to spawn decapod action write")?;
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
