@@ -133,6 +133,11 @@
       "id": "integrate-main",
       "summary": "merge: reconcile origin/main (1f34ae53fd41) managed spec projections and governance journal",
       "input_digest": "sha256:de24f1961d53cdeefeded4f6429780369d554dd0c30113075ab79a25bc906d98"
+    },
+    {
+      "id": "integrated-reviews",
+      "summary": "Review task-bound process handoff and Unicode coverage against the integrated runtime and refreshed specs.",
+      "input_digest": "sha256:ca32773c744267892b2ee3ebd28b4dc3707e18b9ddc1c7259a49c2d9d890d7cb"
     }
   ],
   "intents": {
@@ -182,34 +187,34 @@
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "The runtime continues to use the existing process transport, typed adapter, and orientation capsule.",
-          "reviewed_code_fingerprint": "378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537",
-          "reviewed_diff_fingerprint": "58701d75b3ee82db632140e39ee4f41b12877e0ff188b4f55ada5ef06d759d24",
-          "spec_material_hash": "54ef93989c49bd85fb09d6a51e4d9c425c2e461ca4d2f0426ec015466154ca15"
+          "reason": "Process handoff stays within the existing bounded RPC adapter and orientation capsule. Concurrent tool dispatch and native dependencies are unchanged.",
+          "reviewed_code_fingerprint": "e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9",
+          "reviewed_diff_fingerprint": "afef691d0ac951854c03681c67828a29fcca786edaad9aee37c01ee895f2b11f",
+          "spec_material_hash": "cbfb505a47981f97d34d9a6ed43a02ccfe433e5a809abc7559fe6376e11763b3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Document the task argument, usable rule requirement and independent workspace observation for freshness.",
-          "reviewed_code_fingerprint": "378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537",
-          "reviewed_diff_fingerprint": "58701d75b3ee82db632140e39ee4f41b12877e0ff188b4f55ada5ef06d759d24",
-          "spec_material_hash": "1b6e1102efd9e01c209e5c415ea19f71750c065fa46766cc4609c03d64375afb"
+          "reason": "The read-only process path uses the bound task, requires a usable rule and checks freshness against an independent workspace observation.",
+          "reviewed_code_fingerprint": "e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9",
+          "reviewed_diff_fingerprint": "afef691d0ac951854c03681c67828a29fcca786edaad9aee37c01ee895f2b11f",
+          "spec_material_hash": "79b3f2cdd011a745873c29426a229429d2f375a2aa4a2092fa8e6eaa5e2fd374"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Existing process invocation and unavailable handling remain intact without additional setup, credentials or deployment steps.",
-          "reviewed_code_fingerprint": "378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537",
-          "reviewed_diff_fingerprint": "58701d75b3ee82db632140e39ee4f41b12877e0ff188b4f55ada5ef06d759d24",
-          "spec_material_hash": "2ff2caed98b69d53695e8386cfd7ae4d27bd15ed9b046795c961806744871c4f"
+          "reason": "Existing process setup supports the independent workspace observation without new operator steps or permissions.",
+          "reviewed_code_fingerprint": "e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9",
+          "reviewed_diff_fingerprint": "afef691d0ac951854c03681c67828a29fcca786edaad9aee37c01ee895f2b11f",
+          "spec_material_hash": "627a6c3101c273bfa96ee9970e327330a803b977346a0f3f25079f83a1fd4be3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Document preservation of multilingual text during scanning. The handoff remains read-only and cannot provide authority.",
-          "reviewed_code_fingerprint": "378e843358eccd7529549c687c5e467e913fce296a8a4a5b8332d6a25c754537",
-          "reviewed_diff_fingerprint": "58701d75b3ee82db632140e39ee4f41b12877e0ff188b4f55ada5ef06d759d24",
-          "spec_material_hash": "e5507603b7a38852bad254935eb3702bd577dbcab7dc80987a34530de091c9d2"
+          "reason": "The scanner preserves multilingual text around ASCII matches. Read-only handoff cannot confer custody or readiness.",
+          "reviewed_code_fingerprint": "e20ae9bda2076edad454fdd7b329f3203b47efaacc9589bbc82522e2b39b3bd9",
+          "reviewed_diff_fingerprint": "afef691d0ac951854c03681c67828a29fcca786edaad9aee37c01ee895f2b11f",
+          "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
       "state": "APPROVED",
@@ -220,13 +225,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797582152Z"
+      "updated_at": "1797590506Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:8e6d26e37ba1507b90016c04e1770fcdf66c07d9bf3ba7f84af08225c6c7213c",
+      "artifact_hash": "sha256:c76314c612f6c38ab7b2d1fb597a5bd00a99700d6af6e22c012c91c102c2bbe6",
       "checks": [
         {
           "name": "diff-check",
@@ -234,6 +239,14 @@
         },
         {
           "name": "merge-preview",
+          "status": "failed"
+        },
+        {
+          "name": "merge-reconciliation",
+          "status": "passed"
+        },
+        {
+          "name": "post-merge-spec-review",
           "status": "failed"
         },
         {
@@ -276,10 +289,17 @@
             "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "trajectory_step_recorded",
             "sequence": 6
+          },
+          {
+            "detail": "trajectory:branch_01MA43VJ4KCK3EJ9CGW00200WJ",
+            "event_id": "event:7",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
+            "kind": "trajectory_step_recorded",
+            "sequence": 7
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 6,
+        "next_sequence": 7,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MA43VJ4KCK3EJ9CGW00200WJ": {
@@ -363,6 +383,30 @@
                 ],
                 "sequence": 6,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "decapod workspace reconcile --apply --commit",
+                "custody_event_id": "event:7",
+                "observations": [
+                  "src/runtime.rs",
+                  "src/kernel_adapter.rs"
+                ],
+                "proof_refs": [
+                  "merge-reconciliation",
+                  "post-merge-spec-review"
+                ],
+                "scope": [
+                  ".decapod/governance.json",
+                  ".decapod/managed/specs",
+                  "src/adapter_envelopes.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "tests/inquisition_handoff_40.rs"
+                ],
+                "sequence": 7,
+                "validation_findings": []
               }
             ]
           }
@@ -370,6 +414,7 @@
       },
       "declared_commands": [
         "decapod validate",
+        "decapod workspace reconcile --apply --commit",
         "decapod workspace reconcile --dry-run",
         "git diff --check"
       ],
