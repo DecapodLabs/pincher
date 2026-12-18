@@ -118,6 +118,11 @@
       "id": "process-read",
       "summary": "Bind process handoff reads to the verified task and observe repository identity independently",
       "input_digest": "sha256:3ea9af9381b9e93c11a2d45f14c6f8c9818029d0503673f8f2672f641187f33e"
+    },
+    {
+      "id": "managed-release",
+      "summary": "Refresh managed projections for the installed Decapod release",
+      "input_digest": "sha256:3aa694670a2f9ff9380678827b797ba2cff2011a60aec907b1f0463c9d12827f"
     }
   ],
   "intents": {
@@ -211,11 +216,15 @@
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:9d5242147d973359ca8c8f51c1b42723fb202d4097663187226f864ce66260d4",
+      "artifact_hash": "sha256:1fdc7a5d4c0fae52506db3ac25e19c9383d436e928f3ff5baa4a5ebda3af5db3",
       "checks": [
         {
           "name": "diff-check",
           "status": "passed"
+        },
+        {
+          "name": "release-currency",
+          "status": "failed"
         }
       ],
       "current_phase": "intent",
@@ -239,10 +248,17 @@
             "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MA43VJ4KCK3EJ9CGW00200WJ",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MA43VJ4KCK3EJ9CGW00200WJ": {
@@ -281,17 +297,41 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "decapod validate",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "The installed controller advanced during publication. Validation refreshed managed release pins and entrypoints. The new commit requires full verification."
+                ],
+                "proof_refs": [
+                  "release-currency"
+                ],
+                "scope": [
+                  ".decapod/governance.json",
+                  ".decapod/managed/specs",
+                  "src/adapter_envelopes.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "tests/inquisition_handoff_40.rs"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
         }
       },
       "declared_commands": [
+        "decapod validate",
         "git diff --check"
       ],
       "destination": "pull request",
       "evidence": [
-        "Reviewed the typed adapter and runtime against the accepted task binding. Added process read, missing-rule, independent identity, partial response and multilingual regression cases."
+        "Reviewed the typed adapter and runtime against the accepted task binding. Added process read, missing-rule, independent identity, partial response and multilingual regression cases.",
+        "The installed controller advanced during publication. Validation refreshed managed release pins and entrypoints. The new commit requires full verification."
       ],
       "inspected_files": [
         "src/host_contract.rs",
