@@ -123,6 +123,11 @@
       "id": "managed-release",
       "summary": "Refresh managed projections for the installed Decapod release",
       "input_digest": "sha256:3aa694670a2f9ff9380678827b797ba2cff2011a60aec907b1f0463c9d12827f"
+    },
+    {
+      "id": "scanner-test-location",
+      "summary": "Keep the Unicode regression beside prefix detection so concurrent tool identity additions remain intact.",
+      "input_digest": "sha256:034899d5201ed7efef451166cf0579773272549f95073416c19b5a518d315e7a"
     }
   ],
   "intents": {
@@ -216,11 +221,15 @@
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:1fdc7a5d4c0fae52506db3ac25e19c9383d436e928f3ff5baa4a5ebda3af5db3",
+      "artifact_hash": "sha256:8e6d26e37ba1507b90016c04e1770fcdf66c07d9bf3ba7f84af08225c6c7213c",
       "checks": [
         {
           "name": "diff-check",
           "status": "passed"
+        },
+        {
+          "name": "merge-preview",
+          "status": "failed"
         },
         {
           "name": "release-currency",
@@ -255,10 +264,17 @@
             "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
             "kind": "trajectory_step_recorded",
             "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MA43VJ4KCK3EJ9CGW00200WJ",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 6,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MA43VJ4KCK3EJ9CGW00200WJ": {
@@ -319,6 +335,29 @@
                 ],
                 "sequence": 5,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "decapod workspace reconcile --dry-run",
+                "custody_event_id": "event:6",
+                "observations": [
+                  "src/tools.rs",
+                  "src/tools.rs"
+                ],
+                "proof_refs": [
+                  "merge-preview"
+                ],
+                "scope": [
+                  ".decapod/governance.json",
+                  ".decapod/managed/specs",
+                  "src/adapter_envelopes.rs",
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "tests/inquisition_handoff_40.rs"
+                ],
+                "sequence": 6,
+                "validation_findings": []
               }
             ]
           }
@@ -326,6 +365,7 @@
       },
       "declared_commands": [
         "decapod validate",
+        "decapod workspace reconcile --dry-run",
         "git diff --check"
       ],
       "destination": "pull request",
@@ -336,7 +376,8 @@
       "inspected_files": [
         "src/host_contract.rs",
         "src/kernel_adapter.rs",
-        "src/runtime.rs"
+        "src/runtime.rs",
+        "src/tools.rs"
       ],
       "intent_id": "intent:change_01MA43VHZ73Z02E8D8R9TR1MC5",
       "modified_files": [

@@ -865,6 +865,20 @@ fn detect_bearer_tokens(input: &str, out: &mut Vec<DetectedSpan>) {
     }
 }
 
+#[test]
+fn tool_scan_preserves_multilingual_text_around_ascii_spans() {
+    let policy = DataGovernancePolicy::default();
+    let text = "Café — 東京 🦀";
+    let clean = scan_and_redact_sensitive_data(text, &policy);
+    assert_eq!(clean.redacted_text, text);
+    assert!(clean.findings.is_empty());
+
+    let sample = ["sk", "proj", "ExampleOnly"].join("-");
+    let mixed = scan_and_redact_sensitive_data(&format!("{text} {sample} ✓"), &policy);
+    assert_eq!(mixed.redacted_text, format!("{text} [REDACTED:SECRET] ✓"));
+    assert_eq!(mixed.findings.len(), 1);
+}
+
 fn detect_prefixed_secrets(input: &str, out: &mut Vec<DetectedSpan>) {
     let prefixes: &[(&str, usize, &'static str)] = &[
         ("sk-proj-", 8, "secret_api_key"),
@@ -4392,18 +4406,4 @@ impl LocalExtensionSidecarRunner {
             }
         }
     }
-}
-
-#[test]
-fn tool_scan_preserves_multilingual_text_around_ascii_spans() {
-    let policy = DataGovernancePolicy::default();
-    let text = "Café — 東京 🦀";
-    let clean = scan_and_redact_sensitive_data(text, &policy);
-    assert_eq!(clean.redacted_text, text);
-    assert!(clean.findings.is_empty());
-
-    let sample = ["sk", "proj", "ExampleOnly"].join("-");
-    let mixed = scan_and_redact_sensitive_data(&format!("{text} {sample} ✓"), &policy);
-    assert_eq!(mixed.redacted_text, format!("{text} [REDACTED:SECRET] ✓"));
-    assert_eq!(mixed.findings.len(), 1);
 }
