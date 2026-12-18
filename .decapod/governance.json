@@ -152,6 +152,16 @@
         "cargo-clippy",
         "cargo-fmt"
       ]
+    },
+    {
+      "id": "chk-48-v3",
+      "summary": "Bind post-merge living-spec review diff fingerprints on exact merged candidate for #48",
+      "input_digest": "sha256:ba0d7aca1c250dd09768e4c85906a02e58f1637c45452a1830840bf0aff0c802",
+      "proof_refs": [
+        "cargo test --test concurrent_tool_identity_48",
+        "cargo-clippy",
+        "cargo-fmt"
+      ]
     }
   ],
   "intents": {
@@ -195,33 +205,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Re-verified after merging origin/main: documented #48 concurrent disjoint read/write tool wave execution, per-repo shared-store mediated write locking, fault attribution/replay parity, bounded deferred discovery, and working-state check applicability invalidation.",
+          "reason": "Post-merge content review: documented #48 concurrent disjoint read/write tool wave execution, per-repo shared-store mediated write locking, fault attribution/replay parity, bounded deferred discovery, and working-state check applicability invalidation.",
           "reviewed_code_fingerprint": "c8cacd1a40e3c3e11462be3c4d463e6a1fb249ee11377ed2329384ead30fc8ca",
-          "reviewed_diff_fingerprint": "c854833f052261dca4da30eaa284f9a76a831b06d6a69ce0bcb65aa6bf9dc36d",
+          "reviewed_diff_fingerprint": "7a70200240886b6c2942200dfbb7a69d0055bc52e68a03642699a6df555fc48b",
           "spec_material_hash": "cbfb505a47981f97d34d9a6ed43a02ccfe433e5a809abc7559fe6376e11763b3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Re-verified after merging origin/main: preserved PR #47 portable handoff bundle contract and documented #48 ToolWorkScope, ToolActionIdentity, ToolEffectReceipt, ToolDeliveryEvent, ToolExecutionLedger, reconstruct_tool_ledger_from_events, ToolDiscoveryPolicy, partition_tool_call_waves, WorkingStateSnapshot, CheckApplicabilityVerdict, and evaluate_evidence_continuation surfaces.",
+          "reason": "Post-merge content review: preserved PR #47 portable handoff bundle contract and documented #48 ToolWorkScope, ToolActionIdentity, ToolEffectReceipt, ToolDeliveryEvent, ToolExecutionLedger, reconstruct_tool_ledger_from_events, ToolDiscoveryPolicy, partition_tool_call_waves, WorkingStateSnapshot, CheckApplicabilityVerdict, and evaluate_evidence_continuation surfaces.",
           "reviewed_code_fingerprint": "c8cacd1a40e3c3e11462be3c4d463e6a1fb249ee11377ed2329384ead30fc8ca",
-          "reviewed_diff_fingerprint": "c854833f052261dca4da30eaa284f9a76a831b06d6a69ce0bcb65aa6bf9dc36d",
+          "reviewed_diff_fingerprint": "7a70200240886b6c2942200dfbb7a69d0055bc52e68a03642699a6df555fc48b",
           "spec_material_hash": "345b0a9927b8f06a7cd71530bcb4355658978177e1964ce687e4b1ecae9a10d0"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Re-verified after merging origin/main: documented #48 concurrent wave operational bounds, per-store mediated write atomicity preventing orphaned claims, uncertain-effect reconciliation, and offline event-log replay recovery.",
+          "reason": "Post-merge content review: documented #48 concurrent wave operational bounds, per-store mediated write atomicity preventing orphaned claims, uncertain-effect reconciliation, and offline event-log replay recovery.",
           "reviewed_code_fingerprint": "c8cacd1a40e3c3e11462be3c4d463e6a1fb249ee11377ed2329384ead30fc8ca",
-          "reviewed_diff_fingerprint": "c854833f052261dca4da30eaa284f9a76a831b06d6a69ce0bcb65aa6bf9dc36d",
+          "reviewed_diff_fingerprint": "7a70200240886b6c2942200dfbb7a69d0055bc52e68a03642699a6df555fc48b",
           "spec_material_hash": "627a6c3101c273bfa96ee9970e327330a803b977346a0f3f25079f83a1fd4be3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Re-verified after merging origin/main: documented #48 work-scope alias conflict serialization, post-discovery revocation denial, non-cached validation proofs, uncertain-effect blind-retry fencing, synthetic canary redaction, and working-state/tool-count non-conflation invariants.",
+          "reason": "Post-merge content review: documented #48 work-scope alias conflict serialization, post-discovery revocation denial, non-cached validation proofs, uncertain-effect blind-retry fencing, synthetic canary redaction, and working-state/tool-count non-conflation invariants.",
           "reviewed_code_fingerprint": "c8cacd1a40e3c3e11462be3c4d463e6a1fb249ee11377ed2329384ead30fc8ca",
-          "reviewed_diff_fingerprint": "c854833f052261dca4da30eaa284f9a76a831b06d6a69ce0bcb65aa6bf9dc36d",
+          "reviewed_diff_fingerprint": "7a70200240886b6c2942200dfbb7a69d0055bc52e68a03642699a6df555fc48b",
           "spec_material_hash": "71420364b41072db698117a641ffc5f4172949034c42cceda66a9ee1ad68a6cc"
         }
       ],
@@ -233,7 +243,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797582062Z"
+      "updated_at": "1797582134Z"
     },
     "trajectory": {
       "active_boundaries": [
