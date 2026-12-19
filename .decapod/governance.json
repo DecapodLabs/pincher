@@ -131,6 +131,11 @@
       "id": "cp-pincher-53-54-v0-5-0-clean",
       "summary": "Implement #53 estate-level intent routing & existing-work steering, #54 release-liveness regression test, and v0.5.0 release bump",
       "input_digest": "sha256:ddf903ed552016c6d059f1077cd8d6ae449e3747271bb399079f7243918de85a"
+    },
+    {
+      "id": "cp-pincher-53-54-digest",
+      "summary": "Reconcile reviewed_sources_digest for Cargo.toml/Cargo.lock v0.5.0 bump",
+      "input_digest": "sha256:c7fcb56f321cccf77ad2ec0d929369bb588213afd0abeb3f50b5e86d27042ce8"
     }
   ],
   "intents": {
@@ -176,7 +181,7 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Updated architecture for #53 estate-level intent routing (zero keyword heuristics, zero arbitrary default repo, Thread 0) and #54 release-liveness regression contract.",
           "reviewed_code_fingerprint": "0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291",
-          "reviewed_diff_fingerprint": "47e76c0e7275e371a8d507f7143c9a5f69067f02aa6fb8dceca1bd4d226e7758",
+          "reviewed_diff_fingerprint": "2137c2d49f759901e6032ff491cbd529483d7e76d92490b59d2d5c90878f8508",
           "spec_material_hash": "ec61adebf468ace70a5190284d1b91b8333f4bce633444e1e1ac140f78ff60f4"
         },
         {
@@ -184,7 +189,7 @@
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Updated interfaces for optional repo=None on POST /v1/intents, estate GET /v1/routing, darkmatter.estate_routing.v1 schema, and v0.5.0 release baseline.",
           "reviewed_code_fingerprint": "0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291",
-          "reviewed_diff_fingerprint": "47e76c0e7275e371a8d507f7143c9a5f69067f02aa6fb8dceca1bd4d226e7758",
+          "reviewed_diff_fingerprint": "2137c2d49f759901e6032ff491cbd529483d7e76d92490b59d2d5c90878f8508",
           "spec_material_hash": "0804e9bcf97197131a9ce13ed0dc2b9024b617422bc8f4704ed064e00023b68b"
         },
         {
@@ -192,7 +197,7 @@
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Updated operations for v0.5.0 release-liveness regression tests and locked crates.io publishing baseline.",
           "reviewed_code_fingerprint": "0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291",
-          "reviewed_diff_fingerprint": "47e76c0e7275e371a8d507f7143c9a5f69067f02aa6fb8dceca1bd4d226e7758",
+          "reviewed_diff_fingerprint": "2137c2d49f759901e6032ff491cbd529483d7e76d92490b59d2d5c90878f8508",
           "spec_material_hash": "494e8ba7285d1038db2affaf7d991a881524f37ee8e6e763ff1551dbaac6e0ef"
         },
         {
@@ -200,7 +205,7 @@
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Verified fail-closed 403 UNAUTHORIZED_REPO_SCOPE at routing and pre-effect admission recheck, least-privilege contents:read publish workflow, and zero fabricated acks preserve all existing security invariants.",
           "reviewed_code_fingerprint": "0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291",
-          "reviewed_diff_fingerprint": "47e76c0e7275e371a8d507f7143c9a5f69067f02aa6fb8dceca1bd4d226e7758",
+          "reviewed_diff_fingerprint": "2137c2d49f759901e6032ff491cbd529483d7e76d92490b59d2d5c90878f8508",
           "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
@@ -212,7 +217,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797688330Z"
+      "updated_at": "1797688425Z"
     },
     "trajectory": {
       "active_boundaries": [

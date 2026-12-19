@@ -160,7 +160,7 @@ source = ".github/workflows/publish-crates.yml"
 
 [proof.required_profile]
 id = "repo.pr-readiness.v1"
-reviewed_sources_digest = "sha256:65d9dbc786de66a7175fdbf74c8e7b31df6dbb5aa6822dd676343a6703cb7e94"
+reviewed_sources_digest = "sha256:fba4296f4841a5c7e8d158e516e20c6fcb6f31ff84deaf98dc0c10899a175aa7"
 
 [repo]
 architecture_direction = "Pincher is the Rust-first prompt actor and complete agent runtime between Amnion and Decapod. Amnion is the user-facing host: it accepts chat intent and presents Pincher events. Pincher owns prompt and context construction, model API orchestration, inference, tool and function calling, the agent loop, patch planning and application, typed state and event emission, deterministic request/retry/idempotency envelopes, multi-agent coordination, and automatic Decapod trigger and RPC integration. Decapod is a governed control-plane dependency that validates, authorizes, and records Pincher actions; Pincher is not merely a Decapod client. Keep Amnion’s UI and transport concerns thin while keeping governance decisions in Decapod."
