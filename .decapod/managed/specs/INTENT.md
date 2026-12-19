@@ -1,7 +1,7 @@
 # Intent
 
 ## Project Purpose
-Pincher (`v0.3.2`, implementing `#28` session-native autonomous engineering without mandatory human approvals on top of `#23`/`#2294` receipt-consumption alignment, `#24`/`#8` authoritative approval resume, cooperative cancellation/race, bounded retry, poison quarantine, and idempotency, `#18` process RPC parity, and `#19` autonomous ordinary-blocker recovery + Amnion `#6` alignment, validated under the released Decapod `v0.185.0` governance baseline) is the intrinsically governed Rust agent runtime bridging human intent (from Amnion or Darkmatter) and model providers (NVIDIA NIM, OpenAI, OpenRouter, or custom OpenAI-compatible endpoints) with the frozen crates.io Decapod governance kernel (`decapod = "=0.185.0"`) compiled directly into the binary.
+Pincher (`v0.4.0`, cutting the cumulative release covering `#28` session-native autonomous engineering without mandatory human approvals, `#7` concrete Decapod adapter envelopes, `#12` compiled-in Native and Process `DecapodControlPlane` parity, `#30`/`#31`/`#32`/`#33`/`#37` bounded intents, hosted/local classification, paired comparison turns, evidence-directed progress/renewal, and existing todo binding, `#40`/`#42` Inquisition capsules, SDLC freshness, cross-repo preconditions, zero-transcript handoffs, exact-integer metering, and egress/PII tool guards, `#41`/`#43`/`#44` governed incident remediation, tri-mode delivery, extension sidecars, autonomous maintenance fleet, and formal CEGIS/benchmarking, `#48` concurrent tool action identity and continuation controls, and `#51` repo-configured `[agent.routing]` failover, `darkmatter.orchestration_envelope.v1`, usage/budget steering, and concise lifecycle, validated under the released Decapod `v0.194.2` governance baseline) is the intrinsically governed Rust agent runtime bridging human intent (from Amnion or Darkmatter) and model providers (NVIDIA NIM, OpenAI, OpenRouter, or custom OpenAI-compatible endpoints) with the frozen crates.io Decapod governance kernel (`decapod = "=0.185.0"`) compiled directly into the binary.
 
 ## Product Outcome & Users
 - **Primary users:** Engineers invoking Pincher directly via CLI (`pincher run`, `resume`, `decide`, `cancel`, `serve`) or indirectly through Amnion and Darkmatter's unified local experience.
@@ -34,7 +34,7 @@ Pincher (`v0.3.2`, implementing `#28` session-native autonomous engineering with
 | Claiming native third-party vendor adoption or bypassing the standalone CLI/RPC harness contract | Specs claim third-party adoption, or `ProcessDecapodControlPlane` silently delegates to the compiled-in library seam |
 
 ## Acceptance Criteria
-- [x] `#28` session-native autonomous engineering without mandatory human approvals: `Cargo.toml` and `Cargo.lock` upgrade compiled-in `decapod_kernel` to `decapod = "=0.185.0"`, managed entrypoints (`AGENTS.md`, `CLAUDE.md`, `CODEX.md`, `GEMINI.md`) and `.decapod/managed/Dockerfile.decapod` align with released Decapod `v0.185.0`, ordinary in-scope runs complete unattended from one prompt (including proof-relevant contract evolution and `review_spec` recording) with zero mandatory human passkey/WebAuthn/approval workflows, and `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (including the 11-test `tests/session_native_autonomy.rs` suite plus all historical `#18`, `#19`, `#2294`, `#8` suites), `decapod govern artifacts verify-checkpoints --base-branch origin/main`, and `decapod validate` pass cleanly.
+- [x] `v0.4.0` release hygiene and crates.io publication readiness: `Cargo.toml` and `Cargo.lock` bump `pincher` `0.3.2` -> `0.4.0` with zero dependency churn (`decapod_kernel = { package = "decapod", version = "=0.185.0", default-features = false }` preserved intact), `.github/workflows/publish-crates.yml` automates locked crates.io publishing on `v*` tags and `workflow_dispatch` with least-privilege `contents: read` permissions, managed entrypoints and `.decapod/managed/Dockerfile.decapod` align with released Decapod `v0.194.2`, and `cargo test --locked`, `cargo package --locked`, and `decapod validate` pass cleanly.
 - [x] Strict 6-way outcome separation and authority invariants (`#28`, `#19`, `#2294`): `AutonomousOutcomeState` keeps `denied`, `pending`, `external_blocked`, `uncertain`, `autonomous_remediation`, and `completed` strictly distinct; ordinary local contract evolution never routes to human passkey/WebAuthn ceremonies (`WEBAUTHN_CEREMONY_UNSUPPORTED` on removed v2 receipts); `reconcile_monotonic_contract_digests` reconciles stale `SOURCE_CONTRACT_CHANGED` / `STALE_COMMAND_CONTRACT` digests only when strictly monotonic non-weakening (`CONTRACT_WEAKENING_DENIED` otherwise); genuine external permission denials remain `external_blocked` with zero retries or fabricated approval; competing sessions (`COMPETING_SESSION_CONFLICT`) and stale/replayed results (`verify_validation_outcome_freshness`) fail closed as `uncertain`; Cloud gates retain Propodus Portal deep links + fail-closed `CLOUD_AUTHORITY_UNVERIFIED`; and pause/cancel/optional user steering work without being prerequisites.
 - [x] Native embedded Decapod `v0.185.0` runs end-to-end with zero external `decapod` binary on `PATH`, and `ProcessDecapodAdapter` + `RpcClient` emit exact pinned typed RPC schemas with strict actor-principal validation, explicit capability negotiation, follow-up `specs.refresh` on repair commits, and zero native fallback (`#18`, `#28`).
 - [x] Zero failure filtering: unsupported profiles, unapproved plans, failed gates, forged/tampered/foreign receipts, dirty worktrees, moved HEAD, base drift, and expired/conflicting custody fail closed with exact `AuthorityStatus` and `ProofApplicability`.
@@ -76,15 +76,15 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 59 across `.github/` (1), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (32), `tests/` (22)
-- Core modules: 14 | Workflows: 1 | Integration targets: 22
+- Tracked significant codebase files: 60 across `.github/` (2), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `src/` (32), `tests/` (22)
+- Core modules: 14 | Workflows: 2 | Integration targets: 22
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `eda1b2de3f55aafc1530d65d0b6416e4a9ad9895d5bef8b04ee52a5f8fa18467`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (32 files), `tests/` (22 files)
+- Repository signal fingerprint: `d771387a9e92c1f23258162062ed6d925f83dc3744e71813fb7c1ac450d9b80a`
+- Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (32 files), `tests/` (22 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
