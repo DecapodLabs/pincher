@@ -1,7 +1,7 @@
 # Operations
 
 ## Build, Packaging & Runtime Model
-- Pincher `v0.4.0` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.185.0"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`). Tagged releases (`v*`) and manual `workflow_dispatch` runs publish the locked crate to crates.io via `.github/workflows/publish-crates.yml` (`permissions: contents: read`, `CARGO_REGISTRY_TOKEN`).
+- Pincher `v0.5.0` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.185.0"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`). Tagged releases (`v*`) and manual `workflow_dispatch` runs publish the locked crate to crates.io via `.github/workflows/publish-crates.yml` (`permissions: contents: read`, `CARGO_REGISTRY_TOKEN`, `cargo publish --locked`), verified by permanent release-liveness regression tests in `tests/release_liveness_54.rs`.
 - Runs strictly as a foreground CLI command or host-managed loopback server (`pincher serve`), cancelling active runs cleanly on `SIGINT`/`SIGTERM` with zero orphaned child processes.
 
 ## Service Level Objectives
@@ -50,7 +50,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d771387a9e92c1f23258162062ed6d925f83dc3744e71813fb7c1ac450d9b80a`
-- Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (32 files), `tests/` (22 files)
+- Repository signal fingerprint: `0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291`
+- Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (32 files), `tests/` (24 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

@@ -74,12 +74,18 @@ pub use maintenance_fleet::{
 };
 
 pub use orchestration::{
-    AgentRoutingConfig, AvailableHarness, BudgetSteeringAction, CANONICAL_HARNESS_IDS,
-    CONCISE_LIFECYCLE_SCHEMA_V1, CanonicalHarness, ConciseLifecycleResponse, ConciseLifecycleState,
-    HarnessRoute, ORCHESTRATION_ENVELOPE_SCHEMA_V1, OrchestrationEnvelope, OrchestratorPolicy,
-    PromptSource, QuotaPressure, RecentIntentRef, ResolvedRoute, RouteFailoverAttempt, RouteSource,
-    RoutingConfigError, UsageBudgetPosture, canonical_available_harnesses, is_canonical_harness,
-    load_repo_agent_routing, parse_agent_routing_toml, resolve_route_with_failover,
+    ActiveWorkstreamRef, AgentRoutingConfig, AuthorizedRepoEntry, AvailableHarness,
+    BudgetSteeringAction, CANONICAL_HARNESS_IDS, CONCISE_LIFECYCLE_SCHEMA_V1, CanonicalHarness,
+    ConciseLifecycleResponse, ConciseLifecycleState, ESTATE_ROUTING_SCHEMA_V1,
+    EstateAdmissionRecheck, EstateDispatchIdempotencyCache, EstateDispatchRecord,
+    EstateRoutingDecision, EstateRoutingDisposition, EstateRoutingRequest, HarnessRoute,
+    IntentScopeKind, MAX_ESTATE_IDEMPOTENCY_ENTRIES, ORCHESTRATION_ENVELOPE_SCHEMA_V1,
+    OrchestrationEnvelope, OrchestratorPolicy, PromptSource, QuotaPressure, RecentIntentRef,
+    ResolvedRoute, RouteFailoverAttempt, RouteSource, RoutingConfigError, THREAD_ZERO_ID,
+    UsageBudgetPosture, canonical_available_harnesses, derive_stable_correlation_id,
+    derive_stable_idempotency_key, is_canonical_harness, load_repo_agent_routing,
+    parse_agent_routing_toml, recheck_estate_admission, resolve_estate_routing,
+    resolve_route_with_failover,
 };
 
 pub use governed_run::{

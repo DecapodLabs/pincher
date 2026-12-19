@@ -14,8 +14,13 @@ use crate::host_contract::{
 };
 use crate::kernel_adapter::{CloudDecisionEvidence, validate_decapod_todo_id};
 use crate::orchestration::{
-    CANONICAL_HARNESS_IDS, ConciseLifecycleResponse, OrchestrationEnvelope, RoutingConfigError,
-    canonical_available_harnesses, load_repo_agent_routing, resolve_route_with_failover,
+    ActiveWorkstreamRef, AuthorizedRepoEntry, CANONICAL_HARNESS_IDS, CONCISE_LIFECYCLE_SCHEMA_V1,
+    ConciseLifecycleResponse, ESTATE_ROUTING_SCHEMA_V1, EstateDispatchIdempotencyCache,
+    EstateDispatchRecord, EstateRoutingDisposition, EstateRoutingRequest, IntentScopeKind,
+    ORCHESTRATION_ENVELOPE_SCHEMA_V1, OrchestrationEnvelope, RoutingConfigError, THREAD_ZERO_ID,
+    canonical_available_harnesses, derive_stable_correlation_id, derive_stable_idempotency_key,
+    load_repo_agent_routing, recheck_estate_admission, resolve_estate_routing,
+    resolve_route_with_failover,
 };
 use crate::provider::{
     OpenAiCompatibleProvider, ProviderStatus, ProviderUpdateRequest, SecretString,
@@ -42,7 +47,7 @@ use std::convert::Infallible;
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio_stream::StreamExt;
@@ -54,6 +59,7 @@ pub struct ServerState {
     live_provider: Option<Arc<OpenAiCompatibleProvider>>,
     auth_token: SecretString,
     allowed_repos: Vec<PathBuf>,
+    estate_idempotency: Arc<Mutex<EstateDispatchIdempotencyCache>>,
 }
 
 impl ServerState {
@@ -72,6 +78,7 @@ impl ServerState {
             live_provider,
             auth_token,
             allowed_repos: canonical_allowed,
+            estate_idempotency: Arc::new(Mutex::new(EstateDispatchIdempotencyCache::default())),
         }
     }
 
@@ -105,6 +112,66 @@ impl ServerState {
         }
 
         Ok(canonical)
+    }
+
+    fn build_authorized_inventory(&self) -> Result<Vec<AuthorizedRepoEntry>, ApiError> {
+        let mut inventory = Vec::with_capacity(self.allowed_repos.len());
+        for repo_path in &self.allowed_repos {
+            let repo_path_str = repo_path.to_string_lossy().to_string();
+            let dir_name = repo_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&repo_path_str)
+                .to_string();
+            let mut aliases = vec![dir_name.clone()];
+            let mut repo_id = dir_name;
+
+            let config_path = repo_path.join(".decapod").join("config.toml");
+            if let Ok(raw) = fs::read_to_string(&config_path)
+                && let Ok(parsed) = raw.parse::<toml::Value>()
+                && let Some(product_name) = parsed
+                    .get("repo")
+                    .and_then(toml::Value::as_table)
+                    .and_then(|t| t.get("product_name"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            {
+                repo_id = product_name.to_string();
+                if !aliases.iter().any(|a| a.eq_ignore_ascii_case(product_name)) {
+                    aliases.push(product_name.to_string());
+                }
+            }
+
+            let routing =
+                load_repo_agent_routing(repo_path).map_err(ApiError::from_routing_error)?;
+            let mut active_todos = Vec::new();
+            if let Ok(runs) = self.runtime.list_runs(repo_path) {
+                for run in runs {
+                    if let Some(todo_id) = run.todo_id.clone() {
+                        active_todos.push(ActiveWorkstreamRef {
+                            repo_id: repo_id.clone(),
+                            todo_id,
+                            run_id: Some(run.run_id.clone()),
+                            title: run.intent.clone(),
+                            state: run.state.as_str().to_string(),
+                            worktree_path: run.worktree_path.clone(),
+                            correlation_id: None,
+                        });
+                    }
+                }
+            }
+
+            inventory.push(AuthorizedRepoEntry {
+                repo_id,
+                repo_path: repo_path_str,
+                aliases,
+                active_todos,
+                supports_thread_zero: true,
+                routing,
+            });
+        }
+        Ok(inventory)
     }
 }
 
@@ -168,10 +235,24 @@ impl ApiError {
         }
     }
 
+    fn forbidden_with_code(code: impl Into<String>, msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            code: Some(code.into()),
+            message: msg.into(),
+        }
+    }
+
     fn from_routing_error(err: RoutingConfigError) -> Self {
         match err {
             RoutingConfigError::AllRoutesUnavailable { .. } => {
                 Self::service_unavailable_with_code("ALL_ROUTES_UNAVAILABLE", err.to_string())
+            }
+            RoutingConfigError::ThreadZeroUnsupported { .. } => {
+                Self::service_unavailable_with_code("THREAD_ZERO_UNSUPPORTED", err.to_string())
+            }
+            RoutingConfigError::UnauthorizedScope { .. } => {
+                Self::forbidden_with_code("UNAUTHORIZED_REPO_SCOPE", err.to_string())
             }
             RoutingConfigError::UnsupportedHarness { .. } => {
                 Self::bad_request_with_code("UNSUPPORTED_HARNESS", err.to_string())
@@ -255,6 +336,12 @@ struct RepoQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct RoutingQuery {
+    #[serde(default)]
+    repo: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct InboxQuery {
     repo: Option<String>,
 }
@@ -268,7 +355,8 @@ struct EventsQuery {
 
 #[derive(Debug, Deserialize)]
 struct SubmitIntentBody {
-    repo: String,
+    #[serde(default)]
+    repo: Option<String>,
     #[serde(default, alias = "prompt")]
     intent: String,
     agent_id: Option<String>,
@@ -308,6 +396,18 @@ struct SubmitIntentBody {
     orchestration_envelope: Option<OrchestrationEnvelope>,
     #[serde(default)]
     unavailable_harnesses: BTreeMap<String, String>,
+    #[serde(default)]
+    candidate_repos: Vec<String>,
+    #[serde(default)]
+    scope_kind: Option<IntentScopeKind>,
+    #[serde(default)]
+    correlation_id: Option<String>,
+    #[serde(default)]
+    idempotency_key: Option<String>,
+    #[serde(default)]
+    target_run_id: Option<String>,
+    #[serde(default)]
+    thread_zero_supported: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -524,22 +624,34 @@ async fn handle_list_models(
 async fn handle_get_routing(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
-    Query(q): Query<RepoQuery>,
+    Query(q): Query<RoutingQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     state.verify_bearer(&headers)?;
-    let repo = state.verify_repo_allowed(&q.repo)?;
-    let repo_routing = load_repo_agent_routing(&repo).map_err(ApiError::from_routing_error)?;
-    let fallback_chain = repo_routing
-        .as_ref()
-        .map(|r| r.fallback_chain())
-        .unwrap_or_default();
+    if let Some(raw_repo) = q.repo.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let repo = state.verify_repo_allowed(raw_repo)?;
+        let repo_routing = load_repo_agent_routing(&repo).map_err(ApiError::from_routing_error)?;
+        let fallback_chain = repo_routing
+            .as_ref()
+            .map(|r| r.fallback_chain())
+            .unwrap_or_default();
+        return Ok(Json(serde_json::json!({
+            "schema_version": ORCHESTRATION_ENVELOPE_SCHEMA_V1,
+            "repo": repo.to_string_lossy(),
+            "canonical_harnesses": CANONICAL_HARNESS_IDS,
+            "available_harnesses": canonical_available_harnesses(),
+            "routing": repo_routing,
+            "fallback_chain": fallback_chain,
+        })));
+    }
+
+    let authorized_inventory = state.build_authorized_inventory()?;
     Ok(Json(serde_json::json!({
-        "schema_version": crate::orchestration::ORCHESTRATION_ENVELOPE_SCHEMA_V1,
-        "repo": repo.to_string_lossy(),
+        "schema_version": ESTATE_ROUTING_SCHEMA_V1,
+        "scope": "estate",
+        "orchestration_thread": THREAD_ZERO_ID,
         "canonical_harnesses": CANONICAL_HARNESS_IDS,
         "available_harnesses": canonical_available_harnesses(),
-        "routing": repo_routing,
-        "fallback_chain": fallback_chain,
+        "authorized_inventory": authorized_inventory,
     })))
 }
 
@@ -618,7 +730,6 @@ async fn handle_submit_intent(
     Json(body): Json<SubmitIntentBody>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     state.verify_bearer(&headers)?;
-    let repo = state.verify_repo_allowed(&body.repo)?;
     let has_orchestration_envelope = body.orchestration_envelope.is_some();
     if let Some(ref envelope) = body.orchestration_envelope {
         envelope.validate().map_err(ApiError::from_routing_error)?;
@@ -633,45 +744,232 @@ async fn handle_submit_intent(
         return Err(ApiError::bad_request("intent must not be empty"));
     };
 
-    let repo_routing = load_repo_agent_routing(&repo).map_err(ApiError::from_routing_error)?;
-    let resolved_route = if has_orchestration_envelope
-        || repo_routing.is_some()
-        || !body.unavailable_harnesses.is_empty()
-    {
-        let provider_model = state.runtime.provider().status().model;
-        Some(
-            resolve_route_with_failover(
-                repo_routing.as_ref(),
-                body.orchestration_envelope.as_ref(),
-                body.model.as_deref(),
-                &provider_model,
-                &body.unavailable_harnesses,
-            )
-            .map_err(ApiError::from_routing_error)?,
-        )
-    } else {
-        None
-    };
-
-    let effective_model = body
-        .model
-        .clone()
-        .or_else(|| resolved_route.as_ref().map(|r| r.selected.model.clone()));
-
     let validated_todo_id = match body.todo_id.as_deref() {
         Some(raw) => Some(validate_decapod_todo_id(raw).map_err(|e| {
             ApiError::from_runtime(RuntimeActionError::from_todo_binding(&e).into())
         })?),
         None => None,
     };
+
+    let preselected_repo = body
+        .repo
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let provider_model = state.runtime.provider().status().model;
+    let mut effective_request_mode = body.request_mode;
+    let mut effective_todo_id = validated_todo_id;
+    let mut estate_decision_opt = None;
+    let mut effective_orchestration_envelope = body.orchestration_envelope;
+
+    let (repo, resolved_route, correlation_id, idempotency_key) = if let Some(ref raw_repo) =
+        preselected_repo
+    {
+        let repo = state.verify_repo_allowed(raw_repo)?;
+        let repo_routing = load_repo_agent_routing(&repo).map_err(ApiError::from_routing_error)?;
+        let resolved_route = if has_orchestration_envelope
+            || repo_routing.is_some()
+            || !body.unavailable_harnesses.is_empty()
+        {
+            Some(
+                resolve_route_with_failover(
+                    repo_routing.as_ref(),
+                    effective_orchestration_envelope.as_ref(),
+                    body.model.as_deref(),
+                    &provider_model,
+                    &body.unavailable_harnesses,
+                )
+                .map_err(ApiError::from_routing_error)?,
+            )
+        } else {
+            None
+        };
+        let scope_vec = vec![repo.to_string_lossy().to_string()];
+        let corr = derive_stable_correlation_id(
+            body.correlation_id.as_deref(),
+            body.idempotency_key.as_deref(),
+            &effective_intent,
+            &scope_vec,
+        );
+        let idem = derive_stable_idempotency_key(
+            body.idempotency_key.as_deref(),
+            &corr,
+            &scope_vec,
+            effective_todo_id.as_deref(),
+        );
+        (repo, resolved_route, corr, idem)
+    } else {
+        // Estate-level intent routing without a preselected repository (#53).
+        let authorized_inventory = state.build_authorized_inventory()?;
+        let estate_req = EstateRoutingRequest {
+            user_prompt: effective_intent.clone(),
+            preselected_repo: None,
+            candidate_repo_hints: body.candidate_repos.clone(),
+            target_todo_id: effective_todo_id.clone(),
+            target_run_id: body.target_run_id.clone(),
+            requested_scope_kind: body.scope_kind,
+            read_only: body.request_mode == RequestMode::ReadOnly,
+            correlation_id: body.correlation_id.clone(),
+            idempotency_key: body.idempotency_key.clone(),
+            thread_zero_supported: body.thread_zero_supported.unwrap_or(true),
+        };
+        let mut decision = resolve_estate_routing(
+            &estate_req,
+            &authorized_inventory,
+            effective_orchestration_envelope.as_ref(),
+            body.model.as_deref(),
+            &provider_model,
+            &body.unavailable_harnesses,
+        )
+        .map_err(ApiError::from_routing_error)?;
+
+        match decision.disposition {
+            EstateRoutingDisposition::DeniedUnauthorizedScope => {
+                return Err(ApiError::forbidden_with_code(
+                    "UNAUTHORIZED_REPO_SCOPE",
+                    decision.denial_reason.unwrap_or_else(|| {
+                        "requested repository or workstream is outside authorized estate scope"
+                            .to_string()
+                    }),
+                ));
+            }
+            EstateRoutingDisposition::ClarificationRequired => {
+                let question = decision.clarification_question.clone().unwrap_or_else(|| {
+                    "Clarification required to select an authorized repository.".to_string()
+                });
+                let resp = serde_json::json!({
+                    "schema_version": CONCISE_LIFECYCLE_SCHEMA_V1,
+                    "state": "question",
+                    "summary": question,
+                    "question": question,
+                    "candidate_repos": decision.candidate_repos,
+                    "correlation_id": decision.correlation_id,
+                    "idempotency_key": decision.idempotency_key,
+                    "estate_routing": decision,
+                });
+                return Ok((StatusCode::OK, Json(resp)));
+            }
+            EstateRoutingDisposition::ReadOnlyInquiry if decision.resolved_repos.len() > 1 => {
+                let recheck = recheck_estate_admission(
+                    &mut decision,
+                    &authorized_inventory,
+                    effective_orchestration_envelope.as_ref(),
+                    body.model.as_deref(),
+                    &provider_model,
+                    &body.unavailable_harnesses,
+                )
+                .map_err(ApiError::from_routing_error)?;
+                let repo_names: Vec<String> = decision
+                    .resolved_repos
+                    .iter()
+                    .map(|r| r.repo_id.clone())
+                    .collect();
+                let resp = serde_json::json!({
+                    "schema_version": CONCISE_LIFECYCLE_SCHEMA_V1,
+                    "state": "result",
+                    "read_only": true,
+                    "summary": format!(
+                        "Read-only estate inquiry across {} authorized repositories ({}); no execution or mutations performed.",
+                        repo_names.len(),
+                        repo_names.join(", ")
+                    ),
+                    "correlation_id": decision.correlation_id,
+                    "idempotency_key": decision.idempotency_key,
+                    "admission_recheck": recheck,
+                    "estate_routing": decision,
+                });
+                return Ok((StatusCode::OK, Json(resp)));
+            }
+            _ => {}
+        }
+
+        // Recheck live authorization & route availability immediately before effect.
+        let _recheck = recheck_estate_admission(
+            &mut decision,
+            &authorized_inventory,
+            effective_orchestration_envelope.as_ref(),
+            body.model.as_deref(),
+            &provider_model,
+            &body.unavailable_harnesses,
+        )
+        .map_err(ApiError::from_routing_error)?;
+
+        if decision.disposition == EstateRoutingDisposition::ReadOnlyInquiry {
+            effective_request_mode = RequestMode::ReadOnly;
+        }
+        if effective_todo_id.is_none()
+            && let Some(ws) = decision.target_workstreams.first()
+            && !ws.todo_id.trim().is_empty()
+        {
+            effective_todo_id = Some(ws.todo_id.clone());
+        }
+
+        let primary_repo_path = decision
+            .resolved_repos
+            .first()
+            .map(|r| PathBuf::from(&r.repo_path))
+            .ok_or_else(|| {
+                ApiError::forbidden_with_code(
+                    "UNAUTHORIZED_REPO_SCOPE",
+                    "no authorized target repository resolved",
+                )
+            })?;
+        let canonical_repo = state.verify_repo_allowed(&primary_repo_path.to_string_lossy())?;
+
+        // Attach estate routing context onto orchestration directive so the runtime
+        // surfaces Thread 0 / cross-repo / correlation orientation without touching user_prompt.
+        if let Some(ref mut env) = effective_orchestration_envelope {
+            let estate_note = decision.to_bounded_orientation_text();
+            if env.orchestration_directive.trim().is_empty() {
+                env.orchestration_directive = format!(
+                    "{}\n{estate_note}",
+                    OrchestrationEnvelope::default_directive()
+                );
+            } else {
+                env.orchestration_directive =
+                    format!("{}\n{estate_note}", env.orchestration_directive.trim());
+            }
+        }
+
+        let resolved_route = decision.resolved_route.clone();
+        let corr = decision.correlation_id.clone();
+        let idem = decision.idempotency_key.clone();
+        estate_decision_opt = Some(decision);
+        (canonical_repo, resolved_route, corr, idem)
+    };
+
+    // Idempotent replay check: retries, failover, or agent replacement with an
+    // explicit idempotency_key return the exact previously accepted result with
+    // zero duplicate execution. Failed/disconnected attempts are never cached.
+    if body.idempotency_key.is_some()
+        && let Ok(guard) = state.estate_idempotency.lock()
+        && let Some(existing) = guard.get(&idempotency_key)
+    {
+        let mut replayed = existing.payload.clone();
+        if let Some(obj) = replayed.as_object_mut() {
+            obj.insert(
+                "idempotent_replay".to_string(),
+                serde_json::Value::Bool(true),
+            );
+        }
+        return Ok((StatusCode::OK, Json(replayed)));
+    }
+
+    let effective_model = body
+        .model
+        .clone()
+        .or_else(|| resolved_route.as_ref().map(|r| r.selected.model.clone()));
+
     let opts = StartIntentOptions {
-        repo_path: repo,
+        repo_path: repo.clone(),
         intent: effective_intent,
         agent_id: body.agent_id,
         auto_init_local: body.auto_init_local,
         max_turns: 24,
         run_project_tests: body.run_project_tests,
-        request_mode: body.request_mode,
+        request_mode: effective_request_mode,
         selection_context: body.selection_context,
         comparison_context: body.comparison_context,
         plan_approved: body.plan_approved,
@@ -681,11 +979,11 @@ async fn handle_submit_intent(
         expected_base: body.expected_base,
         path_scope: body.path_scope,
         intent_confirmed: body.intent_confirmed,
-        todo_id: validated_todo_id,
+        todo_id: effective_todo_id.clone(),
         cross_repo_preconditions: body.cross_repo_preconditions,
         resource_budget_cap: body.resource_budget_cap,
         tool_discovery_policy: None,
-        orchestration_envelope: body.orchestration_envelope,
+        orchestration_envelope: effective_orchestration_envelope,
         resolved_route: resolved_route.clone(),
     };
     let mut detail = if body.synchronous {
@@ -712,12 +1010,14 @@ async fn handle_submit_intent(
         detail.usage_posture = Some(posture.clone());
     }
 
-    if has_orchestration_envelope {
+    let final_payload = if has_orchestration_envelope || estate_decision_opt.is_some() {
         let mut resp = serde_json::json!({
             "schema_version": lifecycle.schema_version,
             "run_id": lifecycle.run_id,
             "state": lifecycle.state,
             "summary": lifecycle.summary,
+            "correlation_id": correlation_id,
+            "idempotency_key": idempotency_key,
             "effective_route": lifecycle.effective_route,
             "route_resolution": lifecycle.route_resolution,
             "usage_posture": lifecycle.usage_posture,
@@ -729,28 +1029,70 @@ async fn handle_submit_intent(
         {
             obj.insert("question".to_string(), serde_json::Value::String(q));
         }
-        return Ok((StatusCode::CREATED, Json(resp)));
+        if let Some(ref estate) = estate_decision_opt
+            && let Some(obj) = resp.as_object_mut()
+        {
+            obj.insert(
+                "estate_routing".to_string(),
+                serde_json::to_value(estate).unwrap_or_default(),
+            );
+            if let Some(ref thread) = estate.orchestration_thread {
+                obj.insert(
+                    "orchestration_thread".to_string(),
+                    serde_json::Value::String(thread.clone()),
+                );
+            }
+        }
+        resp
+    } else {
+        let mut payload = serde_json::to_value(&detail).unwrap_or_default();
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert(
+                "run_id".to_string(),
+                serde_json::Value::String(lifecycle.run_id.clone()),
+            );
+            obj.insert(
+                "state".to_string(),
+                serde_json::Value::String(lifecycle.state.as_str().to_string()),
+            );
+            obj.insert(
+                "lifecycle_summary".to_string(),
+                serde_json::Value::String(lifecycle.summary.clone()),
+            );
+            obj.insert(
+                "correlation_id".to_string(),
+                serde_json::Value::String(correlation_id.clone()),
+            );
+            obj.insert(
+                "idempotency_key".to_string(),
+                serde_json::Value::String(idempotency_key.clone()),
+            );
+            if let Some(q) = lifecycle.question {
+                obj.insert("question".to_string(), serde_json::Value::String(q));
+            }
+        }
+        payload
+    };
+
+    // Record idempotent dispatch ONLY when the run did not fail due to provider/route outage.
+    if body.idempotency_key.is_some()
+        && detail.summary.state != crate::host_contract::HostRunState::Failed
+        && let Ok(mut guard) = state.estate_idempotency.lock()
+    {
+        guard.record(EstateDispatchRecord {
+            correlation_id,
+            idempotency_key,
+            run_id: detail.summary.run_id.clone(),
+            repo_path: repo.to_string_lossy().to_string(),
+            todo_id: detail.summary.todo_id.clone().or(effective_todo_id),
+            orchestration_thread: estate_decision_opt
+                .as_ref()
+                .and_then(|d| d.orchestration_thread.clone()),
+            payload: final_payload.clone(),
+        });
     }
 
-    let mut payload = serde_json::to_value(&detail).unwrap_or_default();
-    if let Some(obj) = payload.as_object_mut() {
-        obj.insert(
-            "run_id".to_string(),
-            serde_json::Value::String(lifecycle.run_id.clone()),
-        );
-        obj.insert(
-            "state".to_string(),
-            serde_json::Value::String(lifecycle.state.as_str().to_string()),
-        );
-        obj.insert(
-            "lifecycle_summary".to_string(),
-            serde_json::Value::String(lifecycle.summary.clone()),
-        );
-        if let Some(q) = lifecycle.question {
-            obj.insert("question".to_string(), serde_json::Value::String(q));
-        }
-    }
-    Ok((StatusCode::CREATED, Json(payload)))
+    Ok((StatusCode::CREATED, Json(final_payload)))
 }
 
 async fn handle_explain(

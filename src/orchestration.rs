@@ -11,6 +11,7 @@
 
 use crate::host_contract::{HostRunState, RunDetail, redact_secrets};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -18,6 +19,9 @@ use thiserror::Error;
 
 pub const ORCHESTRATION_ENVELOPE_SCHEMA_V1: &str = "darkmatter.orchestration_envelope.v1";
 pub const CONCISE_LIFECYCLE_SCHEMA_V1: &str = "darkmatter.lifecycle_card.v1";
+pub const ESTATE_ROUTING_SCHEMA_V1: &str = "darkmatter.estate_routing.v1";
+pub const THREAD_ZERO_ID: &str = "thread_0";
+pub const MAX_ESTATE_IDEMPOTENCY_ENTRIES: usize = 512;
 
 /// Canonical harness lineup supported across Darkmatter, Amnion, and Pincher.
 ///
@@ -120,6 +124,10 @@ pub enum RoutingConfigError {
     InvalidEnvelope(String),
     #[error("all configured harness routes are unavailable ({} attempts)", attempts.len())]
     AllRoutesUnavailable { attempts: Vec<RouteFailoverAttempt> },
+    #[error("unauthorized repository scope `{repo}`: {reason}")]
+    UnauthorizedScope { repo: String, reason: String },
+    #[error("estate cross-workstream orchestration (Thread 0) is unsupported: {reason}")]
+    ThreadZeroUnsupported { reason: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1149,5 +1157,962 @@ impl ConciseLifecycleResponse {
             route_resolution: resolved.cloned(),
             usage_posture,
         }
+    }
+}
+
+/// Active governed workstream (Decapod todo / Pincher run) inside an authorized repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveWorkstreamRef {
+    pub repo_id: String,
+    pub todo_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
+}
+
+/// Authorized repository entry from the host/server inventory (`--allowed-repo` / Decapod estate).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorizedRepoEntry {
+    pub repo_id: String,
+    pub repo_path: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_todos: Vec<ActiveWorkstreamRef>,
+    #[serde(default = "default_true_bool")]
+    pub supports_thread_zero: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<AgentRoutingConfig>,
+}
+
+impl AuthorizedRepoEntry {
+    pub fn matches_hint(&self, raw_hint: &str) -> bool {
+        let hint = raw_hint.trim();
+        if hint.is_empty() {
+            return false;
+        }
+        if self.repo_id.eq_ignore_ascii_case(hint) || self.repo_path == hint {
+            return true;
+        }
+        if let Ok(canon_hint) = fs::canonicalize(Path::new(hint))
+            && let Ok(canon_self) = fs::canonicalize(Path::new(&self.repo_path))
+            && canon_hint == canon_self
+        {
+            return true;
+        }
+        self.aliases.iter().any(|a| a.eq_ignore_ascii_case(hint))
+    }
+}
+
+/// Structured intent scope classification distinguishing read-only inquiry,
+/// new governed work, steering existing governed work, and multi-workstream coordination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntentScopeKind {
+    ReadOnlyInquiry,
+    #[default]
+    NewGovernedTodo,
+    SteerExistingTodo,
+    MultiWorkstreamCoordination,
+}
+
+impl IntentScopeKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnlyInquiry => "read_only_inquiry",
+            Self::NewGovernedTodo => "new_governed_todo",
+            Self::SteerExistingTodo => "steer_existing_todo",
+            Self::MultiWorkstreamCoordination => "multi_workstream_coordination",
+        }
+    }
+}
+
+/// Estate-level routing disposition without a preselected repository (`#53`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstateRoutingDisposition {
+    ResolvedSingleRepo,
+    EstateThreadZero,
+    ReadOnlyInquiry,
+    SteerExistingWorkstream,
+    ClarificationRequired,
+    DeniedUnauthorizedScope,
+}
+
+impl EstateRoutingDisposition {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ResolvedSingleRepo => "resolved_single_repo",
+            Self::EstateThreadZero => "estate_thread_zero",
+            Self::ReadOnlyInquiry => "read_only_inquiry",
+            Self::SteerExistingWorkstream => "steer_existing_workstream",
+            Self::ClarificationRequired => "clarification_required",
+            Self::DeniedUnauthorizedScope => "denied_unauthorized_scope",
+        }
+    }
+}
+
+/// Structured estate-level routing request (zero keyword-scraping heuristics).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct EstateRoutingRequest {
+    pub user_prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preselected_repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidate_repo_hints: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_todo_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_scope_kind: Option<IntentScopeKind>,
+    #[serde(default)]
+    pub read_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+    #[serde(default = "default_true_bool")]
+    pub thread_zero_supported: bool,
+}
+
+/// Deterministic estate-level routing decision (`darkmatter.estate_routing.v1`, `#53`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EstateRoutingDecision {
+    pub schema_version: String,
+    pub disposition: EstateRoutingDisposition,
+    pub scope_kind: IntentScopeKind,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolved_repos: Vec<AuthorizedRepoEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_workstreams: Vec<ActiveWorkstreamRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestration_thread: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_route: Option<ResolvedRoute>,
+    pub correlation_id: String,
+    pub idempotency_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clarification_question: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidate_repos: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denial_reason: Option<String>,
+    pub admission_recheck_required: bool,
+    pub admitted_before_effect: bool,
+}
+
+impl EstateRoutingDecision {
+    /// Render bounded orientation text describing the estate routing decision
+    /// without altering or scraping the raw `user_prompt`.
+    pub fn to_bounded_orientation_text(&self) -> String {
+        let mut out = String::new();
+        out.push_str("=== ESTATE ROUTING DECISION (darkmatter.estate_routing.v1) ===\n");
+        out.push_str(&format!(
+            "Disposition: {} | Scope: {} | Correlation: {} | Idempotency: {}\n",
+            self.disposition.as_str(),
+            self.scope_kind.as_str(),
+            redact_secrets(&self.correlation_id),
+            redact_secrets(&self.idempotency_key),
+        ));
+        if let Some(ref thread) = self.orchestration_thread {
+            out.push_str(&format!("Orchestration Thread: {thread}\n"));
+        }
+        if !self.resolved_repos.is_empty() {
+            let repos: Vec<&str> = self
+                .resolved_repos
+                .iter()
+                .map(|r| r.repo_id.as_str())
+                .collect();
+            out.push_str(&format!("Authorized Target Repos: {}\n", repos.join(", ")));
+        }
+        if !self.target_workstreams.is_empty() {
+            out.push_str("Target Governed Workstreams:\n");
+            for ws in &self.target_workstreams {
+                out.push_str(&format!(
+                    "- repo={} todo={} run={:?} state={}\n",
+                    ws.repo_id, ws.todo_id, ws.run_id, ws.state
+                ));
+            }
+        }
+        out.push_str("=== END ESTATE ROUTING DECISION ===\n");
+        out
+    }
+}
+
+/// Live pre-effect admission & authorization recheck result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EstateAdmissionRecheck {
+    pub admitted: bool,
+    pub correlation_id: String,
+    pub idempotency_key: String,
+    pub verified_repos: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_route: Option<ResolvedRoute>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denial_reason: Option<String>,
+}
+
+/// Derive a stable correlation ID preserved across retries, failover, and agent replacement.
+pub fn derive_stable_correlation_id(
+    explicit: Option<&str>,
+    idempotency_key: Option<&str>,
+    prompt: &str,
+    scope_repos: &[String],
+) -> String {
+    if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return raw.to_string();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(b"pincher.estate.corr.v1|");
+    if let Some(key) = idempotency_key.map(str::trim).filter(|s| !s.is_empty()) {
+        hasher.update(key.as_bytes());
+    } else {
+        hasher.update(prompt.trim().as_bytes());
+    }
+    hasher.update(b"|");
+    let mut sorted_repos = scope_repos.to_vec();
+    sorted_repos.sort();
+    sorted_repos.dedup();
+    for repo in &sorted_repos {
+        hasher.update(repo.as_bytes());
+        hasher.update(b",");
+    }
+    let digest = format!("{:x}", hasher.finalize());
+    format!("corr_{}", &digest[..16])
+}
+
+/// Derive a stable idempotency key preventing duplicate execution across retries,
+/// failover, and agent replacement.
+pub fn derive_stable_idempotency_key(
+    explicit: Option<&str>,
+    correlation_id: &str,
+    scope_repos: &[String],
+    target_todo_id: Option<&str>,
+) -> String {
+    if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return raw.to_string();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(b"pincher.estate.idem.v1|");
+    hasher.update(correlation_id.trim().as_bytes());
+    hasher.update(b"|");
+    let mut sorted_repos = scope_repos.to_vec();
+    sorted_repos.sort();
+    sorted_repos.dedup();
+    for repo in &sorted_repos {
+        hasher.update(repo.as_bytes());
+        hasher.update(b",");
+    }
+    hasher.update(b"|");
+    if let Some(todo) = target_todo_id.map(str::trim).filter(|s| !s.is_empty()) {
+        hasher.update(todo.as_bytes());
+    }
+    let digest = format!("{:x}", hasher.finalize());
+    format!("idem_{}", &digest[..16])
+}
+
+/// Resolve an intent without a preselected repository (`repo == None`) or with an
+/// explicit repository against the authorized estate inventory (`#53`).
+///
+/// Architectural invariants:
+/// - **Zero keyword-scraping heuristics**: never parses English prose to guess repos.
+/// - **Zero arbitrary default repository**: multiple plausible authorized repos
+///   without explicit cross-repo intent or disambiguating todo/run reference MUST
+///   return `ClarificationRequired`.
+/// - **Fail closed on unauthorized scope**: any requested/hinted repo or todo outside
+///   `authorized_inventory` returns `DeniedUnauthorizedScope`.
+/// - **No new scheduler or governance authority**: delegates route failover to
+///   `resolve_route_with_failover` and cross-repo coordination to `Thread 0`.
+pub fn resolve_estate_routing(
+    req: &EstateRoutingRequest,
+    authorized_inventory: &[AuthorizedRepoEntry],
+    envelope: Option<&OrchestrationEnvelope>,
+    requested_model: Option<&str>,
+    provider_fallback_model: &str,
+    unavailable_harnesses: &BTreeMap<String, String>,
+) -> Result<EstateRoutingDecision, RoutingConfigError> {
+    if let Some(env) = envelope {
+        env.validate()?;
+    }
+    if req.user_prompt.trim().is_empty() {
+        return Err(RoutingConfigError::InvalidEnvelope(
+            "`user_prompt` must not be empty".to_string(),
+        ));
+    }
+
+    let mut scope_hints_for_id: Vec<String> = Vec::new();
+    if let Some(ref pre) = req.preselected_repo
+        && !pre.trim().is_empty()
+    {
+        scope_hints_for_id.push(pre.trim().to_string());
+    }
+    for hint in &req.candidate_repo_hints {
+        if !hint.trim().is_empty() {
+            scope_hints_for_id.push(hint.trim().to_string());
+        }
+    }
+
+    let make_ids = |resolved: &[AuthorizedRepoEntry], todo_opt: Option<&str>| -> (String, String) {
+        let repo_ids: Vec<String> = if !resolved.is_empty() {
+            resolved.iter().map(|r| r.repo_id.clone()).collect()
+        } else {
+            scope_hints_for_id.clone()
+        };
+        let corr = derive_stable_correlation_id(
+            req.correlation_id.as_deref(),
+            req.idempotency_key.as_deref(),
+            &req.user_prompt,
+            &repo_ids,
+        );
+        let idem = derive_stable_idempotency_key(
+            req.idempotency_key.as_deref(),
+            &corr,
+            &repo_ids,
+            todo_opt.or(req.target_todo_id.as_deref()),
+        );
+        (corr, idem)
+    };
+
+    let denied_decision = |reason: String, scope_kind: IntentScopeKind| -> EstateRoutingDecision {
+        let (correlation_id, idempotency_key) = make_ids(&[], None);
+        EstateRoutingDecision {
+            schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+            disposition: EstateRoutingDisposition::DeniedUnauthorizedScope,
+            scope_kind,
+            resolved_repos: Vec::new(),
+            target_workstreams: Vec::new(),
+            orchestration_thread: None,
+            resolved_route: None,
+            correlation_id,
+            idempotency_key,
+            clarification_question: None,
+            candidate_repos: Vec::new(),
+            denial_reason: Some(reason),
+            admission_recheck_required: true,
+            admitted_before_effect: false,
+        }
+    };
+
+    let effective_scope_kind =
+        if req.read_only || req.requested_scope_kind == Some(IntentScopeKind::ReadOnlyInquiry) {
+            IntentScopeKind::ReadOnlyInquiry
+        } else if let Some(explicit_kind) = req.requested_scope_kind {
+            explicit_kind
+        } else if req.target_todo_id.is_some() || req.target_run_id.is_some() {
+            IntentScopeKind::SteerExistingTodo
+        } else {
+            IntentScopeKind::NewGovernedTodo
+        };
+
+    if authorized_inventory.is_empty() {
+        return Ok(denied_decision(
+            "no authorized repositories are available in the estate inventory".to_string(),
+            effective_scope_kind,
+        ));
+    }
+
+    // 1. Preselected repository path: verify membership in authorized inventory.
+    if let Some(ref preselected) = req.preselected_repo
+        && !preselected.trim().is_empty()
+    {
+        let Some(entry) = authorized_inventory
+            .iter()
+            .find(|r| r.matches_hint(preselected))
+            .cloned()
+        else {
+            return Ok(denied_decision(
+                format!(
+                    "preselected repository `{}` is outside the authorized inventory",
+                    preselected.trim()
+                ),
+                effective_scope_kind,
+            ));
+        };
+        let resolved_route = if effective_scope_kind == IntentScopeKind::ReadOnlyInquiry {
+            resolve_route_with_failover(
+                entry.routing.as_ref(),
+                envelope,
+                requested_model,
+                provider_fallback_model,
+                unavailable_harnesses,
+            )
+            .ok()
+        } else {
+            Some(resolve_route_with_failover(
+                entry.routing.as_ref(),
+                envelope,
+                requested_model,
+                provider_fallback_model,
+                unavailable_harnesses,
+            )?)
+        };
+        let mut target_workstreams = Vec::new();
+        if let Some(ref todo) = req.target_todo_id
+            && let Some(ws) = entry.active_todos.iter().find(|w| w.todo_id == *todo)
+        {
+            target_workstreams.push(ws.clone());
+        } else if let Some(ref run) = req.target_run_id
+            && let Some(ws) = entry
+                .active_todos
+                .iter()
+                .find(|w| w.run_id.as_deref() == Some(run.as_str()))
+        {
+            target_workstreams.push(ws.clone());
+        }
+        let disposition = if effective_scope_kind == IntentScopeKind::ReadOnlyInquiry {
+            EstateRoutingDisposition::ReadOnlyInquiry
+        } else if !target_workstreams.is_empty()
+            || effective_scope_kind == IntentScopeKind::SteerExistingTodo
+        {
+            EstateRoutingDisposition::SteerExistingWorkstream
+        } else {
+            EstateRoutingDisposition::ResolvedSingleRepo
+        };
+        let (correlation_id, idempotency_key) = make_ids(
+            std::slice::from_ref(&entry),
+            target_workstreams.first().map(|w| w.todo_id.as_str()),
+        );
+        return Ok(EstateRoutingDecision {
+            schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+            disposition,
+            scope_kind: effective_scope_kind,
+            resolved_repos: vec![entry],
+            target_workstreams,
+            orchestration_thread: None,
+            resolved_route,
+            correlation_id,
+            idempotency_key,
+            clarification_question: None,
+            candidate_repos: Vec::new(),
+            denial_reason: None,
+            admission_recheck_required: true,
+            admitted_before_effect: false,
+        });
+    }
+
+    // 2. Estate-level (repo == None): check explicit existing-work target first.
+    if req.target_todo_id.is_some() || req.target_run_id.is_some() {
+        let mut matched: Vec<(AuthorizedRepoEntry, ActiveWorkstreamRef)> = Vec::new();
+        for repo in authorized_inventory {
+            for ws in &repo.active_todos {
+                let todo_match = req
+                    .target_todo_id
+                    .as_deref()
+                    .is_some_and(|t| ws.todo_id == t);
+                let run_match = req
+                    .target_run_id
+                    .as_deref()
+                    .is_some_and(|r| ws.run_id.as_deref() == Some(r));
+                if todo_match || run_match {
+                    matched.push((repo.clone(), ws.clone()));
+                }
+            }
+        }
+        // Also check recent_intents on envelope if not yet in active_todos.
+        if matched.is_empty()
+            && let Some(env) = envelope
+        {
+            for recent in &env.recent_intents {
+                let todo_match = req
+                    .target_todo_id
+                    .as_deref()
+                    .is_some_and(|t| recent.todo_id.as_deref() == Some(t));
+                let run_match = req
+                    .target_run_id
+                    .as_deref()
+                    .is_some_and(|r| recent.run_id.as_deref() == Some(r));
+                if todo_match || run_match {
+                    let Some(repo) = authorized_inventory
+                        .iter()
+                        .find(|r| r.matches_hint(&recent.repo_id))
+                        .cloned()
+                    else {
+                        return Ok(denied_decision(
+                            format!(
+                                "target workstream belongs to unauthorized repository `{}`",
+                                recent.repo_id
+                            ),
+                            IntentScopeKind::SteerExistingTodo,
+                        ));
+                    };
+                    matched.push((
+                        repo,
+                        ActiveWorkstreamRef {
+                            repo_id: recent.repo_id.clone(),
+                            todo_id: recent
+                                .todo_id
+                                .clone()
+                                .or_else(|| req.target_todo_id.clone())
+                                .unwrap_or_default(),
+                            run_id: recent.run_id.clone().or_else(|| req.target_run_id.clone()),
+                            title: recent.prompt.clone(),
+                            state: recent.state.clone(),
+                            worktree_path: recent.worktree_path.clone(),
+                            correlation_id: req.correlation_id.clone(),
+                        },
+                    ));
+                }
+            }
+        }
+
+        if matched.is_empty() {
+            // If an explicit candidate repo hint was also supplied and unauthorized, fail closed.
+            for hint in &req.candidate_repo_hints {
+                if !authorized_inventory.iter().any(|r| r.matches_hint(hint)) {
+                    return Ok(denied_decision(
+                        format!(
+                            "candidate repository `{hint}` is outside the authorized inventory"
+                        ),
+                        IntentScopeKind::SteerExistingTodo,
+                    ));
+                }
+            }
+            return Ok(denied_decision(
+                format!(
+                    "target workstream (todo={:?}, run={:?}) was not found in any authorized repository",
+                    req.target_todo_id, req.target_run_id
+                ),
+                IntentScopeKind::SteerExistingTodo,
+            ));
+        }
+
+        if matched.len() > 1 {
+            let candidate_repos: Vec<String> = matched
+                .iter()
+                .map(|(r, ws)| format!("{} ({})", r.repo_id, ws.todo_id))
+                .collect();
+            let (correlation_id, idempotency_key) = make_ids(&[], req.target_todo_id.as_deref());
+            return Ok(EstateRoutingDecision {
+                schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+                disposition: EstateRoutingDisposition::ClarificationRequired,
+                scope_kind: IntentScopeKind::SteerExistingTodo,
+                resolved_repos: Vec::new(),
+                target_workstreams: matched.into_iter().map(|(_, ws)| ws).collect(),
+                orchestration_thread: None,
+                resolved_route: None,
+                correlation_id,
+                idempotency_key,
+                clarification_question: Some(format!(
+                    "Multiple authorized workstreams match your target ({}). Which repository/todo should be steered?",
+                    candidate_repos.join(", ")
+                )),
+                candidate_repos,
+                denial_reason: None,
+                admission_recheck_required: true,
+                admitted_before_effect: false,
+            });
+        }
+
+        let (repo, ws) = matched.remove(0);
+        let resolved_route = resolve_route_with_failover(
+            repo.routing.as_ref(),
+            envelope,
+            requested_model,
+            provider_fallback_model,
+            unavailable_harnesses,
+        )?;
+        let (correlation_id, idempotency_key) =
+            make_ids(std::slice::from_ref(&repo), Some(&ws.todo_id));
+        return Ok(EstateRoutingDecision {
+            schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+            disposition: EstateRoutingDisposition::SteerExistingWorkstream,
+            scope_kind: IntentScopeKind::SteerExistingTodo,
+            resolved_repos: vec![repo],
+            target_workstreams: vec![ws],
+            orchestration_thread: None,
+            resolved_route: Some(resolved_route),
+            correlation_id,
+            idempotency_key,
+            clarification_question: None,
+            candidate_repos: Vec::new(),
+            denial_reason: None,
+            admission_recheck_required: true,
+            admitted_before_effect: false,
+        });
+    }
+
+    // 3. Gather explicit structured repo hints (from request or envelope.repo_id).
+    let mut raw_hints: Vec<String> = req
+        .candidate_repo_hints
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if raw_hints.is_empty()
+        && let Some(env) = envelope
+        && !env.repo_id.trim().is_empty()
+    {
+        raw_hints.push(env.repo_id.trim().to_string());
+    }
+
+    // Fail closed if ANY hinted repo is outside authorized_inventory.
+    let mut resolved_repos: Vec<AuthorizedRepoEntry> = Vec::new();
+    let mut seen_repo_paths: BTreeSet<String> = BTreeSet::new();
+    for hint in &raw_hints {
+        let Some(entry) = authorized_inventory
+            .iter()
+            .find(|r| r.matches_hint(hint))
+            .cloned()
+        else {
+            return Ok(denied_decision(
+                format!("candidate repository `{hint}` is outside the authorized inventory"),
+                effective_scope_kind,
+            ));
+        };
+        if seen_repo_paths.insert(entry.repo_path.clone()) {
+            resolved_repos.push(entry);
+        }
+    }
+
+    // 4. If no explicit hints, inspect authorized inventory cardinality (never pick an arbitrary default).
+    if resolved_repos.is_empty() {
+        if authorized_inventory.len() == 1 {
+            resolved_repos.push(authorized_inventory[0].clone());
+        } else if effective_scope_kind == IntentScopeKind::MultiWorkstreamCoordination
+            || effective_scope_kind == IntentScopeKind::ReadOnlyInquiry
+        {
+            resolved_repos = authorized_inventory.to_vec();
+        } else {
+            let candidate_repos: Vec<String> = authorized_inventory
+                .iter()
+                .map(|r| r.repo_id.clone())
+                .collect();
+            let (correlation_id, idempotency_key) = make_ids(&[], None);
+            return Ok(EstateRoutingDecision {
+                schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+                disposition: EstateRoutingDisposition::ClarificationRequired,
+                scope_kind: effective_scope_kind,
+                resolved_repos: Vec::new(),
+                target_workstreams: Vec::new(),
+                orchestration_thread: None,
+                resolved_route: None,
+                correlation_id,
+                idempotency_key,
+                clarification_question: Some(format!(
+                    "No repository was preselected and multiple authorized repositories are available ({}). Which repository or cross-repo scope should this task target?",
+                    candidate_repos.join(", ")
+                )),
+                candidate_repos,
+                denial_reason: None,
+                admission_recheck_required: true,
+                admitted_before_effect: false,
+            });
+        }
+    }
+
+    // 5. Multiple resolved repos: require explicit cross-repo coordination or read-only inquiry;
+    //    otherwise clarify material ambiguity without picking an arbitrary default.
+    if resolved_repos.len() > 1 {
+        if effective_scope_kind == IntentScopeKind::ReadOnlyInquiry {
+            let (correlation_id, idempotency_key) = make_ids(&resolved_repos, None);
+            let target_workstreams: Vec<ActiveWorkstreamRef> = resolved_repos
+                .iter()
+                .flat_map(|r| r.active_todos.iter().cloned())
+                .collect();
+            return Ok(EstateRoutingDecision {
+                schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+                disposition: EstateRoutingDisposition::ReadOnlyInquiry,
+                scope_kind: IntentScopeKind::ReadOnlyInquiry,
+                resolved_repos,
+                target_workstreams,
+                orchestration_thread: req
+                    .thread_zero_supported
+                    .then(|| THREAD_ZERO_ID.to_string()),
+                resolved_route: None,
+                correlation_id,
+                idempotency_key,
+                clarification_question: None,
+                candidate_repos: Vec::new(),
+                denial_reason: None,
+                admission_recheck_required: true,
+                admitted_before_effect: false,
+            });
+        }
+
+        if effective_scope_kind == IntentScopeKind::MultiWorkstreamCoordination {
+            let all_support_t0 =
+                req.thread_zero_supported && resolved_repos.iter().all(|r| r.supports_thread_zero);
+            if !all_support_t0 {
+                return Err(RoutingConfigError::ThreadZeroUnsupported {
+                    reason: "one or more target repositories do not support Thread 0 cross-workstream orchestration".to_string(),
+                });
+            }
+            let primary_routing = resolved_repos.iter().find_map(|r| r.routing.as_ref());
+            let resolved_route = resolve_route_with_failover(
+                primary_routing,
+                envelope,
+                requested_model,
+                provider_fallback_model,
+                unavailable_harnesses,
+            )?;
+            let target_workstreams: Vec<ActiveWorkstreamRef> = resolved_repos
+                .iter()
+                .flat_map(|r| r.active_todos.iter().cloned())
+                .collect();
+            let (correlation_id, idempotency_key) = make_ids(&resolved_repos, None);
+            return Ok(EstateRoutingDecision {
+                schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+                disposition: EstateRoutingDisposition::EstateThreadZero,
+                scope_kind: IntentScopeKind::MultiWorkstreamCoordination,
+                resolved_repos,
+                target_workstreams,
+                orchestration_thread: Some(THREAD_ZERO_ID.to_string()),
+                resolved_route: Some(resolved_route),
+                correlation_id,
+                idempotency_key,
+                clarification_question: None,
+                candidate_repos: Vec::new(),
+                denial_reason: None,
+                admission_recheck_required: true,
+                admitted_before_effect: false,
+            });
+        }
+
+        let candidate_repos: Vec<String> =
+            resolved_repos.iter().map(|r| r.repo_id.clone()).collect();
+        let (correlation_id, idempotency_key) = make_ids(&[], None);
+        return Ok(EstateRoutingDecision {
+            schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+            disposition: EstateRoutingDisposition::ClarificationRequired,
+            scope_kind: effective_scope_kind,
+            resolved_repos: Vec::new(),
+            target_workstreams: Vec::new(),
+            orchestration_thread: None,
+            resolved_route: None,
+            correlation_id,
+            idempotency_key,
+            clarification_question: Some(format!(
+                "Multiple candidate repositories ({}) match this request. Confirm whether to target one specific repository or coordinate across all of them.",
+                candidate_repos.join(", ")
+            )),
+            candidate_repos,
+            denial_reason: None,
+            admission_recheck_required: true,
+            admitted_before_effect: false,
+        });
+    }
+
+    // 6. Unambiguous single authorized repository resolved.
+    let single = resolved_repos.remove(0);
+    if effective_scope_kind == IntentScopeKind::ReadOnlyInquiry {
+        let resolved_route = resolve_route_with_failover(
+            single.routing.as_ref(),
+            envelope,
+            requested_model,
+            provider_fallback_model,
+            unavailable_harnesses,
+        )
+        .ok();
+        let (correlation_id, idempotency_key) = make_ids(std::slice::from_ref(&single), None);
+        return Ok(EstateRoutingDecision {
+            schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+            disposition: EstateRoutingDisposition::ReadOnlyInquiry,
+            scope_kind: IntentScopeKind::ReadOnlyInquiry,
+            resolved_repos: vec![single],
+            target_workstreams: Vec::new(),
+            orchestration_thread: None,
+            resolved_route,
+            correlation_id,
+            idempotency_key,
+            clarification_question: None,
+            candidate_repos: Vec::new(),
+            denial_reason: None,
+            admission_recheck_required: true,
+            admitted_before_effect: false,
+        });
+    }
+
+    let resolved_route = resolve_route_with_failover(
+        single.routing.as_ref(),
+        envelope,
+        requested_model,
+        provider_fallback_model,
+        unavailable_harnesses,
+    )?;
+    let (disposition, thread) = if effective_scope_kind
+        == IntentScopeKind::MultiWorkstreamCoordination
+        && req.thread_zero_supported
+        && single.supports_thread_zero
+    {
+        (
+            EstateRoutingDisposition::EstateThreadZero,
+            Some(THREAD_ZERO_ID.to_string()),
+        )
+    } else {
+        (EstateRoutingDisposition::ResolvedSingleRepo, None)
+    };
+    let target_workstreams = if disposition == EstateRoutingDisposition::EstateThreadZero {
+        single.active_todos.clone()
+    } else {
+        Vec::new()
+    };
+    let (correlation_id, idempotency_key) = make_ids(std::slice::from_ref(&single), None);
+    Ok(EstateRoutingDecision {
+        schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+        disposition,
+        scope_kind: effective_scope_kind,
+        resolved_repos: vec![single],
+        target_workstreams,
+        orchestration_thread: thread,
+        resolved_route: Some(resolved_route),
+        correlation_id,
+        idempotency_key,
+        clarification_question: None,
+        candidate_repos: Vec::new(),
+        denial_reason: None,
+        admission_recheck_required: true,
+        admitted_before_effect: false,
+    })
+}
+
+/// Re-verify live authorization, inventory membership, and route availability
+/// immediately before any mutating effect or dispatch (`#53`).
+///
+/// Fails closed if any previously resolved repository has been revoked from the
+/// authorized inventory, or if all routes are unavailable at effect time.
+pub fn recheck_estate_admission(
+    decision: &mut EstateRoutingDecision,
+    live_authorized_inventory: &[AuthorizedRepoEntry],
+    envelope: Option<&OrchestrationEnvelope>,
+    requested_model: Option<&str>,
+    provider_fallback_model: &str,
+    live_unavailable_harnesses: &BTreeMap<String, String>,
+) -> Result<EstateAdmissionRecheck, RoutingConfigError> {
+    if matches!(
+        decision.disposition,
+        EstateRoutingDisposition::DeniedUnauthorizedScope
+            | EstateRoutingDisposition::ClarificationRequired
+    ) {
+        decision.admitted_before_effect = false;
+        return Ok(EstateAdmissionRecheck {
+            admitted: false,
+            correlation_id: decision.correlation_id.clone(),
+            idempotency_key: decision.idempotency_key.clone(),
+            verified_repos: Vec::new(),
+            effective_route: None,
+            denial_reason: decision.denial_reason.clone().or_else(|| {
+                decision
+                    .clarification_question
+                    .clone()
+                    .or_else(|| Some("routing decision is not executable".to_string()))
+            }),
+        });
+    }
+
+    let mut verified_repos = Vec::new();
+    let mut refreshed_entries = Vec::new();
+    for resolved in &decision.resolved_repos {
+        let Some(live_entry) = live_authorized_inventory
+            .iter()
+            .find(|live| {
+                live.matches_hint(&resolved.repo_path) || live.matches_hint(&resolved.repo_id)
+            })
+            .cloned()
+        else {
+            let reason = format!(
+                "repository `{}` is no longer present in the live authorized inventory at admission recheck",
+                resolved.repo_id
+            );
+            decision.disposition = EstateRoutingDisposition::DeniedUnauthorizedScope;
+            decision.admitted_before_effect = false;
+            decision.denial_reason = Some(reason.clone());
+            return Err(RoutingConfigError::UnauthorizedScope {
+                repo: resolved.repo_id.clone(),
+                reason,
+            });
+        };
+        verified_repos.push(live_entry.repo_id.clone());
+        refreshed_entries.push(live_entry);
+    }
+
+    if verified_repos.is_empty() {
+        let reason = "no authorized target repositories remain at admission recheck".to_string();
+        decision.disposition = EstateRoutingDisposition::DeniedUnauthorizedScope;
+        decision.admitted_before_effect = false;
+        decision.denial_reason = Some(reason.clone());
+        return Err(RoutingConfigError::UnauthorizedScope {
+            repo: "<none>".to_string(),
+            reason,
+        });
+    }
+
+    let effective_route = if decision.disposition == EstateRoutingDisposition::ReadOnlyInquiry {
+        let primary_routing = refreshed_entries.iter().find_map(|r| r.routing.as_ref());
+        resolve_route_with_failover(
+            primary_routing,
+            envelope,
+            requested_model,
+            provider_fallback_model,
+            live_unavailable_harnesses,
+        )
+        .ok()
+    } else {
+        let primary_routing = refreshed_entries.iter().find_map(|r| r.routing.as_ref());
+        Some(resolve_route_with_failover(
+            primary_routing,
+            envelope,
+            requested_model,
+            provider_fallback_model,
+            live_unavailable_harnesses,
+        )?)
+    };
+
+    decision.resolved_repos = refreshed_entries;
+    decision.resolved_route = effective_route.clone();
+    decision.admitted_before_effect = true;
+
+    Ok(EstateAdmissionRecheck {
+        admitted: true,
+        correlation_id: decision.correlation_id.clone(),
+        idempotency_key: decision.idempotency_key.clone(),
+        verified_repos,
+        effective_route,
+        denial_reason: None,
+    })
+}
+
+/// Recorded successful dispatch entry for idempotent replay across retries,
+/// failover, and agent replacement. Failed/disconnected dispatches are NEVER
+/// inserted so no fabricated acknowledgments can be replayed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EstateDispatchRecord {
+    pub correlation_id: String,
+    pub idempotency_key: String,
+    pub run_id: String,
+    pub repo_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todo_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestration_thread: Option<String>,
+    pub payload: serde_json::Value,
+}
+
+/// Bounded in-memory idempotency cache preventing duplicate execution across
+/// retries, failover, and agent replacement.
+#[derive(Debug, Default)]
+pub struct EstateDispatchIdempotencyCache {
+    entries: BTreeMap<String, EstateDispatchRecord>,
+}
+
+impl EstateDispatchIdempotencyCache {
+    pub fn get(&self, idempotency_key: &str) -> Option<&EstateDispatchRecord> {
+        self.entries.get(idempotency_key)
+    }
+
+    pub fn record(&mut self, rec: EstateDispatchRecord) {
+        if self.entries.len() >= MAX_ESTATE_IDEMPOTENCY_ENTRIES
+            && let Some(first_key) = self.entries.keys().next().cloned()
+        {
+            self.entries.remove(&first_key);
+        }
+        self.entries.insert(rec.idempotency_key.clone(), rec);
     }
 }
