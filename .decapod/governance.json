@@ -140,6 +140,11 @@
       "id": "cp-v0-4-0-release",
       "summary": "Bump Pincher to v0.4.0, add publish-crates.yml workflow, update living specs, and refresh Decapod v0.194.2 governance surfaces",
       "input_digest": "sha256:355ffc75037bf8d2a6d846eeca09662d18c0b12c85a198160af666df466c840d"
+    },
+    {
+      "id": "cp-v0-4-0-reconcile",
+      "summary": "Reconcile repo.pr-readiness.v1 source_coverage (ci_only publish-crates.yml) and reviewed_sources_digest / reviewed_commands_digest",
+      "input_digest": "sha256:6454eb4d2a266e8b98850200271901a3b47d911993a4074d3ab8c183c60021fd"
     }
   ],
   "intents": {
@@ -185,7 +190,7 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Updated Architecture Direction and Deployment Topology for Pincher v0.4.0 covering all cumulative features since v0.3.2, crates.io publish-crates.yml workflow, frozen decapod=0.185.0 kernel, and Decapod v0.194.2 governance baseline.",
           "reviewed_code_fingerprint": "d771387a9e92c1f23258162062ed6d925f83dc3744e71813fb7c1ac450d9b80a",
-          "reviewed_diff_fingerprint": "e555af4493c389012d688453bd8f1e96789e297e91567782fec20f4e795d743b",
+          "reviewed_diff_fingerprint": "4ee177e6bd0ef0c6499efdc2fbaa10230f10f302e12989f900b3e41231996865",
           "spec_material_hash": "1e392b3018f5b330fb3b8735a06fe635f59b46f632b24744f3e53e581b121732"
         },
         {
@@ -193,7 +198,7 @@
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Updated Interfaces CLI version output and Release/Packaging baseline for Pincher v0.4.0 including .github/workflows/publish-crates.yml and Decapod v0.194.2 governance alignment.",
           "reviewed_code_fingerprint": "d771387a9e92c1f23258162062ed6d925f83dc3744e71813fb7c1ac450d9b80a",
-          "reviewed_diff_fingerprint": "e555af4493c389012d688453bd8f1e96789e297e91567782fec20f4e795d743b",
+          "reviewed_diff_fingerprint": "4ee177e6bd0ef0c6499efdc2fbaa10230f10f302e12989f900b3e41231996865",
           "spec_material_hash": "3114fafe0883fdec29de130b8e3a3cf109d51b4f9d1389e3610b2be9f44d136a"
         },
         {
@@ -201,7 +206,7 @@
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Updated Operations Build, Packaging & Runtime Model for Pincher v0.4.0, locked cargo package verification, and automated crates.io publishing via .github/workflows/publish-crates.yml.",
           "reviewed_code_fingerprint": "d771387a9e92c1f23258162062ed6d925f83dc3744e71813fb7c1ac450d9b80a",
-          "reviewed_diff_fingerprint": "e555af4493c389012d688453bd8f1e96789e297e91567782fec20f4e795d743b",
+          "reviewed_diff_fingerprint": "4ee177e6bd0ef0c6499efdc2fbaa10230f10f302e12989f900b3e41231996865",
           "spec_material_hash": "d7a6693fe8449bdb9b4a22aae545aaf9e390e90b5ad07a3cd84ff8b90cc5238b"
         },
         {
@@ -209,7 +214,7 @@
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Pincher v0.4.0 is a release cut with zero runtime security-model or dependency changes (decapod=0.185.0 preserved intact) and publish-crates.yml uses least-privilege permissions: contents: read with org-level CARGO_REGISTRY_TOKEN.",
           "reviewed_code_fingerprint": "d771387a9e92c1f23258162062ed6d925f83dc3744e71813fb7c1ac450d9b80a",
-          "reviewed_diff_fingerprint": "e555af4493c389012d688453bd8f1e96789e297e91567782fec20f4e795d743b",
+          "reviewed_diff_fingerprint": "4ee177e6bd0ef0c6499efdc2fbaa10230f10f302e12989f900b3e41231996865",
           "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
@@ -221,13 +226,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797676953Z"
+      "updated_at": "1797677159Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:259cdbf9e4b3b0aef63c800c4052e0ae8ef30e676ed91fac59990c36e17abb45",
+      "artifact_hash": "sha256:4dbc2c28708c8c7bce0b81aee535388b8710e24afc787f37c0939131be054371",
       "checks": [
         {
           "name": "cargo-package-locked",
@@ -259,10 +264,17 @@
             "intent_id": "intent:change_01MA6X7E559JABPNC1RFS4Z14N",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MA6X7E8JDQD8GWSMZTXF808K",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MA6X7E559JABPNC1RFS4Z14N",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MA6X7E8JDQD8GWSMZTXF808K": {
@@ -299,6 +311,19 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:5",
+                "observations": [
+                  ".decapod/config.toml"
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
@@ -319,6 +344,7 @@
       ],
       "intent_id": "intent:change_01MA6X7E559JABPNC1RFS4Z14N",
       "modified_files": [
+        ".decapod/config.toml",
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
