@@ -44,7 +44,7 @@ args = ["test"]
 required = true
 
 [proof.repository_contract]
-reviewed_commands_digest = "sha256:a3838b54221405f8666c39663cda45d9bdf8cd350aef6beafed20bc3d44c28c5"
+reviewed_commands_digest = "sha256:13a51f48f3173387d40a66656666f5ea18c079b2e32d43ef34a81a576fc52080"
 
 [proof.repository_contract.executions.cargo-fmt]
 directory = "."
@@ -153,9 +153,14 @@ sh_bin = "/bin/sh"
 commands = ["cargo-clippy", "cargo-fmt", "cargo-test"]
 source = ".github/workflows/decapod-validate.yml"
 
+[[proof.repository_contract.source_coverage]]
+ci_only = true
+reason = "Tag/dispatch-only crates.io release publication requiring org-level CARGO_REGISTRY_TOKEN secret; local packaging is verified via cargo package --locked."
+source = ".github/workflows/publish-crates.yml"
+
 [proof.required_profile]
 id = "repo.pr-readiness.v1"
-reviewed_sources_digest = "sha256:a99e934e76f0033f570891cfaea84f600ed3e11bd7d37920021fe07f0c28b575"
+reviewed_sources_digest = "sha256:65d9dbc786de66a7175fdbf74c8e7b31df6dbb5aa6822dd676343a6703cb7e94"
 
 [repo]
 architecture_direction = "Pincher is the Rust-first prompt actor and complete agent runtime between Amnion and Decapod. Amnion is the user-facing host: it accepts chat intent and presents Pincher events. Pincher owns prompt and context construction, model API orchestration, inference, tool and function calling, the agent loop, patch planning and application, typed state and event emission, deterministic request/retry/idempotency envelopes, multi-agent coordination, and automatic Decapod trigger and RPC integration. Decapod is a governed control-plane dependency that validates, authorizes, and records Pincher actions; Pincher is not merely a Decapod client. Keep Amnion’s UI and transport concerns thin while keeping governance decisions in Decapod."

@@ -1,7 +1,7 @@
 # Architecture
 
 ## Direction
-Pincher (`v0.3.2`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod = "=0.185.0"`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` against the exact same separately installed `decapod v0.185.0` binary for strict CLI/RPC transport parity (`#18`), session-native autonomous engineering without mandatory human approvals (`#28`), independent Cloud/signed-receipt decision consumption + autonomous Decapod recovery (`#19`, `#2294`), and authoritative approval resume / cooperative cancellation / bounded retry / poison quarantine / idempotency (`#8`, PR `#24`) with zero fallback to native, governed under the released Decapod `v0.185.0` baseline.
+Pincher (`v0.4.0`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod = "=0.185.0"`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` and `ProcessDecapodControlPlane` against external `decapod` binaries for strict CLI/RPC transport parity (`#7`, `#12`, `#18`), session-native autonomous engineering without mandatory human approvals (`#28`), bounded intents, hosted/local classification, paired comparison turns, evidence-directed progress/renewal, and todo binding (`#30`, `#31`, `#32`, `#33`, `#37`), Inquisition capsules, SDLC freshness, cross-repo preconditions, zero-transcript handoffs, exact-integer metering, and egress/PII guards (`#40`, `#42`), governed delivery/remediation/sidecar, autonomous maintenance fleet, and formal CEGIS/benchmarking (`#41`, `#43`, `#44`), concurrent tool action identity (`#48`), and intelligence-first `[agent.routing]` failover and concise lifecycle (`#51`), governed under the released Decapod `v0.194.2` baseline.
 
 ## Current Facts
 - Compiles `decapod_kernel` `v0.185.0` natively via Cargo without requiring an external `decapod` executable on `PATH`, and dispatches supervised `DECAPOD_VALIDATE_WORKER=1` (forwarding `DECAPOD_VALIDATE_ACTOR`), `DECAPOD_KERNEL_SUBCOMMAND=1`, and `__project-check-worker` invocations in `src/main.rs` directly to `decapod_kernel::run()` for multi-actor validation and `govern plan review-spec` isolation without process-global env mutation.
@@ -64,7 +64,7 @@ Independent non-native harnesses consume the exact same Decapod process CLI/RPC 
 - Tokio async runtime managing concurrent per-repo runs with per-run `AtomicBool` cooperative cancellation, broadcast SSE fan-out, deterministic `CancellationToken` race handling in `src/governed_run.rs`, and graceful `SIGINT`/`SIGTERM` shutdown cancelling active runs cleanly without downgrading terminal `Ready`/`Failed`/`HandedOff` authority.
 
 ## Deployment Topology
-- Ships `v0.3.2` both as a standalone Rust binary/crate (`cargo build --release --locked`, `aarch64-apple-darwin` release asset `pincher` + `pincher-v0.3.2-darwin-arm64.sha256`) and as a version-pinned, SHA-256-verified executable embedded inside Darkmatter (`internal/bundle/`), with repository governance entrypoints and managed Dockerfile pinned to released Decapod `v0.185.0`.
+- Ships `v0.4.0` as a standalone Rust crate on crates.io (automated via `.github/workflows/publish-crates.yml` running `cargo publish --locked` on `v*` tags and `workflow_dispatch`), as a standalone Rust binary (`cargo build --release --locked`, `aarch64-apple-darwin` GitHub Release asset `pincher` + `pincher-v0.4.0-darwin-arm64.sha256`), and as a version-pinned, SHA-256-verified executable embedded inside Darkmatter (`internal/bundle/`), with compiled-in `decapod = "=0.185.0"` and repository governance entrypoints and managed Dockerfile pinned to released Decapod `v0.194.2`.
 
 ## Data and Contracts
 - `pincher.host.v1` JSONL/SSE envelopes (`src/host_contract.rs`), `pincher.governed-run` v1.0.0 engine (`src/governed_run.rs`), `decapod.adapter-envelopes.v1` codecs & compatibility matrix (`src/adapter_envelopes.rs`), 11 shared host fixtures (`fixtures/host_contract_v1/`), 7 versioned Decapod control-plane envelope fixture suites (`fixtures/decapod_envelopes_v0_180_4/`), and 0600 user-scoped `~/.config/pincher/provider.json`.
@@ -119,7 +119,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `eda1b2de3f55aafc1530d65d0b6416e4a9ad9895d5bef8b04ee52a5f8fa18467`
-- Significant implementation surfaces: `.github/` (1 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (32 files), `tests/` (22 files)
+- Repository signal fingerprint: `d771387a9e92c1f23258162062ed6d925f83dc3744e71813fb7c1ac450d9b80a`
+- Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (32 files), `tests/` (22 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
