@@ -129,6 +129,11 @@
       "id": "cp_issue58_dispatch_target",
       "summary": "Implement #58 unmistakable active dispatch target identity, composition target binding with draft preservation, identical-repo disambiguation, persisted DispatchReceipt cold-resume idempotency, and comprehensive integration tests.",
       "input_digest": "sha256:937057ae880e166405c0ec36e6db4b99540ac802b82863f1e8ce8151ff464649"
+    },
+    {
+      "id": "cp_issue58_dispatch_target_v2",
+      "summary": "Refresh release-bound Decapod 0.199.0 entrypoints, memoria gitignore rules, approved plan, and specs manifest for #58.",
+      "input_digest": "sha256:7b7774c17c89777e0558ff2efc03c67a54b4c81bc4d764370cb8dd8046219d16"
     }
   ],
   "intents": {
@@ -202,7 +207,7 @@
           "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
-      "state": "DRAFT",
+      "state": "APPROVED",
       "stop_conditions": [],
       "title": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
       "todo_ids": [
@@ -210,7 +215,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797978065Z"
+      "updated_at": "1797978415Z"
     },
     "trajectory": {
       "active_boundaries": [
