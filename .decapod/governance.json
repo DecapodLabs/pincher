@@ -134,6 +134,11 @@
       "id": "cp_issue58_dispatch_target_v2",
       "summary": "Refresh release-bound Decapod 0.199.0 entrypoints, memoria gitignore rules, approved plan, and specs manifest for #58.",
       "input_digest": "sha256:7b7774c17c89777e0558ff2efc03c67a54b4c81bc4d764370cb8dd8046219d16"
+    },
+    {
+      "id": "cp_issue58_dispatch_target_v3",
+      "summary": "Reconcile spec reviews for current branch diff fingerprint after Decapod 0.199.0 entrypoint refresh.",
+      "input_digest": "sha256:7fa02385e9dd9904453ca5512b26d5924290210619d64877b9564f444e1df250"
     }
   ],
   "intents": {
@@ -179,7 +184,7 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Updated architecture risks and mitigations for #58 active dispatch target identity, composition target binding, identical-repo disambiguation, and persisted DispatchReceipt cold-resume idempotency.",
           "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
-          "reviewed_diff_fingerprint": "d1c764bc2362b8888986fc89d45d894071b291647270883dcd9b3a27a4a80bc2",
+          "reviewed_diff_fingerprint": "174c26acb4e38567af60f62fd0dc2e6c3d89745fb617966f268ae080c7d1c0a7",
           "spec_material_hash": "522fd1b162ed6f204935e606fe3a59c1d99d02d134390cc3a9b8e8445531420c"
         },
         {
@@ -187,7 +192,7 @@
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Documented #58 pincher.dispatch_target.v1, pincher.dispatch_receipt.v1, CompositionTargetBinding, CompositionSessionState, HTTP/SSE extensions, and CLI compact target label.",
           "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
-          "reviewed_diff_fingerprint": "d1c764bc2362b8888986fc89d45d894071b291647270883dcd9b3a27a4a80bc2",
+          "reviewed_diff_fingerprint": "174c26acb4e38567af60f62fd0dc2e6c3d89745fb617966f268ae080c7d1c0a7",
           "spec_material_hash": "bdef3dfc9bb59318f88c90fa9c6d19ab1b18d301e5a4e27e94bceb97d41b61e7"
         },
         {
@@ -195,7 +200,7 @@
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Operational runbooks unchanged; #58 adds typed dispatch target presentation and composition binding over existing HTTP/CLI surfaces.",
           "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
-          "reviewed_diff_fingerprint": "d1c764bc2362b8888986fc89d45d894071b291647270883dcd9b3a27a4a80bc2",
+          "reviewed_diff_fingerprint": "174c26acb4e38567af60f62fd0dc2e6c3d89745fb617966f268ae080c7d1c0a7",
           "spec_material_hash": "494e8ba7285d1038db2affaf7d991a881524f37ee8e6e763ff1551dbaac6e0ef"
         },
         {
@@ -203,7 +208,7 @@
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Security invariants preserved: kernel admission remains authoritative, zero secret leakage, fail-closed target binding mismatch prevents silent retargeting.",
           "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
-          "reviewed_diff_fingerprint": "d1c764bc2362b8888986fc89d45d894071b291647270883dcd9b3a27a4a80bc2",
+          "reviewed_diff_fingerprint": "174c26acb4e38567af60f62fd0dc2e6c3d89745fb617966f268ae080c7d1c0a7",
           "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
@@ -215,7 +220,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797978415Z"
+      "updated_at": "1797978527Z"
     },
     "trajectory": {
       "active_boundaries": [
