@@ -67,6 +67,12 @@ pub const TOOL_EFFECT_RECEIPT_SCHEMA_VERSION: &str = "decapod.tool-effect-receip
 /// Maximum bounded tool effect receipts retained in a single execution ledger (#48).
 pub const MAX_TOOL_LEDGER_RECEIPTS: usize = 2_048;
 
+/// Canonical schema version for typed active dispatch target identities (#58).
+pub const DISPATCH_TARGET_SCHEMA_VERSION: &str = "pincher.dispatch_target.v1";
+
+/// Canonical schema version for independent persisted dispatch receipts (#58).
+pub const DISPATCH_RECEIPT_SCHEMA_VERSION: &str = "pincher.dispatch_receipt.v1";
+
 /// Canonical `pincher.host.v1` event type names.
 pub mod event_types {
     pub const INTENT_CREATED: &str = "intent.created";
@@ -124,6 +130,7 @@ pub mod event_types {
     pub const MAINTENANCE_CYCLE_COMPLETED: &str = "maintenance.cycle.completed";
     pub const FORMAL_CEGIS_COMPLETED: &str = "formal.cegis.completed";
     pub const BENCHMARK_COHORT_COMPLETED: &str = "benchmark.cohort.completed";
+    pub const DISPATCH_BOUND: &str = "dispatch.bound";
 
     pub const ALL: &[&str] = &[
         INTENT_CREATED,
@@ -181,6 +188,7 @@ pub mod event_types {
         MAINTENANCE_CYCLE_COMPLETED,
         FORMAL_CEGIS_COMPLETED,
         BENCHMARK_COHORT_COMPLETED,
+        DISPATCH_BOUND,
     ];
 }
 
@@ -3209,6 +3217,9 @@ pub struct RunSummary {
     pub comparison_context: Option<ComparisonContext>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference_binding: Option<RunInferenceBinding>,
+    /// Typed active dispatch target identity derived strictly from host/kernel state (#58).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_target: Option<DispatchTargetIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disposition: Option<String>,
     /// Strictly distinct session-native autonomous outcome state (#28).
@@ -3644,6 +3655,64 @@ impl RunEventStore {
         ids.dedup();
         Ok(ids)
     }
+
+    pub fn dispatch_receipts_dir(&self) -> PathBuf {
+        self.base_dir.join("dispatch_receipts")
+    }
+
+    pub fn dispatch_receipt_path(&self, idempotency_key: &str) -> PathBuf {
+        let mut hasher = Sha256::new();
+        hasher.update(b"pincher.dispatch_receipt_key.v1|");
+        hasher.update(idempotency_key.trim().as_bytes());
+        let hash = format!("{:x}", hasher.finalize());
+        self.dispatch_receipts_dir()
+            .join(format!("{}.json", &hash[..24]))
+    }
+
+    /// Persist an independent dispatch receipt atomically so cold resume and
+    /// interrupted-ack retries reconcile exactly-once dispatch without guessing.
+    pub fn save_dispatch_receipt(&self, receipt: &DispatchReceipt) -> Result<()> {
+        let dir = self.dispatch_receipts_dir();
+        fs::create_dir_all(&dir)?;
+        let path = self.dispatch_receipt_path(&receipt.idempotency_key);
+        let tmp_path = path.with_extension("json.tmp");
+        let body = serde_json::to_string_pretty(receipt)?;
+        fs::write(&tmp_path, body)?;
+        fs::rename(&tmp_path, &path)?;
+        Ok(())
+    }
+
+    /// Load a previously persisted dispatch receipt by `idempotency_key`.
+    pub fn load_dispatch_receipt(&self, idempotency_key: &str) -> Result<Option<DispatchReceipt>> {
+        let path = self.dispatch_receipt_path(idempotency_key);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let raw = fs::read_to_string(&path)?;
+        let receipt: DispatchReceipt = serde_json::from_str(&raw)?;
+        Ok(Some(receipt))
+    }
+
+    /// List all persisted dispatch receipts for independent verification/audit.
+    pub fn list_dispatch_receipts(&self) -> Result<Vec<DispatchReceipt>> {
+        let dir = self.dispatch_receipts_dir();
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut receipts = Vec::new();
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) == Some("json")
+                && let Ok(raw) = fs::read_to_string(&path)
+                && let Ok(rec) = serde_json::from_str::<DispatchReceipt>(&raw)
+            {
+                receipts.push(rec);
+            }
+        }
+        receipts.sort_by_key(|r| r.dispatched_at);
+        Ok(receipts)
+    }
 }
 
 fn sanitize_filename(raw: &str) -> String {
@@ -3739,6 +3808,7 @@ pub fn canonical_v1_fixtures() -> Vec<HostContractFixture> {
         selection_context: None,
         comparison_context: None,
         inference_binding: None,
+        active_target: None,
         disposition: None,
         outcome_state: None,
         pending_decisions,
@@ -5963,5 +6033,874 @@ pub fn evaluate_evidence_continuation(
         reason: "Continuing bounded governed work; no completion granted without Decapod proof"
             .to_string(),
         grants_readiness: false,
+    }
+}
+
+// ===========================================================================
+// Active Dispatch Target Identity, Composition Binding & Independent Receipts (#58)
+// ===========================================================================
+
+/// Explicit binding state distinguishing currently selected target from actual
+/// bound execution, idle, unresolved, stale, and unknown states (#58).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DispatchTargetState {
+    /// Operator/host currently has a target selected for composition (not yet executing).
+    SelectedTarget,
+    /// Bound to an active/persisted governed run and its real execution target.
+    BoundExecution,
+    /// Terminal or idle state with no active execution currently bound.
+    Idle,
+    /// Target is ambiguous or not yet resolved (e.g. multi-repo estate scope).
+    Unresolved,
+    /// Selection or execution binding drifted from live host state (e.g. tab/worktree
+    /// switch, model/harness change, missing/retired worktree, or stale freshness).
+    Stale,
+    /// Typed host state is unavailable or incomplete; never guessed from tool calls.
+    #[default]
+    Unknown,
+}
+
+impl DispatchTargetState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SelectedTarget => "selected_target",
+            Self::BoundExecution => "bound_execution",
+            Self::Idle => "idle",
+            Self::Unresolved => "unresolved",
+            Self::Stale => "stale",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub const fn short_tag(self) -> &'static str {
+        match self {
+            Self::SelectedTarget => "selected",
+            Self::BoundExecution => "bound",
+            Self::Idle => "idle",
+            Self::Unresolved => "unresolved",
+            Self::Stale => "stale",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Typed, unmistakable active dispatch target identity derived strictly from
+/// host/kernel state outside the transcript (`pincher.dispatch_target.v1`, `#58`).
+///
+/// Invariants:
+/// - Never guesses `worktree_path` / cwd from tool invocations or transcript text.
+/// - Disambiguates two repositories with identical basenames, relative paths,
+///   product names, and task titles via canonical `repo_fingerprint` + `repo_identity`.
+/// - Distinguishes `SelectedTarget` from `BoundExecution`, `Idle`, `Unresolved`,
+///   `Stale`, and `Unknown`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DispatchTargetIdentity {
+    pub schema_version: String,
+    pub binding_state: DispatchTargetState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_identity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical_repo_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todo_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_unit_id: Option<String>,
+    pub effective_scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_mode: Option<RequestMode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path_scope: Vec<String>,
+    pub binding_fingerprint: String,
+    pub compact_label: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stale_reasons: Vec<String>,
+}
+
+impl DispatchTargetIdentity {
+    /// Compute canonical disambiguated `(repo_identity, repo_fingerprint)` from a
+    /// repository path and optional `product_name`.
+    ///
+    /// Two repositories with identical basenames, relative paths, or product names
+    /// always yield distinct `repo_fingerprint` and `repo_identity` values because
+    /// the fingerprint hashes the canonical absolute path.
+    pub fn canonical_repo_identity(
+        repo_path: &Path,
+        product_name: Option<&str>,
+    ) -> (String, String) {
+        let canonical = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let fp = repo_cache_hash(&canonical);
+        let label = product_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| read_repo_product_name(&canonical))
+            .or_else(|| {
+                canonical
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "repo".to_string());
+        let short_fp = &fp[..fp.len().min(8)];
+        (format!("{label}@{short_fp}"), fp)
+    }
+
+    /// Derive a typed `DispatchTargetIdentity` from a `RunSummary` and optional
+    /// `ResolvedRoute`. Never guesses `worktree_path` from tool invocations.
+    pub fn from_run_summary(
+        summary: &RunSummary,
+        resolved_route: Option<&crate::orchestration::ResolvedRoute>,
+        live_worktree_exists: Option<bool>,
+    ) -> Self {
+        let mut stale_reasons = Vec::new();
+        let canonical_repo = if summary.repo_path.trim().is_empty() {
+            None
+        } else {
+            let p = Path::new(&summary.repo_path);
+            Some(
+                fs::canonicalize(p)
+                    .unwrap_or_else(|_| p.to_path_buf())
+                    .to_string_lossy()
+                    .to_string(),
+            )
+        };
+        let (repo_identity, repo_fingerprint) = match canonical_repo.as_deref() {
+            Some(p) => {
+                let (id, fp) = Self::canonical_repo_identity(Path::new(p), None);
+                (Some(id), Some(fp))
+            }
+            None => (None, None),
+        };
+
+        let harness = resolved_route
+            .map(|r| r.selected.harness.clone())
+            .or_else(|| {
+                summary.inference_binding.as_ref().map(|b| {
+                    crate::orchestration::CanonicalHarness::parse(&b.provider)
+                        .map(|h| h.as_str().to_string())
+                        .unwrap_or_else(|| b.provider.trim().to_ascii_lowercase())
+                })
+            });
+        let model = resolved_route
+            .map(|r| r.selected.model.clone())
+            .or_else(|| summary.inference_binding.as_ref().map(|b| b.model.clone()));
+
+        let effective_scope = format_effective_scope(summary.request_mode, &summary.path_scope);
+
+        if live_worktree_exists == Some(false) {
+            stale_reasons.push("bound worktree path no longer exists on disk".to_string());
+        }
+        if summary.freshness == HostFreshness::Stale {
+            stale_reasons.push("host observation freshness is stale".to_string());
+        }
+        if summary.freshness == HostFreshness::Unavailable {
+            stale_reasons.push("repository or host observation is unavailable".to_string());
+        }
+
+        let binding_state =
+            if canonical_repo.is_none() || summary.freshness == HostFreshness::Unavailable {
+                DispatchTargetState::Unknown
+            } else if !stale_reasons.is_empty() {
+                DispatchTargetState::Stale
+            } else {
+                match summary.state {
+                    HostRunState::Created
+                    | HostRunState::Active
+                    | HostRunState::AwaitingApproval
+                    | HostRunState::Verifying
+                    | HostRunState::Interrupted => DispatchTargetState::BoundExecution,
+                    HostRunState::Ready
+                    | HostRunState::Failed
+                    | HostRunState::Blocked
+                    | HostRunState::HandedOff => DispatchTargetState::Idle,
+                }
+            };
+
+        let mut target = Self {
+            schema_version: DISPATCH_TARGET_SCHEMA_VERSION.to_string(),
+            binding_state,
+            repo_identity,
+            repo_fingerprint,
+            canonical_repo_path: canonical_repo,
+            worktree_path: summary.worktree_path.clone(),
+            branch: summary.branch.clone(),
+            agent_id: (!summary.agent_id.trim().is_empty()).then(|| summary.agent_id.clone()),
+            harness,
+            model,
+            todo_id: summary.todo_id.clone(),
+            run_id: Some(summary.run_id.clone()),
+            work_unit_id: summary.work_unit_id.clone(),
+            effective_scope,
+            request_mode: Some(summary.request_mode),
+            path_scope: summary.path_scope.clone(),
+            binding_fingerprint: String::new(),
+            compact_label: String::new(),
+            stale_reasons,
+        };
+        target.recompute_derived();
+        target
+    }
+
+    /// Derive a typed `DispatchTargetIdentity` from a `RunDetail`.
+    pub fn from_run_detail(
+        detail: &RunDetail,
+        live_worktree_exists: Option<bool>,
+        live_route: Option<&crate::orchestration::ResolvedRoute>,
+    ) -> Self {
+        let route = live_route.or(detail.orchestration_route.as_ref());
+        Self::from_run_summary(&detail.summary, route, live_worktree_exists)
+    }
+
+    /// Construct a `SelectedTarget` identity for host/TUI composition before
+    /// execution is bound.
+    #[allow(clippy::too_many_arguments)]
+    pub fn selected(
+        repo_path: &Path,
+        product_name: Option<&str>,
+        worktree_path: Option<String>,
+        branch: Option<String>,
+        agent_id: Option<String>,
+        harness: Option<String>,
+        model: Option<String>,
+        todo_id: Option<String>,
+        run_id: Option<String>,
+        request_mode: RequestMode,
+        path_scope: Vec<String>,
+    ) -> Self {
+        let canonical = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let (repo_identity, repo_fingerprint) =
+            Self::canonical_repo_identity(&canonical, product_name);
+        let effective_scope = format_effective_scope(request_mode, &path_scope);
+        let mut target = Self {
+            schema_version: DISPATCH_TARGET_SCHEMA_VERSION.to_string(),
+            binding_state: DispatchTargetState::SelectedTarget,
+            repo_identity: Some(repo_identity),
+            repo_fingerprint: Some(repo_fingerprint),
+            canonical_repo_path: Some(canonical.to_string_lossy().to_string()),
+            worktree_path,
+            branch,
+            agent_id,
+            harness: harness.map(|h| h.trim().to_ascii_lowercase()),
+            model: model.map(|m| m.trim().to_string()),
+            todo_id: todo_id.clone(),
+            run_id,
+            work_unit_id: todo_id.map(|t| format!("wu_{t}")),
+            effective_scope,
+            request_mode: Some(request_mode),
+            path_scope,
+            binding_fingerprint: String::new(),
+            compact_label: String::new(),
+            stale_reasons: Vec::new(),
+        };
+        target.recompute_derived();
+        target
+    }
+
+    /// Construct an explicit `Unresolved` target (e.g. ambiguous estate scope).
+    pub fn unresolved(effective_scope: impl Into<String>, reason: impl Into<String>) -> Self {
+        let mut target = Self {
+            schema_version: DISPATCH_TARGET_SCHEMA_VERSION.to_string(),
+            binding_state: DispatchTargetState::Unresolved,
+            repo_identity: None,
+            repo_fingerprint: None,
+            canonical_repo_path: None,
+            worktree_path: None,
+            branch: None,
+            agent_id: None,
+            harness: None,
+            model: None,
+            todo_id: None,
+            run_id: None,
+            work_unit_id: None,
+            effective_scope: effective_scope.into(),
+            request_mode: None,
+            path_scope: Vec::new(),
+            binding_fingerprint: String::new(),
+            compact_label: String::new(),
+            stale_reasons: vec![reason.into()],
+        };
+        target.recompute_derived();
+        target
+    }
+
+    /// Construct an explicit `Unknown` target when typed host state is missing.
+    pub fn unknown(reason: impl Into<String>) -> Self {
+        let mut target = Self {
+            schema_version: DISPATCH_TARGET_SCHEMA_VERSION.to_string(),
+            binding_state: DispatchTargetState::Unknown,
+            repo_identity: None,
+            repo_fingerprint: None,
+            canonical_repo_path: None,
+            worktree_path: None,
+            branch: None,
+            agent_id: None,
+            harness: None,
+            model: None,
+            todo_id: None,
+            run_id: None,
+            work_unit_id: None,
+            effective_scope: "unknown".to_string(),
+            request_mode: None,
+            path_scope: Vec::new(),
+            binding_fingerprint: String::new(),
+            compact_label: String::new(),
+            stale_reasons: vec![reason.into()],
+        };
+        target.recompute_derived();
+        target
+    }
+
+    /// Transition a target to `Stale` with an explicit drift reason.
+    pub fn mark_stale(&mut self, reason: impl Into<String>) {
+        self.binding_state = DispatchTargetState::Stale;
+        let reason_str = reason.into();
+        if !self.stale_reasons.contains(&reason_str) {
+            self.stale_reasons.push(reason_str);
+        }
+        self.recompute_derived();
+    }
+
+    /// Recompute deterministic `binding_fingerprint` and `compact_label`.
+    pub fn recompute_derived(&mut self) {
+        self.binding_fingerprint = self.compute_binding_fingerprint();
+        self.compact_label = self.format_compact_label();
+    }
+
+    /// Deterministic SHA-256 hex digest over all canonical target coordinates.
+    pub fn compute_binding_fingerprint(&self) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(b"pincher.dispatch_target_fp.v1|");
+        for field in [
+            self.repo_fingerprint.as_deref().unwrap_or(""),
+            self.canonical_repo_path.as_deref().unwrap_or(""),
+            self.worktree_path.as_deref().unwrap_or(""),
+            self.agent_id.as_deref().unwrap_or(""),
+            self.harness.as_deref().unwrap_or(""),
+            self.model.as_deref().unwrap_or(""),
+            self.todo_id.as_deref().unwrap_or(""),
+            self.run_id.as_deref().unwrap_or(""),
+            self.effective_scope.as_str(),
+        ] {
+            hasher.update(field.as_bytes());
+            hasher.update(b"|");
+        }
+        format!("{:x}", hasher.finalize())
+    }
+
+    /// Compact, single-line human-readable header for outside-the-transcript host/TUI chrome.
+    pub fn format_compact_label(&self) -> String {
+        let tag = self.binding_state.short_tag();
+        let actor = match (
+            self.harness.as_deref(),
+            self.model.as_deref(),
+            self.agent_id.as_deref(),
+        ) {
+            (Some(h), Some(m), Some(a)) => format!("{h}/{m} ({a})"),
+            (Some(h), Some(m), None) => format!("{h}/{m}"),
+            (None, Some(m), Some(a)) => format!("{m} ({a})"),
+            (None, None, Some(a)) => a.to_string(),
+            _ => "agent:unknown".to_string(),
+        };
+        let repo = self.repo_identity.as_deref().unwrap_or("repo:unresolved");
+        let wt = match self.worktree_path.as_deref() {
+            Some(p) => {
+                let leaf = Path::new(p)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(p);
+                format!("wt:{leaf}")
+            }
+            None => "wt:unbound".to_string(),
+        };
+        let mut task_parts = Vec::new();
+        if let Some(ref todo) = self.todo_id {
+            task_parts.push(format!("todo:{todo}"));
+        }
+        if let Some(ref run) = self.run_id {
+            task_parts.push(format!("run:{run}"));
+        }
+        let task_str = if task_parts.is_empty() {
+            "task:none".to_string()
+        } else {
+            task_parts.join(" ")
+        };
+        format!(
+            "[{tag}] {actor} | {repo} | {wt} | {task_str} | {}",
+            self.effective_scope
+        )
+    }
+}
+
+fn read_repo_product_name(repo_root: &Path) -> Option<String> {
+    let config_path = repo_root.join(".decapod").join("config.toml");
+    let raw = fs::read_to_string(config_path).ok()?;
+    let parsed = raw.parse::<toml::Value>().ok()?;
+    parsed
+        .get("repo")
+        .and_then(toml::Value::as_table)
+        .and_then(|t| t.get("product_name"))
+        .and_then(toml::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn format_effective_scope(mode: RequestMode, path_scope: &[String]) -> String {
+    if path_scope.is_empty() {
+        mode.as_str().to_string()
+    } else {
+        let preview: Vec<&str> = path_scope.iter().take(3).map(String::as_str).collect();
+        let suffix = if path_scope.len() > 3 { ",..." } else { "" };
+        format!("{}[{}{}]", mode.as_str(), preview.join(","), suffix)
+    }
+}
+
+/// Composition target binding attached to prompt dispatch requests so switching
+/// tabs/worktrees while composing can NEVER silently retarget a prompt (#58).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CompositionTargetBinding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_repo_identity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_repo_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_repo_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_worktree_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_harness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_todo_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_binding_fingerprint: Option<String>,
+    /// When `true` and a configured failover route (`resolved_route.failed_over`)
+    /// is active for the same repo/worktree/agent/task, harness/model failover is
+    /// permitted without rejecting the composition binding. Defaults to `false`
+    /// so explicit harness/model pins catch unintended silent switches.
+    #[serde(default)]
+    pub allow_fallback_route: bool,
+}
+
+/// Typed fail-closed rejection returned when a prompt's composition binding does
+/// not match the actual dispatch target (#58).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetBindingMismatch {
+    pub code: String,
+    pub message: String,
+    pub mismatched_fields: Vec<String>,
+    pub draft_preserved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_id: Option<String>,
+    pub actual_target: DispatchTargetIdentity,
+}
+
+impl CompositionTargetBinding {
+    /// Capture an exact composition binding from a displayed `DispatchTargetIdentity`.
+    pub fn from_target(
+        target: &DispatchTargetIdentity,
+        draft_id: Option<String>,
+        allow_fallback_route: bool,
+    ) -> Self {
+        Self {
+            draft_id,
+            expected_repo_identity: target.repo_identity.clone(),
+            expected_repo_fingerprint: target.repo_fingerprint.clone(),
+            expected_repo_path: target.canonical_repo_path.clone(),
+            expected_worktree_path: target.worktree_path.clone(),
+            expected_agent_id: target.agent_id.clone(),
+            expected_harness: target.harness.clone(),
+            expected_model: target.model.clone(),
+            expected_todo_id: target.todo_id.clone(),
+            expected_run_id: target.run_id.clone(),
+            expected_binding_fingerprint: (!allow_fallback_route
+                && !target.binding_fingerprint.is_empty())
+            .then(|| target.binding_fingerprint.clone()),
+            allow_fallback_route,
+        }
+    }
+
+    /// Verify that `actual` matches every expected field in this binding.
+    /// Fails closed on stale/unknown/unresolved targets or any field mismatch,
+    /// preserving the draft (`draft_preserved = true`).
+    #[allow(clippy::result_large_err)]
+    pub fn verify_against(
+        &self,
+        actual: &DispatchTargetIdentity,
+        fallback_applied: bool,
+    ) -> std::result::Result<(), TargetBindingMismatch> {
+        let mut mismatched = Vec::new();
+
+        if matches!(
+            actual.binding_state,
+            DispatchTargetState::Stale
+                | DispatchTargetState::Unknown
+                | DispatchTargetState::Unresolved
+        ) {
+            mismatched.push(format!("binding_state:{}", actual.binding_state.as_str()));
+            return Err(TargetBindingMismatch {
+                code: "STALE_TARGET_BINDING".to_string(),
+                message: format!(
+                    "composition target is {} ({}); draft preserved without dispatching",
+                    actual.binding_state.as_str(),
+                    actual.stale_reasons.join("; ")
+                ),
+                mismatched_fields: mismatched,
+                draft_preserved: true,
+                draft_id: self.draft_id.clone(),
+                actual_target: actual.clone(),
+            });
+        }
+
+        if let Some(ref exp) = self.expected_repo_fingerprint
+            && actual.repo_fingerprint.as_deref() != Some(exp.as_str())
+        {
+            mismatched.push("repo_fingerprint".to_string());
+        }
+        if let Some(ref exp) = self.expected_repo_identity
+            && actual.repo_identity.as_deref() != Some(exp.as_str())
+        {
+            mismatched.push("repo_identity".to_string());
+        }
+        if let Some(ref exp) = self.expected_repo_path {
+            let exp_canon = fs::canonicalize(Path::new(exp))
+                .unwrap_or_else(|_| PathBuf::from(exp))
+                .to_string_lossy()
+                .to_string();
+            let act_canon = actual.canonical_repo_path.as_deref().map(|p| {
+                fs::canonicalize(Path::new(p))
+                    .unwrap_or_else(|_| PathBuf::from(p))
+                    .to_string_lossy()
+                    .to_string()
+            });
+            if act_canon.as_deref() != Some(exp_canon.as_str()) {
+                mismatched.push("canonical_repo_path".to_string());
+            }
+        }
+        if let Some(ref exp) = self.expected_worktree_path {
+            let exp_canon = fs::canonicalize(Path::new(exp))
+                .unwrap_or_else(|_| PathBuf::from(exp))
+                .to_string_lossy()
+                .to_string();
+            let act_canon = actual.worktree_path.as_deref().map(|p| {
+                fs::canonicalize(Path::new(p))
+                    .unwrap_or_else(|_| PathBuf::from(p))
+                    .to_string_lossy()
+                    .to_string()
+            });
+            if act_canon.as_deref() != Some(exp_canon.as_str()) {
+                mismatched.push("worktree_path".to_string());
+            }
+        }
+        if let Some(ref exp) = self.expected_agent_id
+            && actual.agent_id.as_deref() != Some(exp.as_str())
+        {
+            mismatched.push("agent_id".to_string());
+        }
+        let permit_route_failover = self.allow_fallback_route && fallback_applied;
+        if !permit_route_failover {
+            if let Some(ref exp) = self.expected_harness
+                && actual
+                    .harness
+                    .as_deref()
+                    .map(|h| !h.eq_ignore_ascii_case(exp))
+                    .unwrap_or(true)
+            {
+                mismatched.push("harness".to_string());
+            }
+            if let Some(ref exp) = self.expected_model
+                && actual.model.as_deref() != Some(exp.as_str())
+            {
+                mismatched.push("model".to_string());
+            }
+        }
+        if let Some(ref exp) = self.expected_todo_id
+            && actual.todo_id.as_deref() != Some(exp.as_str())
+        {
+            mismatched.push("todo_id".to_string());
+        }
+        if let Some(ref exp) = self.expected_run_id
+            && actual.run_id.as_deref() != Some(exp.as_str())
+        {
+            mismatched.push("run_id".to_string());
+        }
+        if !permit_route_failover
+            && let Some(ref exp) = self.expected_binding_fingerprint
+            && actual.binding_fingerprint != *exp
+        {
+            mismatched.push("binding_fingerprint".to_string());
+        }
+
+        if mismatched.is_empty() {
+            Ok(())
+        } else {
+            Err(TargetBindingMismatch {
+                code: "TARGET_BINDING_MISMATCH".to_string(),
+                message: format!(
+                    "composition target binding mismatch on [{}]; prompt was NOT silently retargeted and draft is preserved",
+                    mismatched.join(", ")
+                ),
+                mismatched_fields: mismatched,
+                draft_preserved: true,
+                draft_id: self.draft_id.clone(),
+                actual_target: actual.clone(),
+            })
+        }
+    }
+}
+
+/// Preserved prompt draft bound to its intended dispatch target (#58).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompositionDraft {
+    pub draft_id: String,
+    pub text: String,
+    pub bound_target: DispatchTargetIdentity,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Host/TUI composition session state keeping `selected_target`,
+/// `bound_execution`, and per-draft target bindings strictly distinct (#58).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompositionSessionState {
+    pub selected_target: DispatchTargetIdentity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_execution: Option<DispatchTargetIdentity>,
+    #[serde(default)]
+    pub drafts: BTreeMap<String, CompositionDraft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_redirect_from: Option<DispatchTargetIdentity>,
+}
+
+impl CompositionSessionState {
+    pub fn new(selected_target: DispatchTargetIdentity) -> Self {
+        Self {
+            selected_target,
+            bound_execution: None,
+            drafts: BTreeMap::new(),
+            pending_redirect_from: None,
+        }
+    }
+
+    /// Begin or update a draft bound to the current `selected_target`.
+    /// Existing drafts retain their original `bound_target` even if the user
+    /// later switches tabs/worktrees.
+    pub fn upsert_draft(
+        &mut self,
+        draft_id: impl Into<String>,
+        text: impl Into<String>,
+    ) -> &CompositionDraft {
+        let id = draft_id.into();
+        let text = text.into();
+        let now = Utc::now();
+        let selected = self.selected_target.clone();
+        self.drafts
+            .entry(id.clone())
+            .and_modify(|d| {
+                d.text = text.clone();
+                d.updated_at = now;
+            })
+            .or_insert_with(|| CompositionDraft {
+                draft_id: id.clone(),
+                text,
+                bound_target: selected,
+                updated_at: now,
+            });
+        self.drafts.get(&id).expect("draft inserted")
+    }
+
+    /// Switch the currently selected tab/worktree without silently retargeting
+    /// any in-progress draft or overwriting `bound_execution`.
+    pub fn switch_selected_target(&mut self, next_target: DispatchTargetIdentity) {
+        self.pending_redirect_from = Some(self.selected_target.clone());
+        self.selected_target = next_target;
+    }
+
+    /// Cancel a pending tab/worktree redirect, restoring the previous
+    /// `selected_target` and keeping all drafts intact.
+    pub fn cancel_redirect(&mut self) -> bool {
+        if let Some(prev) = self.pending_redirect_from.take() {
+            self.selected_target = prev;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Build a `CompositionTargetBinding` for `draft_id` pinned to its original
+    /// `bound_target` (never silently retargeted to a switched tab).
+    pub fn binding_for_draft(
+        &self,
+        draft_id: &str,
+        allow_fallback_route: bool,
+    ) -> Option<CompositionTargetBinding> {
+        self.drafts.get(draft_id).map(|d| {
+            CompositionTargetBinding::from_target(
+                &d.bound_target,
+                Some(d.draft_id.clone()),
+                allow_fallback_route,
+            )
+        })
+    }
+
+    /// Prepare dispatch for `draft_id`: verifies the draft's `bound_target`
+    /// matches the current `selected_target` so switching tabs while composing
+    /// cannot silently send the prompt to the wrong target. Preserves the draft
+    /// on mismatch.
+    #[allow(clippy::result_large_err)]
+    pub fn prepare_dispatch(
+        &self,
+        draft_id: &str,
+        allow_fallback_route: bool,
+    ) -> std::result::Result<(String, CompositionTargetBinding), TargetBindingMismatch> {
+        let Some(draft) = self.drafts.get(draft_id) else {
+            return Err(TargetBindingMismatch {
+                code: "DRAFT_NOT_FOUND".to_string(),
+                message: format!("draft `{draft_id}` not found"),
+                mismatched_fields: vec!["draft_id".to_string()],
+                draft_preserved: false,
+                draft_id: Some(draft_id.to_string()),
+                actual_target: self.selected_target.clone(),
+            });
+        };
+        let binding = CompositionTargetBinding::from_target(
+            &draft.bound_target,
+            Some(draft.draft_id.clone()),
+            allow_fallback_route,
+        );
+        binding.verify_against(&self.selected_target, false)?;
+        Ok((draft.text.clone(), binding))
+    }
+
+    /// Record an acknowledged bound execution and clear the dispatched draft.
+    pub fn confirm_dispatched(&mut self, receipt: &DispatchReceipt) {
+        self.bound_execution = Some(receipt.target.clone());
+        self.pending_redirect_from = None;
+        if let Some(ref draft_id) = receipt.draft_id {
+            self.drafts.remove(draft_id);
+        }
+    }
+}
+
+/// Independent persisted dispatch receipt proving which exact target received a
+/// prompt dispatch (`pincher.dispatch_receipt.v1`, `#58`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DispatchReceipt {
+    pub schema_version: String,
+    pub receipt_id: String,
+    pub correlation_id: String,
+    pub idempotency_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_id: Option<String>,
+    pub run_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todo_id: Option<String>,
+    pub target: DispatchTargetIdentity,
+    pub dispatched_at: DateTime<Utc>,
+    pub acknowledged: bool,
+    pub replayed: bool,
+    pub fallback_applied: bool,
+    pub receipt_sha256: String,
+}
+
+impl DispatchReceipt {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_verified(
+        correlation_id: String,
+        idempotency_key: String,
+        draft_id: Option<String>,
+        run_id: String,
+        todo_id: Option<String>,
+        target: DispatchTargetIdentity,
+        acknowledged: bool,
+        replayed: bool,
+        fallback_applied: bool,
+    ) -> Self {
+        let receipt_id = format!("drcpt_{}", ulid::Ulid::new().to_string().to_lowercase());
+        let mut receipt = Self {
+            schema_version: DISPATCH_RECEIPT_SCHEMA_VERSION.to_string(),
+            receipt_id,
+            correlation_id,
+            idempotency_key,
+            draft_id,
+            run_id,
+            todo_id,
+            target,
+            dispatched_at: Utc::now(),
+            acknowledged,
+            replayed,
+            fallback_applied,
+            receipt_sha256: String::new(),
+        };
+        receipt.receipt_sha256 = receipt.compute_receipt_sha256();
+        receipt
+    }
+
+    pub fn compute_receipt_sha256(&self) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(b"pincher.dispatch_receipt.v1|");
+        for field in [
+            self.schema_version.as_str(),
+            self.receipt_id.as_str(),
+            self.correlation_id.as_str(),
+            self.idempotency_key.as_str(),
+            self.draft_id.as_deref().unwrap_or(""),
+            self.run_id.as_str(),
+            self.todo_id.as_deref().unwrap_or(""),
+            self.target.binding_fingerprint.as_str(),
+            self.target.repo_fingerprint.as_deref().unwrap_or(""),
+            self.target.canonical_repo_path.as_deref().unwrap_or(""),
+            self.target.worktree_path.as_deref().unwrap_or(""),
+            self.target.agent_id.as_deref().unwrap_or(""),
+            self.target.harness.as_deref().unwrap_or(""),
+            self.target.model.as_deref().unwrap_or(""),
+        ] {
+            hasher.update(field.as_bytes());
+            hasher.update(b"|");
+        }
+        format!("{:x}", hasher.finalize())
+    }
+
+    pub fn verify_integrity(&self) -> bool {
+        self.schema_version == DISPATCH_RECEIPT_SCHEMA_VERSION
+            && self.receipt_sha256 == self.compute_receipt_sha256()
+            && self.target.binding_fingerprint == self.target.compute_binding_fingerprint()
+    }
+
+    /// Assert that a displayed `DispatchTargetIdentity` matches this
+    /// independently observed dispatch receipt across all canonical coordinates.
+    pub fn matches_displayed_target(&self, displayed: &DispatchTargetIdentity) -> bool {
+        self.verify_integrity()
+            && self.target.repo_fingerprint == displayed.repo_fingerprint
+            && self.target.canonical_repo_path == displayed.canonical_repo_path
+            && self.target.worktree_path == displayed.worktree_path
+            && self.target.agent_id == displayed.agent_id
+            && self.target.harness == displayed.harness
+            && self.target.model == displayed.model
+            && self.target.todo_id == displayed.todo_id
+            && self.target.run_id == displayed.run_id
+            && self.target.effective_scope == displayed.effective_scope
+            && self.target.binding_fingerprint == displayed.binding_fingerprint
     }
 }

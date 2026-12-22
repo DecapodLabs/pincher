@@ -9,8 +9,9 @@
 
 use crate::governed_run::{CrossRepoPrecondition, ResourceBudgetCap};
 use crate::host_contract::{
-    ComparisonContext, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt,
-    ModelCatalogSnapshot, RequestMode, SelectionContext, redact_secrets,
+    ComparisonContext, CompositionTargetBinding, DispatchReceipt, DispatchTargetIdentity,
+    EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt, ModelCatalogSnapshot,
+    RequestMode, SelectionContext, TargetBindingMismatch, redact_secrets,
 };
 use crate::kernel_adapter::{CloudDecisionEvidence, validate_decapod_todo_id};
 use crate::orchestration::{
@@ -192,6 +193,7 @@ struct ApiError {
     status: StatusCode,
     code: Option<String>,
     message: String,
+    extra: Option<serde_json::Value>,
 }
 
 impl ApiError {
@@ -200,6 +202,7 @@ impl ApiError {
             status: StatusCode::UNAUTHORIZED,
             code: None,
             message: msg.into(),
+            extra: None,
         }
     }
 
@@ -208,6 +211,7 @@ impl ApiError {
             status: StatusCode::FORBIDDEN,
             code: None,
             message: msg.into(),
+            extra: None,
         }
     }
 
@@ -216,6 +220,7 @@ impl ApiError {
             status: StatusCode::BAD_REQUEST,
             code: None,
             message: msg.into(),
+            extra: None,
         }
     }
 
@@ -224,6 +229,7 @@ impl ApiError {
             status: StatusCode::BAD_REQUEST,
             code: Some(code.into()),
             message: msg.into(),
+            extra: None,
         }
     }
 
@@ -232,6 +238,7 @@ impl ApiError {
             status: StatusCode::SERVICE_UNAVAILABLE,
             code: Some(code.into()),
             message: msg.into(),
+            extra: None,
         }
     }
 
@@ -240,6 +247,16 @@ impl ApiError {
             status: StatusCode::FORBIDDEN,
             code: Some(code.into()),
             message: msg.into(),
+            extra: None,
+        }
+    }
+
+    fn from_target_mismatch(mismatch: TargetBindingMismatch) -> Self {
+        Self {
+            status: StatusCode::CONFLICT,
+            code: Some(mismatch.code.clone()),
+            message: mismatch.message.clone(),
+            extra: serde_json::to_value(&mismatch).ok(),
         }
     }
 
@@ -273,6 +290,7 @@ impl ApiError {
             status: StatusCode::NOT_FOUND,
             code: None,
             message: msg.into(),
+            extra: None,
         }
     }
 
@@ -281,6 +299,7 @@ impl ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             code: None,
             message: redact_secrets(&err.to_string()),
+            extra: None,
         }
     }
 
@@ -297,6 +316,7 @@ impl ApiError {
                 status,
                 code: Some(action_err.code.clone()),
                 message: redact_secrets(&action_err.message),
+                extra: None,
             };
         }
         Self::internal(err)
@@ -313,6 +333,13 @@ impl IntoResponse for ApiError {
             && let Some(obj) = body.as_object_mut()
         {
             obj.insert("code".to_string(), serde_json::Value::String(code));
+        }
+        if let Some(serde_json::Value::Object(extra_map)) = self.extra
+            && let Some(obj) = body.as_object_mut()
+        {
+            for (k, v) in extra_map {
+                obj.entry(k).or_insert(v);
+            }
         }
         (self.status, Json(body)).into_response()
     }
@@ -408,6 +435,8 @@ struct SubmitIntentBody {
     target_run_id: Option<String>,
     #[serde(default)]
     thread_zero_supported: Option<bool>,
+    #[serde(default)]
+    composition_binding: Option<CompositionTargetBinding>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -490,6 +519,10 @@ struct MessageBody {
     selection_context: Option<SelectionContext>,
     #[serde(default)]
     comparison_context: Option<ComparisonContext>,
+    #[serde(default)]
+    composition_binding: Option<CompositionTargetBinding>,
+    #[serde(default)]
+    idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -505,6 +538,8 @@ struct ResumeBody {
     request_mode: Option<RequestMode>,
     #[serde(default)]
     selection_context: Option<SelectionContext>,
+    #[serde(default)]
+    composition_binding: Option<CompositionTargetBinding>,
 }
 
 /// Build the Axum router for `pincher serve`.
@@ -627,6 +662,7 @@ async fn handle_get_routing(
     Query(q): Query<RoutingQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     state.verify_bearer(&headers)?;
+    let provider_status = state.runtime.provider().status();
     if let Some(raw_repo) = q.repo.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let repo = state.verify_repo_allowed(raw_repo)?;
         let repo_routing = load_repo_agent_routing(&repo).map_err(ApiError::from_routing_error)?;
@@ -634,9 +670,37 @@ async fn handle_get_routing(
             .as_ref()
             .map(|r| r.fallback_chain())
             .unwrap_or_default();
+        let (repo_identity, repo_fingerprint) =
+            DispatchTargetIdentity::canonical_repo_identity(&repo, None);
+        let (sel_harness, sel_model) = repo_routing
+            .as_ref()
+            .and_then(|r| r.primary.as_ref())
+            .map(|p| (Some(p.harness.clone()), Some(p.model.clone())))
+            .unwrap_or_else(|| {
+                (
+                    Some(provider_status.provider_name.to_ascii_lowercase()),
+                    Some(provider_status.model.clone()),
+                )
+            });
+        let selected_target = DispatchTargetIdentity::selected(
+            &repo,
+            None,
+            None,
+            None,
+            None,
+            sel_harness,
+            sel_model,
+            None,
+            None,
+            RequestMode::GovernedChange,
+            Vec::new(),
+        );
         return Ok(Json(serde_json::json!({
             "schema_version": ORCHESTRATION_ENVELOPE_SCHEMA_V1,
             "repo": repo.to_string_lossy(),
+            "repo_identity": repo_identity,
+            "repo_fingerprint": repo_fingerprint,
+            "selected_target": selected_target,
             "canonical_harnesses": CANONICAL_HARNESS_IDS,
             "available_harnesses": canonical_available_harnesses(),
             "routing": repo_routing,
@@ -645,10 +709,60 @@ async fn handle_get_routing(
     }
 
     let authorized_inventory = state.build_authorized_inventory()?;
+    let inventory_identities: Vec<serde_json::Value> = authorized_inventory
+        .iter()
+        .map(|entry| {
+            serde_json::json!({
+                "repo_id": entry.repo_id,
+                "repo_identity": entry.canonical_repo_identity(),
+                "repo_fingerprint": entry.repo_fingerprint(),
+                "repo_path": entry.repo_path,
+            })
+        })
+        .collect();
+    let selected_target = if authorized_inventory.is_empty() {
+        DispatchTargetIdentity::unknown("no authorized repositories configured")
+    } else if authorized_inventory.len() == 1 {
+        let only = &authorized_inventory[0];
+        let (sel_harness, sel_model) = only
+            .routing
+            .as_ref()
+            .and_then(|r| r.primary.as_ref())
+            .map(|p| (Some(p.harness.clone()), Some(p.model.clone())))
+            .unwrap_or_else(|| {
+                (
+                    Some(provider_status.provider_name.to_ascii_lowercase()),
+                    Some(provider_status.model.clone()),
+                )
+            });
+        DispatchTargetIdentity::selected(
+            Path::new(&only.repo_path),
+            Some(&only.repo_id),
+            None,
+            None,
+            None,
+            sel_harness,
+            sel_model,
+            None,
+            None,
+            RequestMode::GovernedChange,
+            Vec::new(),
+        )
+    } else {
+        DispatchTargetIdentity::unresolved(
+            "estate",
+            format!(
+                "{} authorized repositories available; select a target or specify canonical repo identity",
+                authorized_inventory.len()
+            ),
+        )
+    };
     Ok(Json(serde_json::json!({
         "schema_version": ESTATE_ROUTING_SCHEMA_V1,
         "scope": "estate",
         "orchestration_thread": THREAD_ZERO_ID,
+        "selected_target": selected_target,
+        "repo_identities": inventory_identities,
         "canonical_harnesses": CANONICAL_HARNESS_IDS,
         "available_harnesses": canonical_available_harnesses(),
         "authorized_inventory": authorized_inventory,
@@ -940,27 +1054,134 @@ async fn handle_submit_intent(
         (canonical_repo, resolved_route, corr, idem)
     };
 
-    // Idempotent replay check: retries, failover, or agent replacement with an
-    // explicit idempotency_key return the exact previously accepted result with
+    // Idempotent replay check: retries, failover, agent replacement, or cold
+    // resume after an interrupted acknowledgement with an explicit
+    // idempotency_key return the exact previously accepted result & receipt with
     // zero duplicate execution. Failed/disconnected attempts are never cached.
-    if body.idempotency_key.is_some()
-        && let Ok(guard) = state.estate_idempotency.lock()
-        && let Some(existing) = guard.get(&idempotency_key)
-    {
-        let mut replayed = existing.payload.clone();
-        if let Some(obj) = replayed.as_object_mut() {
-            obj.insert(
-                "idempotent_replay".to_string(),
-                serde_json::Value::Bool(true),
-            );
+    if body.idempotency_key.is_some() {
+        if let Ok(guard) = state.estate_idempotency.lock()
+            && let Some(existing) = guard.get(&idempotency_key)
+        {
+            if let Some(ref binding) = body.composition_binding
+                && let Ok(Some(persisted_receipt)) = state
+                    .runtime
+                    .event_store()
+                    .load_dispatch_receipt(&idempotency_key)
+            {
+                binding
+                    .verify_against(
+                        &persisted_receipt.target,
+                        persisted_receipt.fallback_applied,
+                    )
+                    .map_err(ApiError::from_target_mismatch)?;
+            }
+            let mut replayed = existing.payload.clone();
+            if let Some(obj) = replayed.as_object_mut() {
+                obj.insert(
+                    "idempotent_replay".to_string(),
+                    serde_json::Value::Bool(true),
+                );
+            }
+            return Ok((StatusCode::OK, Json(replayed)));
         }
-        return Ok((StatusCode::OK, Json(replayed)));
+        // Cold-resume persisted DispatchReceipt reconciliation (#58).
+        if let Ok(Some(mut persisted_receipt)) = state
+            .runtime
+            .event_store()
+            .load_dispatch_receipt(&idempotency_key)
+        {
+            if let Some(ref binding) = body.composition_binding {
+                binding
+                    .verify_against(
+                        &persisted_receipt.target,
+                        persisted_receipt.fallback_applied,
+                    )
+                    .map_err(ApiError::from_target_mismatch)?;
+            }
+            persisted_receipt.replayed = true;
+            let reloaded_detail = persisted_receipt
+                .target
+                .canonical_repo_path
+                .as_deref()
+                .and_then(|p| {
+                    state
+                        .runtime
+                        .get_run_detail(Path::new(p), &persisted_receipt.run_id)
+                        .ok()
+                        .flatten()
+                });
+            let mut replayed = serde_json::json!({
+                "schema_version": CONCISE_LIFECYCLE_SCHEMA_V1,
+                "run_id": persisted_receipt.run_id,
+                "state": reloaded_detail
+                    .as_ref()
+                    .and_then(|d| d.concise_lifecycle.as_ref().map(|c| c.state.as_str()))
+                    .unwrap_or("ack"),
+                "correlation_id": persisted_receipt.correlation_id,
+                "idempotency_key": persisted_receipt.idempotency_key,
+                "idempotent_replay": true,
+                "active_target": persisted_receipt.target,
+                "dispatch_receipt": persisted_receipt,
+            });
+            if let Some(detail) = reloaded_detail
+                && let Some(obj) = replayed.as_object_mut()
+            {
+                obj.insert(
+                    "run_detail".to_string(),
+                    serde_json::to_value(detail).unwrap_or_default(),
+                );
+            }
+            return Ok((StatusCode::OK, Json(replayed)));
+        }
     }
 
     let effective_model = body
         .model
         .clone()
         .or_else(|| resolved_route.as_ref().map(|r| r.selected.model.clone()));
+    let provider_status = state.runtime.provider().status();
+    let effective_harness = resolved_route
+        .as_ref()
+        .map(|r| r.selected.harness.clone())
+        .or_else(|| Some(provider_status.provider_name.to_ascii_lowercase()));
+    let effective_model_for_target = effective_model
+        .clone()
+        .or_else(|| Some(provider_status.model.clone()));
+    let fallback_applied = resolved_route.as_ref().is_some_and(|r| r.failed_over);
+
+    // Composition target binding guard (#58): fail closed before execution if
+    // the prompt was composed for a different repo, worktree, agent, harness,
+    // model, todo, or run. Preserves the draft with zero silent retargeting.
+    if let Some(ref binding) = body.composition_binding {
+        let existing_wt = body.target_run_id.as_deref().and_then(|rid| {
+            state
+                .runtime
+                .get_run_detail(&repo, rid)
+                .ok()
+                .flatten()
+                .and_then(|d| d.summary.worktree_path)
+        });
+        let candidate_target = DispatchTargetIdentity::selected(
+            &repo,
+            None,
+            existing_wt,
+            None,
+            body.agent_id.clone(),
+            effective_harness.clone(),
+            effective_model_for_target.clone(),
+            effective_todo_id.clone(),
+            body.target_run_id.clone(),
+            effective_request_mode,
+            body.path_scope.clone(),
+        );
+        binding
+            .verify_against(&candidate_target, fallback_applied)
+            .map_err(ApiError::from_target_mismatch)?;
+    }
+    let draft_id_for_receipt = body
+        .composition_binding
+        .as_ref()
+        .and_then(|b| b.draft_id.clone());
 
     let opts = StartIntentOptions {
         repo_path: repo.clone(),
@@ -1009,6 +1230,30 @@ async fn handle_submit_intent(
     if let Some(ref posture) = lifecycle.usage_posture {
         detail.usage_posture = Some(posture.clone());
     }
+    let live_wt_exists = detail
+        .summary
+        .worktree_path
+        .as_deref()
+        .map(|p| Path::new(p).exists());
+    let active_target = DispatchTargetIdentity::from_run_detail(
+        &detail,
+        live_wt_exists,
+        resolved_route
+            .as_ref()
+            .or(detail.orchestration_route.as_ref()),
+    );
+    detail.summary.active_target = Some(active_target.clone());
+    let dispatch_receipt = DispatchReceipt::new_verified(
+        correlation_id.clone(),
+        idempotency_key.clone(),
+        draft_id_for_receipt,
+        detail.summary.run_id.clone(),
+        detail.summary.todo_id.clone().or(effective_todo_id.clone()),
+        active_target.clone(),
+        detail.summary.state != crate::host_contract::HostRunState::Failed,
+        false,
+        fallback_applied,
+    );
 
     let final_payload = if has_orchestration_envelope || estate_decision_opt.is_some() {
         let mut resp = serde_json::json!({
@@ -1021,6 +1266,8 @@ async fn handle_submit_intent(
             "effective_route": lifecycle.effective_route,
             "route_resolution": lifecycle.route_resolution,
             "usage_posture": lifecycle.usage_posture,
+            "active_target": active_target,
+            "dispatch_receipt": dispatch_receipt,
             "lifecycle": lifecycle,
             "run_detail": detail,
         });
@@ -1067,6 +1314,14 @@ async fn handle_submit_intent(
                 "idempotency_key".to_string(),
                 serde_json::Value::String(idempotency_key.clone()),
             );
+            obj.insert(
+                "active_target".to_string(),
+                serde_json::to_value(&active_target).unwrap_or_default(),
+            );
+            obj.insert(
+                "dispatch_receipt".to_string(),
+                serde_json::to_value(&dispatch_receipt).unwrap_or_default(),
+            );
             if let Some(q) = lifecycle.question {
                 obj.insert("question".to_string(), serde_json::Value::String(q));
             }
@@ -1074,22 +1329,28 @@ async fn handle_submit_intent(
         payload
     };
 
-    // Record idempotent dispatch ONLY when the run did not fail due to provider/route outage.
-    if body.idempotency_key.is_some()
-        && detail.summary.state != crate::host_contract::HostRunState::Failed
-        && let Ok(mut guard) = state.estate_idempotency.lock()
-    {
-        guard.record(EstateDispatchRecord {
-            correlation_id,
-            idempotency_key,
-            run_id: detail.summary.run_id.clone(),
-            repo_path: repo.to_string_lossy().to_string(),
-            todo_id: detail.summary.todo_id.clone().or(effective_todo_id),
-            orchestration_thread: estate_decision_opt
-                .as_ref()
-                .and_then(|d| d.orchestration_thread.clone()),
-            payload: final_payload.clone(),
-        });
+    // Record idempotent dispatch & persist independent DispatchReceipt ONLY when
+    // the run did not fail due to provider/route outage.
+    if detail.summary.state != crate::host_contract::HostRunState::Failed {
+        let _ = state
+            .runtime
+            .event_store()
+            .save_dispatch_receipt(&dispatch_receipt);
+        if body.idempotency_key.is_some()
+            && let Ok(mut guard) = state.estate_idempotency.lock()
+        {
+            guard.record(EstateDispatchRecord {
+                correlation_id,
+                idempotency_key,
+                run_id: detail.summary.run_id.clone(),
+                repo_path: repo.to_string_lossy().to_string(),
+                todo_id: detail.summary.todo_id.clone().or(effective_todo_id),
+                orchestration_thread: estate_decision_opt
+                    .as_ref()
+                    .and_then(|d| d.orchestration_thread.clone()),
+                payload: final_payload.clone(),
+            });
+        }
     }
 
     Ok((StatusCode::CREATED, Json(final_payload)))
@@ -1187,7 +1448,67 @@ async fn handle_message(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     state.verify_bearer(&headers)?;
     let repo = state.verify_repo_allowed(&body.repo)?;
-    let detail = state
+
+    // Idempotent replay across interrupted acks / cold resume (#58).
+    if let Some(ref idem_key) = body.idempotency_key
+        && let Ok(Some(mut persisted_receipt)) =
+            state.runtime.event_store().load_dispatch_receipt(idem_key)
+    {
+        if let Some(ref binding) = body.composition_binding {
+            binding
+                .verify_against(
+                    &persisted_receipt.target,
+                    persisted_receipt.fallback_applied,
+                )
+                .map_err(ApiError::from_target_mismatch)?;
+        }
+        persisted_receipt.replayed = true;
+        let mut resp = state
+            .runtime
+            .get_run_detail(&repo, &run_id)
+            .map_err(ApiError::internal)?
+            .and_then(|d| serde_json::to_value(d).ok())
+            .unwrap_or_else(|| serde_json::json!({ "run_id": run_id }));
+        if let Some(obj) = resp.as_object_mut() {
+            obj.insert(
+                "idempotent_replay".to_string(),
+                serde_json::Value::Bool(true),
+            );
+            obj.insert(
+                "active_target".to_string(),
+                serde_json::to_value(&persisted_receipt.target).unwrap_or_default(),
+            );
+            obj.insert(
+                "dispatch_receipt".to_string(),
+                serde_json::to_value(&persisted_receipt).unwrap_or_default(),
+            );
+        }
+        return Ok(Json(resp));
+    }
+
+    // Verify composition target binding against live reconciled run state (#58).
+    if let Some(ref binding) = body.composition_binding {
+        let existing = state
+            .runtime
+            .get_run_detail(&repo, &run_id)
+            .map_err(ApiError::internal)?
+            .ok_or_else(|| ApiError::not_found(format!("run `{run_id}` not found")))?;
+        let live_wt_exists = existing
+            .summary
+            .worktree_path
+            .as_deref()
+            .map(|p| Path::new(p).exists());
+        let live_target = DispatchTargetIdentity::from_run_detail(
+            &existing,
+            live_wt_exists,
+            existing.orchestration_route.as_ref(),
+        );
+        binding
+            .verify_against(&live_target, false)
+            .map_err(ApiError::from_target_mismatch)?;
+    }
+
+    let mut detail = state
         .runtime
         .send_message_with_comparison(
             &repo,
@@ -1199,7 +1520,46 @@ async fn handle_message(
         )
         .await
         .map_err(ApiError::from_runtime)?;
-    Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
+    let live_wt_exists = detail
+        .summary
+        .worktree_path
+        .as_deref()
+        .map(|p| Path::new(p).exists());
+    let active_target = DispatchTargetIdentity::from_run_detail(
+        &detail,
+        live_wt_exists,
+        detail.orchestration_route.as_ref(),
+    );
+    detail.summary.active_target = Some(active_target.clone());
+
+    let mut resp = serde_json::to_value(&detail).unwrap_or_default();
+    if let Some(obj) = resp.as_object_mut() {
+        obj.insert(
+            "active_target".to_string(),
+            serde_json::to_value(&active_target).unwrap_or_default(),
+        );
+        if let Some(ref idem_key) = body.idempotency_key {
+            let receipt = DispatchReceipt::new_verified(
+                format!("msg_{run_id}"),
+                idem_key.clone(),
+                body.composition_binding
+                    .as_ref()
+                    .and_then(|b| b.draft_id.clone()),
+                detail.summary.run_id.clone(),
+                detail.summary.todo_id.clone(),
+                active_target,
+                true,
+                false,
+                false,
+            );
+            let _ = state.runtime.event_store().save_dispatch_receipt(&receipt);
+            obj.insert(
+                "dispatch_receipt".to_string(),
+                serde_json::to_value(&receipt).unwrap_or_default(),
+            );
+        }
+    }
+    Ok(Json(resp))
 }
 
 async fn handle_cancel(
@@ -1225,7 +1585,29 @@ async fn handle_resume(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     state.verify_bearer(&headers)?;
     let repo = state.verify_repo_allowed(&body.repo)?;
-    let detail = state
+
+    if let Some(ref binding) = body.composition_binding {
+        let existing = state
+            .runtime
+            .get_run_detail(&repo, &run_id)
+            .map_err(ApiError::internal)?
+            .ok_or_else(|| ApiError::not_found(format!("run `{run_id}` not found")))?;
+        let live_wt_exists = existing
+            .summary
+            .worktree_path
+            .as_deref()
+            .map(|p| Path::new(p).exists());
+        let live_target = DispatchTargetIdentity::from_run_detail(
+            &existing,
+            live_wt_exists,
+            existing.orchestration_route.as_ref(),
+        );
+        binding
+            .verify_against(&live_target, false)
+            .map_err(ApiError::from_target_mismatch)?;
+    }
+
+    let mut detail = state
         .runtime
         .resume_run_with_options(
             &repo,
@@ -1236,7 +1618,25 @@ async fn handle_resume(
         )
         .await
         .map_err(ApiError::from_runtime)?;
-    Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
+    let live_wt_exists = detail
+        .summary
+        .worktree_path
+        .as_deref()
+        .map(|p| Path::new(p).exists());
+    let active_target = DispatchTargetIdentity::from_run_detail(
+        &detail,
+        live_wt_exists,
+        detail.orchestration_route.as_ref(),
+    );
+    detail.summary.active_target = Some(active_target.clone());
+    let mut resp = serde_json::to_value(&detail).unwrap_or_default();
+    if let Some(obj) = resp.as_object_mut() {
+        obj.insert(
+            "active_target".to_string(),
+            serde_json::to_value(&active_target).unwrap_or_default(),
+        );
+    }
+    Ok(Json(resp))
 }
 
 async fn handle_events_sse(

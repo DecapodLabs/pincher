@@ -1,7 +1,8 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "5849a33acef4c0bf02dc1f10c3292879abc6395e",
+    "accepted_commit": "f3ca0e3479a1492189364f5e26f2d8d30a8e23b0",
+    "release": "v0.5.0",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -112,34 +113,26 @@
     }
   },
   "change": {
-    "id": "change_01MA78BZNZ8B1C0NVVC0YPZBES",
-    "base_commit": "5849a33acef4c0bf02dc1f10c3292879abc6395e",
+    "id": "change_01MAFW334ZD14THY8M7D5YC01Z",
+    "base_commit": "f3ca0e3479a1492189364f5e26f2d8d30a8e23b0",
     "target_base": "origin/main"
+  },
+  "claims": {
+    "claim_issue58_dispatch_target": {
+      "statement": "Active dispatch target identity is exposed from typed host state outside the transcript, composition binding blocks silent retargeting while preserving drafts and persisted exactly-once dispatch receipts across failover/replacement/cold-resume, and all #58 scenarios match independent dispatch receipts.",
+      "falsifier": "Any scenario in tests/active_dispatch_target_58.rs fails, displayed binding disagrees with independent DispatchReceipt, cwd is guessed from tool calls, or decapod validate fails.",
+      "status": "open"
+    }
   },
   "checkpoints": [
     {
-      "id": "cp-pincher-53-54-v0-5-0",
-      "summary": "Implement #53 estate-level intent routing & existing-work steering without preselected repo, #54 fail-fast release-liveness workflow & regression test, and v0.5.0 release bump",
-      "input_digest": "sha256:76b6304b2cc6f5a94eeb13dee25e4c3a7674610e4a7787acea69d91e3df682c3"
-    },
-    {
-      "id": "cp-pincher-53-54-reconcile",
-      "summary": "Reconcile reviewed_sources_digest for hardened publish-crates.yml and approved plan",
-      "input_digest": "sha256:53521b4f6e244583332dcdea9c66c791e6d5f28ec044ab63b036379f855fbae7"
-    },
-    {
-      "id": "cp-pincher-53-54-v0-5-0-clean",
-      "summary": "Implement #53 estate-level intent routing & existing-work steering, #54 release-liveness regression test, and v0.5.0 release bump",
-      "input_digest": "sha256:ddf903ed552016c6d059f1077cd8d6ae449e3747271bb399079f7243918de85a"
-    },
-    {
-      "id": "cp-pincher-53-54-digest",
-      "summary": "Reconcile reviewed_sources_digest for Cargo.toml/Cargo.lock v0.5.0 bump",
-      "input_digest": "sha256:c7fcb56f321cccf77ad2ec0d929369bb588213afd0abeb3f50b5e86d27042ce8"
+      "id": "cp_issue58_dispatch_target",
+      "summary": "Implement #58 unmistakable active dispatch target identity, composition target binding with draft preservation, identical-repo disambiguation, persisted DispatchReceipt cold-resume idempotency, and comprehensive integration tests.",
+      "input_digest": "sha256:937057ae880e166405c0ec36e6db4b99540ac802b82863f1e8ce8151ff464649"
     }
   ],
   "intents": {
-    "intent:change_01MA78BZNZ8B1C0NVVC0YPZBES": {
+    "intent:change_01MAFW334ZD14THY8M7D5YC01Z": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -149,14 +142,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MA78BZNZ8B1C0NVVC0YPZBES",
+      "id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Pincher #53 estate-level intent routing and #54 release liveness + v0.5.0 release",
-      "refined_intent": "Pincher #53 estate-level intent routing and #54 release liveness + v0.5.0 release",
+      "raw_intent": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
+      "refined_intent": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -169,7 +162,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Pincher #53 estate-level intent routing and #54 release liveness + v0.5.0 release",
+      "intent": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -179,89 +172,183 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated architecture for #53 estate-level intent routing (zero keyword heuristics, zero arbitrary default repo, Thread 0) and #54 release-liveness regression contract.",
-          "reviewed_code_fingerprint": "0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291",
-          "reviewed_diff_fingerprint": "2137c2d49f759901e6032ff491cbd529483d7e76d92490b59d2d5c90878f8508",
-          "spec_material_hash": "ec61adebf468ace70a5190284d1b91b8333f4bce633444e1e1ac140f78ff60f4"
+          "reason": "Updated architecture risks and mitigations for #58 active dispatch target identity, composition target binding, identical-repo disambiguation, and persisted DispatchReceipt cold-resume idempotency.",
+          "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
+          "reviewed_diff_fingerprint": "d1c764bc2362b8888986fc89d45d894071b291647270883dcd9b3a27a4a80bc2",
+          "spec_material_hash": "522fd1b162ed6f204935e606fe3a59c1d99d02d134390cc3a9b8e8445531420c"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated interfaces for optional repo=None on POST /v1/intents, estate GET /v1/routing, darkmatter.estate_routing.v1 schema, and v0.5.0 release baseline.",
-          "reviewed_code_fingerprint": "0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291",
-          "reviewed_diff_fingerprint": "2137c2d49f759901e6032ff491cbd529483d7e76d92490b59d2d5c90878f8508",
-          "spec_material_hash": "0804e9bcf97197131a9ce13ed0dc2b9024b617422bc8f4704ed064e00023b68b"
+          "reason": "Documented #58 pincher.dispatch_target.v1, pincher.dispatch_receipt.v1, CompositionTargetBinding, CompositionSessionState, HTTP/SSE extensions, and CLI compact target label.",
+          "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
+          "reviewed_diff_fingerprint": "d1c764bc2362b8888986fc89d45d894071b291647270883dcd9b3a27a4a80bc2",
+          "spec_material_hash": "bdef3dfc9bb59318f88c90fa9c6d19ab1b18d301e5a4e27e94bceb97d41b61e7"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated operations for v0.5.0 release-liveness regression tests and locked crates.io publishing baseline.",
-          "reviewed_code_fingerprint": "0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291",
-          "reviewed_diff_fingerprint": "2137c2d49f759901e6032ff491cbd529483d7e76d92490b59d2d5c90878f8508",
+          "reason": "Operational runbooks unchanged; #58 adds typed dispatch target presentation and composition binding over existing HTTP/CLI surfaces.",
+          "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
+          "reviewed_diff_fingerprint": "d1c764bc2362b8888986fc89d45d894071b291647270883dcd9b3a27a4a80bc2",
           "spec_material_hash": "494e8ba7285d1038db2affaf7d991a881524f37ee8e6e763ff1551dbaac6e0ef"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Verified fail-closed 403 UNAUTHORIZED_REPO_SCOPE at routing and pre-effect admission recheck, least-privilege contents:read publish workflow, and zero fabricated acks preserve all existing security invariants.",
-          "reviewed_code_fingerprint": "0cf14243f9541d4b8e353b004f5c048ea3c22756264767f1098e7db684cfa291",
-          "reviewed_diff_fingerprint": "2137c2d49f759901e6032ff491cbd529483d7e76d92490b59d2d5c90878f8508",
+          "reason": "Security invariants preserved: kernel admission remains authoritative, zero secret leakage, fail-closed target binding mismatch prevents silent retargeting.",
+          "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
+          "reviewed_diff_fingerprint": "d1c764bc2362b8888986fc89d45d894071b291647270883dcd9b3a27a4a80bc2",
           "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
-      "state": "APPROVED",
+      "state": "DRAFT",
       "stop_conditions": [],
-      "title": "Pincher #53 estate-level intent routing and #54 release liveness + v0.5.0 release",
+      "title": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
       "todo_ids": [
-        "code_01ma78anztzebrv5"
+        "bugs_01mafvz1zcxm9e6y"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797688425Z"
+      "updated_at": "1797978065Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:e079913a8d72bed4e6aab4d85cdabccb928213a477f11abfa441145fc99b31f0",
-      "checks": [],
+      "artifact_hash": "sha256:d7f61d7f72845436fd75238cecfe25467c2ef1b30ae4386707adf2e526867136",
+      "checks": [
+        {
+          "name": "active_dispatch_target_58",
+          "status": "passed"
+        },
+        {
+          "name": "estate_routing_53",
+          "status": "passed"
+        }
+      ],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MA78BZNZ8B1C0NVVC0YPZBES",
+            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MA78BZNZ8B1C0NVVC0YPZBES",
+            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01MAFW33BJE9WV88JE404P4WET",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MAFW33BJE9WV88JE404P4WET",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01MAFW33BJE9WV88JE404P4WET": {
+            "evidence_only": true,
+            "id": "branch_01MAFW33BJE9WV88JE404P4WET",
+            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+            "steps": [
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "src/host_contract.rs",
+                  "src/orchestration.rs",
+                  "src/server.rs",
+                  "src/runtime.rs",
+                  "src/main.rs"
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "src/host_contract.rs",
+                  "src/orchestration.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/main.rs",
+                  "src/lib.rs",
+                  "tests/active_dispatch_target_58.rs",
+                  "tests/decision_recovery.rs",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/VALIDATION.md"
+                ],
+                "proof_refs": [
+                  "active_dispatch_target_58",
+                  "estate_routing_53"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [],
-      "inspected_files": [],
-      "intent_id": "intent:change_01MA78BZNZ8B1C0NVVC0YPZBES",
-      "modified_files": [],
+      "inspected_files": [
+        "src/host_contract.rs",
+        "src/main.rs",
+        "src/orchestration.rs",
+        "src/runtime.rs",
+        "src/server.rs"
+      ],
+      "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+      "modified_files": [
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/VALIDATION.md",
+        "src/host_contract.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/orchestration.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "tests/active_dispatch_target_58.rs",
+        "tests/decision_recovery.rs"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MA78BZTKYP5KZDJX8C5PPYRY",
+      "run_id": "branch_01MAFW33BJE9WV88JE404P4WET",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01ma78anztzebrv5",
+      "task_id": "bugs_01mafvz1zcxm9e6y",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

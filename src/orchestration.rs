@@ -9,7 +9,9 @@
 //! ledger, and usage/budget posture so inference itself decides whether to
 //! absorb, delegate, reroute, or spawn an isolated Decapod todo + worktree.
 
-use crate::host_contract::{HostRunState, RunDetail, redact_secrets};
+use crate::host_contract::{
+    DispatchTargetIdentity, HostRunState, RunDetail, redact_secrets, repo_cache_hash,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1193,12 +1195,30 @@ pub struct AuthorizedRepoEntry {
 }
 
 impl AuthorizedRepoEntry {
+    /// Deterministic 16-hex repository fingerprint from canonical path (#58).
+    pub fn repo_fingerprint(&self) -> String {
+        repo_cache_hash(Path::new(&self.repo_path))
+    }
+
+    /// Canonical disambiguated repository identity `<repo_id>@<fp8>` (#58).
+    pub fn canonical_repo_identity(&self) -> String {
+        let (identity, _) = DispatchTargetIdentity::canonical_repo_identity(
+            Path::new(&self.repo_path),
+            (!self.repo_id.trim().is_empty()).then_some(self.repo_id.as_str()),
+        );
+        identity
+    }
+
     pub fn matches_hint(&self, raw_hint: &str) -> bool {
         let hint = raw_hint.trim();
         if hint.is_empty() {
             return false;
         }
-        if self.repo_id.eq_ignore_ascii_case(hint) || self.repo_path == hint {
+        if self.repo_id.eq_ignore_ascii_case(hint)
+            || self.repo_path == hint
+            || self.canonical_repo_identity().eq_ignore_ascii_case(hint)
+            || self.repo_fingerprint().eq_ignore_ascii_case(hint)
+        {
             return true;
         }
         if let Ok(canon_hint) = fs::canonicalize(Path::new(hint))
@@ -1519,15 +1539,16 @@ pub fn resolve_estate_routing(
         ));
     }
 
-    // 1. Preselected repository path: verify membership in authorized inventory.
+    // 1. Preselected repository path: verify unique membership in authorized inventory.
     if let Some(ref preselected) = req.preselected_repo
         && !preselected.trim().is_empty()
     {
-        let Some(entry) = authorized_inventory
+        let mut matches: Vec<AuthorizedRepoEntry> = authorized_inventory
             .iter()
-            .find(|r| r.matches_hint(preselected))
+            .filter(|r| r.matches_hint(preselected))
             .cloned()
-        else {
+            .collect();
+        if matches.is_empty() {
             return Ok(denied_decision(
                 format!(
                     "preselected repository `{}` is outside the authorized inventory",
@@ -1535,7 +1556,35 @@ pub fn resolve_estate_routing(
                 ),
                 effective_scope_kind,
             ));
-        };
+        }
+        if matches.len() > 1 {
+            let candidate_repos: Vec<String> = matches
+                .iter()
+                .map(AuthorizedRepoEntry::canonical_repo_identity)
+                .collect();
+            let (correlation_id, idempotency_key) = make_ids(&[], req.target_todo_id.as_deref());
+            return Ok(EstateRoutingDecision {
+                schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+                disposition: EstateRoutingDisposition::ClarificationRequired,
+                scope_kind: effective_scope_kind,
+                resolved_repos: Vec::new(),
+                target_workstreams: Vec::new(),
+                orchestration_thread: None,
+                resolved_route: None,
+                correlation_id,
+                idempotency_key,
+                clarification_question: Some(format!(
+                    "Repository selector `{}` matches multiple authorized repositories ({}). Specify the canonical repo identity or full path.",
+                    preselected.trim(),
+                    candidate_repos.join(", ")
+                )),
+                candidate_repos,
+                denial_reason: None,
+                admission_recheck_required: true,
+                admitted_before_effect: false,
+            });
+        }
+        let entry = matches.remove(0);
         let resolved_route = if effective_scope_kind == IntentScopeKind::ReadOnlyInquiry {
             resolve_route_with_failover(
                 entry.routing.as_ref(),
@@ -1753,20 +1802,49 @@ pub fn resolve_estate_routing(
         raw_hints.push(env.repo_id.trim().to_string());
     }
 
-    // Fail closed if ANY hinted repo is outside authorized_inventory.
+    // Fail closed if ANY hinted repo is outside authorized_inventory, and never
+    // silently pick the first match when multiple repos share the same name/alias.
     let mut resolved_repos: Vec<AuthorizedRepoEntry> = Vec::new();
     let mut seen_repo_paths: BTreeSet<String> = BTreeSet::new();
     for hint in &raw_hints {
-        let Some(entry) = authorized_inventory
+        let mut matches: Vec<AuthorizedRepoEntry> = authorized_inventory
             .iter()
-            .find(|r| r.matches_hint(hint))
+            .filter(|r| r.matches_hint(hint))
             .cloned()
-        else {
+            .collect();
+        if matches.is_empty() {
             return Ok(denied_decision(
                 format!("candidate repository `{hint}` is outside the authorized inventory"),
                 effective_scope_kind,
             ));
-        };
+        }
+        if matches.len() > 1 {
+            let candidate_repos: Vec<String> = matches
+                .iter()
+                .map(AuthorizedRepoEntry::canonical_repo_identity)
+                .collect();
+            let (correlation_id, idempotency_key) = make_ids(&[], None);
+            return Ok(EstateRoutingDecision {
+                schema_version: ESTATE_ROUTING_SCHEMA_V1.to_string(),
+                disposition: EstateRoutingDisposition::ClarificationRequired,
+                scope_kind: effective_scope_kind,
+                resolved_repos: Vec::new(),
+                target_workstreams: Vec::new(),
+                orchestration_thread: None,
+                resolved_route: None,
+                correlation_id,
+                idempotency_key,
+                clarification_question: Some(format!(
+                    "Repository hint `{hint}` matches multiple authorized repositories ({}). Specify the canonical repo identity or full path.",
+                    candidate_repos.join(", ")
+                )),
+                candidate_repos,
+                denial_reason: None,
+                admission_recheck_required: true,
+                admitted_before_effect: false,
+            });
+        }
+        let entry = matches.remove(0);
         if seen_repo_paths.insert(entry.repo_path.clone()) {
             resolved_repos.push(entry);
         }

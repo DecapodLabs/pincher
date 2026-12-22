@@ -1558,6 +1558,7 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
             selection_context: None,
             comparison_context: None,
             inference_binding: None,
+            active_target: None,
             disposition: None,
             outcome_state: Some(pincher::host_contract::AutonomousOutcomeState::ExternalBlocked),
             pending_decisions: 0,
