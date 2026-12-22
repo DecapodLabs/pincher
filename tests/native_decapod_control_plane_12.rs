@@ -566,6 +566,7 @@ fn prepare_fixture_for_real_validate_pass(
                     trajectory::parse_check_spec("fixture-check=passed")
                         .expect("parse fixture-check spec"),
                 ],
+                check_disclosures: Vec::new(),
                 evidence: vec!["candidate-bound validate.run".to_string()],
                 shortcut_risk_signals: Vec::new(),
                 unresolved_assumptions: Vec::new(),

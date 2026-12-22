@@ -9,7 +9,7 @@ fn repo_root() -> PathBuf {
 ///
 /// Ensures:
 /// 1. `Cargo.toml` package version matches `Cargo.lock`'s `pincher` package version (no silent drift).
-/// 2. Compiled-in `decapod_kernel` dependency pin remains explicit and locked (`=0.185.0`).
+/// 2. Compiled-in `decapod_kernel` dependency pin remains explicit and locked (`=0.199.0`).
 /// 3. `.github/workflows/publish-crates.yml` exists, enforces least-privilege `contents: read`,
 ///    triggers on `v*` tags + `workflow_dispatch`, uses `CARGO_REGISTRY_TOKEN`, and runs
 ///    `cargo publish --locked`.
@@ -36,8 +36,8 @@ fn release_liveness_and_publish_workflow_contract_are_intact() {
     let decapod_dep = &cargo_toml["dependencies"]["decapod_kernel"];
     assert_eq!(
         decapod_dep["version"].as_str(),
-        Some("=0.185.0"),
-        "decapod_kernel pin must remain frozen at =0.185.0 unless explicitly upgraded"
+        Some("=0.199.0"),
+        "decapod_kernel pin must remain frozen at =0.199.0 unless explicitly upgraded"
     );
 
     let cargo_lock_raw = fs::read_to_string(root.join("Cargo.lock")).expect("read Cargo.lock");

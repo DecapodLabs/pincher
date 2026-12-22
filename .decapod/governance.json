@@ -139,6 +139,11 @@
       "id": "cp_issue58_dispatch_target_v3",
       "summary": "Reconcile spec reviews for current branch diff fingerprint after Decapod 0.199.0 entrypoint refresh.",
       "input_digest": "sha256:7fa02385e9dd9904453ca5512b26d5924290210619d64877b9564f444e1df250"
+    },
+    {
+      "id": "cp_issue58_56_final",
+      "summary": "Upgrade embedded decapod_kernel to =0.199.0 and remove unused Cargo.toml deps (#56) alongside #58 active dispatch target identity, composition binding, and independent dispatch receipt verification.",
+      "input_digest": "sha256:f01172aa2e667f9a5c2a15d9f18a1d29d0dbfce8b84e76689dd06d623dfc2965"
     }
   ],
   "intents": {
@@ -182,33 +187,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated architecture risks and mitigations for #58 active dispatch target identity, composition target binding, identical-repo disambiguation, and persisted DispatchReceipt cold-resume idempotency.",
-          "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
-          "reviewed_diff_fingerprint": "174c26acb4e38567af60f62fd0dc2e6c3d89745fb617966f268ae080c7d1c0a7",
-          "spec_material_hash": "522fd1b162ed6f204935e606fe3a59c1d99d02d134390cc3a9b8e8445531420c"
+          "reason": "Updated architecture for #58 active dispatch target identity/composition binding and #56 embedded decapod_kernel =0.199.0 upgrade.",
+          "reviewed_code_fingerprint": "bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1",
+          "reviewed_diff_fingerprint": "63891dc5d7ab01a78888d61d590bb7181072738cbc1e1e45094324e80fe6abd3",
+          "spec_material_hash": "74dbe63269b967e85bab6c4aaeb5de50e3e950099afd60407fe953d5f65815fb"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #58 pincher.dispatch_target.v1, pincher.dispatch_receipt.v1, CompositionTargetBinding, CompositionSessionState, HTTP/SSE extensions, and CLI compact target label.",
-          "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
-          "reviewed_diff_fingerprint": "174c26acb4e38567af60f62fd0dc2e6c3d89745fb617966f268ae080c7d1c0a7",
-          "spec_material_hash": "bdef3dfc9bb59318f88c90fa9c6d19ab1b18d301e5a4e27e94bceb97d41b61e7"
+          "reason": "Updated interfaces for #58 dispatch target/receipt contracts and #56 embedded decapod_kernel =0.199.0 pin.",
+          "reviewed_code_fingerprint": "bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1",
+          "reviewed_diff_fingerprint": "63891dc5d7ab01a78888d61d590bb7181072738cbc1e1e45094324e80fe6abd3",
+          "spec_material_hash": "d0a22e4c25d6d7e22e57544566affb3bd2947c775e9b3e27cf77919ef8092f9b"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Operational runbooks unchanged; #58 adds typed dispatch target presentation and composition binding over existing HTTP/CLI surfaces.",
-          "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
-          "reviewed_diff_fingerprint": "174c26acb4e38567af60f62fd0dc2e6c3d89745fb617966f268ae080c7d1c0a7",
+          "reason": "Operational runbooks unchanged; #58 and #56 preserve all existing CLI/HTTP operational flows.",
+          "reviewed_code_fingerprint": "bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1",
+          "reviewed_diff_fingerprint": "63891dc5d7ab01a78888d61d590bb7181072738cbc1e1e45094324e80fe6abd3",
           "spec_material_hash": "494e8ba7285d1038db2affaf7d991a881524f37ee8e6e763ff1551dbaac6e0ef"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Security invariants preserved: kernel admission remains authoritative, zero secret leakage, fail-closed target binding mismatch prevents silent retargeting.",
-          "reviewed_code_fingerprint": "e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e",
-          "reviewed_diff_fingerprint": "174c26acb4e38567af60f62fd0dc2e6c3d89745fb617966f268ae080c7d1c0a7",
+          "reason": "Security invariants preserved: kernel admission remains authoritative on decapod =0.199.0, zero secret leakage, fail-closed target binding mismatch.",
+          "reviewed_code_fingerprint": "bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1",
+          "reviewed_diff_fingerprint": "63891dc5d7ab01a78888d61d590bb7181072738cbc1e1e45094324e80fe6abd3",
           "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
@@ -220,7 +225,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797978527Z"
+      "updated_at": "1797981610Z"
     },
     "trajectory": {
       "active_boundaries": [

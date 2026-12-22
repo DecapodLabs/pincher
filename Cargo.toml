@@ -13,7 +13,7 @@ keywords = ["agent", "ai", "decapod", "governance", "llm"]
 categories = ["artificial-intelligence", "development-tools"]
 
 [dependencies]
-decapod_kernel = { package = "decapod", version = "=0.185.0", default-features = false }
+decapod_kernel = { package = "decapod", version = "=0.199.0", default-features = false }
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
@@ -26,8 +26,6 @@ thiserror = "2"
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tracing-appender = "0.2"
-uuid = { version = "1", features = ["v4"] }
 ulid = "1"
 chrono = { version = "0.4", features = ["serde"] }
 reqwest = { version = "0.12", features = ["json", "stream"] }

@@ -48,7 +48,7 @@ Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, 
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `e52495ddc35109968045c80c7f1c5e870fe29f22c0d3aa66c4f164f6f799c94e`
+- Repository signal fingerprint: `bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1`
 - Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (32 files), `tests/` (25 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
