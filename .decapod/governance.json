@@ -159,6 +159,11 @@
       "id": "cp_issue58_56_parity_fix",
       "summary": "Verify effective backend parity before querying local SQLite lease generation in resume_run_with_options for decapod 0.199.0 parity (#56).",
       "input_digest": "sha256:4e78b3aa77efaeaace749adc554256e85ffaec101b3b0e5302e8d03b0cf63e31"
+    },
+    {
+      "id": "cp_issue58_56_gpgsign_fix",
+      "summary": "Disable commit.gpgsign in tests/active_dispatch_target_58.rs fixture repos for hermetic PATH validation (#58).",
+      "input_digest": "sha256:c4a40b5476d6492300978b4d5823b26c24697ba637e107b39d37f694b82e4c10"
     }
   ],
   "intents": {
@@ -203,32 +208,32 @@
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Updated architecture for #58 active dispatch target identity/composition binding and #56 embedded decapod_kernel =0.199.0 upgrade.",
-          "reviewed_code_fingerprint": "3168ee0b15528de71f9ff0d0f9e1ae91310d1eea789bb9fdc9083a9985002f4f",
-          "reviewed_diff_fingerprint": "21aad319df1aa589f8467564b6e0593b05e685d685b12da472d8b36a0a3fe719",
+          "reviewed_code_fingerprint": "f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e",
+          "reviewed_diff_fingerprint": "4f3559cf9b67bab6bf80da17ecda7e1f2794e54e1413124e226c6fa325d09e5a",
           "spec_material_hash": "74dbe63269b967e85bab6c4aaeb5de50e3e950099afd60407fe953d5f65815fb"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Updated interfaces for #58 dispatch target/receipt contracts and #56 embedded decapod_kernel =0.199.0 pin.",
-          "reviewed_code_fingerprint": "3168ee0b15528de71f9ff0d0f9e1ae91310d1eea789bb9fdc9083a9985002f4f",
-          "reviewed_diff_fingerprint": "21aad319df1aa589f8467564b6e0593b05e685d685b12da472d8b36a0a3fe719",
+          "reviewed_code_fingerprint": "f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e",
+          "reviewed_diff_fingerprint": "4f3559cf9b67bab6bf80da17ecda7e1f2794e54e1413124e226c6fa325d09e5a",
           "spec_material_hash": "d0a22e4c25d6d7e22e57544566affb3bd2947c775e9b3e27cf77919ef8092f9b"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Operational runbooks unchanged; #58 and #56 preserve all existing CLI/HTTP operational flows.",
-          "reviewed_code_fingerprint": "3168ee0b15528de71f9ff0d0f9e1ae91310d1eea789bb9fdc9083a9985002f4f",
-          "reviewed_diff_fingerprint": "21aad319df1aa589f8467564b6e0593b05e685d685b12da472d8b36a0a3fe719",
+          "reviewed_code_fingerprint": "f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e",
+          "reviewed_diff_fingerprint": "4f3559cf9b67bab6bf80da17ecda7e1f2794e54e1413124e226c6fa325d09e5a",
           "spec_material_hash": "494e8ba7285d1038db2affaf7d991a881524f37ee8e6e763ff1551dbaac6e0ef"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Security invariants preserved: kernel admission remains authoritative on decapod =0.199.0, zero secret leakage, fail-closed target binding mismatch.",
-          "reviewed_code_fingerprint": "3168ee0b15528de71f9ff0d0f9e1ae91310d1eea789bb9fdc9083a9985002f4f",
-          "reviewed_diff_fingerprint": "21aad319df1aa589f8467564b6e0593b05e685d685b12da472d8b36a0a3fe719",
+          "reviewed_code_fingerprint": "f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e",
+          "reviewed_diff_fingerprint": "4f3559cf9b67bab6bf80da17ecda7e1f2794e54e1413124e226c6fa325d09e5a",
           "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
@@ -240,7 +245,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797986154Z"
+      "updated_at": "1797987726Z"
     },
     "trajectory": {
       "active_boundaries": [

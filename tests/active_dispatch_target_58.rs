@@ -38,6 +38,11 @@ fn init_git_repo_at(root: &Path, product_name: &str, routing_toml: &str) {
         .current_dir(root)
         .output()
         .expect("git name");
+    Command::new("git")
+        .args(["config", "commit.gpgsign", "false"])
+        .current_dir(root)
+        .output()
+        .expect("git gpgsign");
     fs::write(root.join("README.md"), format!("# {product_name}\n")).expect("write README");
     fs::create_dir_all(root.join(".decapod")).expect("mkdir .decapod");
     let config = format!(
@@ -484,8 +489,13 @@ async fn changed_model_harness_blocks_silent_switch_and_permits_explicit_failove
         .send()
         .await
         .expect("failover post");
-    assert_eq!(failover_resp.status(), reqwest::StatusCode::CREATED);
+    let failover_status = failover_resp.status();
     let failover_body: serde_json::Value = failover_resp.json().await.unwrap();
+    assert_eq!(
+        failover_status,
+        reqwest::StatusCode::CREATED,
+        "unexpected failover response: {failover_body}"
+    );
     let displayed: DispatchTargetIdentity =
         serde_json::from_value(failover_body["active_target"].clone()).unwrap();
     assert_eq!(displayed.harness.as_deref(), Some("claude"));
