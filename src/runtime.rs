@@ -2404,6 +2404,16 @@ impl PincherRuntime {
             .into());
         }
 
+        // Fail closed: verify effective backend parity BEFORE querying local SQLite
+        // task lease custody so a hosted/malformed config transition surfaces
+        // `BACKEND_CONFIGURATION_MISMATCH` rather than misreporting lease absence (#32, #56).
+        if loop_state.request_mode != RequestMode::ReadOnly
+            && let Err((code, reason)) =
+                verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
+        {
+            return Err(RuntimeActionError::conflict(code, reason).into());
+        }
+
         // Fail closed: competing session displaced this run's task custody or
         // advanced its lease generation (#28).
         if loop_state.request_mode != RequestMode::ReadOnly
