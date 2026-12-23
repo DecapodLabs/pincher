@@ -235,10 +235,11 @@ pub fn is_forbidden_sensitive_attribute(key: &str) -> bool {
 
 /// Strict default data governance policy used for source-side observation redaction.
 pub fn default_observation_data_policy() -> DataGovernancePolicy {
-    let mut policy = DataGovernancePolicy::default();
-    policy.detect_secrets = true;
-    policy.detect_pii = true;
-    policy
+    DataGovernancePolicy {
+        detect_secrets: true,
+        detect_pii: true,
+        ..Default::default()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1559,7 +1560,7 @@ pub enum OtelAdapterError {
     Denied {
         code: String,
         message: String,
-        audit_receipt: Option<ToolGuardAuditReceipt>,
+        audit_receipt: Option<Box<ToolGuardAuditReceipt>>,
     },
     #[error("{code}: {message}")]
     MalformedSpan { code: String, message: String },
@@ -1603,28 +1604,28 @@ impl OtelExportDestinationPolicy {
                 message:
                     "local_only_mode is active; remote OTLP export is refused with zero egress"
                         .to_string(),
-                audit_receipt: Some(audit),
+                audit_receipt: Some(Box::new(audit)),
             });
         }
         if !self.enabled {
             return Err(OtelAdapterError::Denied {
                 code: "OTEL_EXPORT_DISABLED".to_string(),
                 message: "OTLP export is strictly opt-in and currently disabled".to_string(),
-                audit_receipt: Some(audit),
+                audit_receipt: Some(Box::new(audit)),
             });
         }
         if !egress_allowed {
             return Err(OtelAdapterError::Denied {
                 code: audit.code.clone(),
                 message: audit.reason.clone(),
-                audit_receipt: Some(audit),
+                audit_receipt: Some(Box::new(audit)),
             });
         }
         let sanitized = normalize_destination_without_query(destination).ok_or_else(|| {
             OtelAdapterError::Denied {
                 code: "OTEL_DESTINATION_MALFORMED".to_string(),
                 message: "OTLP destination URL is malformed".to_string(),
-                audit_receipt: Some(audit.clone()),
+                audit_receipt: Some(Box::new(audit.clone())),
             }
         })?;
         let explicitly_approved = self.allowed_destinations.iter().any(|allowed| {
@@ -1637,7 +1638,7 @@ impl OtelExportDestinationPolicy {
                 message: format!(
                     "destination `{sanitized}` is not in the explicit opt-in OTLP destination allowlist"
                 ),
-                audit_receipt: Some(audit),
+                audit_receipt: Some(Box::new(audit)),
             });
         }
         Ok((sanitized, audit))
@@ -2774,12 +2775,13 @@ impl SessionObservationReconciler {
                 *reason = bounded_str(&clean, 256);
                 redacted_count += n;
             }
-            SessionObservationEventKind::ModelCall { finish_reason, .. } => {
-                if let Some(fr) = finish_reason {
-                    let (clean, n) = sanitize_observation_text(fr, &self.data_policy);
-                    *fr = bounded_str(&clean, 64);
-                    redacted_count += n;
-                }
+            SessionObservationEventKind::ModelCall {
+                finish_reason: Some(fr),
+                ..
+            } => {
+                let (clean, n) = sanitize_observation_text(fr, &self.data_policy);
+                *fr = bounded_str(&clean, 64);
+                redacted_count += n;
             }
             _ => {}
         }

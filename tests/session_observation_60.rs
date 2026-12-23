@@ -1225,10 +1225,12 @@ fn explicit_consent_gate_expiry_and_immediate_withdrawal_boundary_60() {
         rec.ingest_event(post_ev.clone(), withdrawal_time + Duration::seconds(1)),
         IngestionDisposition::Rejected { ref code, .. } if code == "CONSENT_WITHDRAWN"
     ));
-    let mut export_policy = OtelExportDestinationPolicy::default();
-    export_policy.enabled = true;
-    export_policy.local_only_mode = false;
-    export_policy.allowed_destinations = vec!["https://otel.trusted.example/v1/traces".to_string()];
+    let export_policy = OtelExportDestinationPolicy {
+        enabled: true,
+        local_only_mode: false,
+        allowed_destinations: vec!["https://otel.trusted.example/v1/traces".to_string()],
+        ..Default::default()
+    };
     let export_err = rec
         .export_otlp_json(
             &export_policy,
@@ -1361,10 +1363,12 @@ fn otel_otlp_source_redaction_malformed_injected_spans_denied_destinations_and_n
     assert_eq!(err.code(), "OTEL_LOCAL_ONLY_NO_EGRESS");
 
     // 2. Opt-in policy with repo egress allowlist enforces destination denial fail-closed.
-    let mut dg = DataGovernancePolicy::default();
-    dg.egress_mode = EgressPolicyMode::DenyByDefault;
-    dg.allowed_hosts = vec!["otel.trusted.example".to_string()];
-    dg.allowed_schemes = vec!["https".to_string()];
+    let dg = DataGovernancePolicy {
+        egress_mode: EgressPolicyMode::DenyByDefault,
+        allowed_hosts: vec!["otel.trusted.example".to_string()],
+        allowed_schemes: vec!["https".to_string()],
+        ..Default::default()
+    };
     let export_policy = OtelExportDestinationPolicy {
         enabled: true,
         local_only_mode: false,
