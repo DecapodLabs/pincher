@@ -3029,6 +3029,8 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             blocks: String::new(),
             parent: None,
             one_shot: 1,
+            external_intent_uri: None,
+            sync_policy: None,
         };
         let added = self.call_rpc_typed(repo_root, "todo.add", &add_params)?;
         let task_id = added
@@ -3377,6 +3379,11 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             intent_tags: None,
             query: Some(redact_secrets(intent)),
             limit: Some(5),
+            as_of: None,
+            evidence_plan: None,
+            inquisition_queries: None,
+            tier: None,
+            host_administered_duties: None,
         };
         let _resp = self.call_rpc_typed(worktree_root, "context.resolve", &params)?;
         resolve_bounded_context_common(worktree_root, &self.agent_id, task_id, intent, "process")
@@ -6472,6 +6479,11 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
             intent_tags: None,
             query: Some(redact_secrets_with_extra(intent.as_str(), &extra)),
             limit: Some(5),
+            as_of: None,
+            evidence_plan: None,
+            inquisition_queries: None,
+            tier: None,
+            host_administered_duties: None,
         };
         let raw = self.call_rpc_raw_json(wt, "resolve_context", "context.resolve", &params)?;
         let (context, audit) = translate_context_envelope(

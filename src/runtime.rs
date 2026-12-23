@@ -2404,6 +2404,16 @@ impl PincherRuntime {
             .into());
         }
 
+        // Fail closed: verify effective backend parity BEFORE querying local SQLite
+        // task lease custody so a hosted/malformed config transition surfaces
+        // `BACKEND_CONFIGURATION_MISMATCH` rather than misreporting lease absence (#32, #56).
+        if loop_state.request_mode != RequestMode::ReadOnly
+            && let Err((code, reason)) =
+                verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
+        {
+            return Err(RuntimeActionError::conflict(code, reason).into());
+        }
+
         // Fail closed: competing session displaced this run's task custody or
         // advanced its lease generation (#28).
         if loop_state.request_mode != RequestMode::ReadOnly
@@ -2968,6 +2978,7 @@ impl PincherRuntime {
                 selection_context: opts.selection_context.clone(),
                 comparison_context: opts.comparison_context.clone(),
                 inference_binding: Some(inference_binding.clone()),
+                active_target: None,
                 disposition: None,
                 outcome_state: Some(AutonomousOutcomeState::Pending),
                 pending_decisions: 0,
@@ -3009,6 +3020,13 @@ impl PincherRuntime {
             &detail,
             detail.orchestration_route.as_ref(),
         ));
+        detail.summary.active_target = Some(
+            crate::host_contract::DispatchTargetIdentity::from_run_detail(
+                &detail,
+                None,
+                detail.orchestration_route.as_ref(),
+            ),
+        );
 
         let mut loop_state = PersistedLoopState {
             chat_history: Vec::new(),
@@ -7415,6 +7433,13 @@ impl PincherRuntime {
             };
             detail.summary.head_sha = git_rev_parse_head(repo_root).ok();
             detail.summary.candidate_tree_sha = git_rev_parse_tree(repo_root).ok();
+            detail.summary.active_target = Some(
+                crate::host_contract::DispatchTargetIdentity::from_run_detail(
+                    detail,
+                    None,
+                    detail.orchestration_route.as_ref(),
+                ),
+            );
             return;
         }
 
@@ -7447,6 +7472,13 @@ impl PincherRuntime {
             detail.summary.authoritative = true;
             detail.summary.publication_ready = false;
             detail.summary.freshness = HostFreshness::Fresh;
+            detail.summary.active_target = Some(
+                crate::host_contract::DispatchTargetIdentity::from_run_detail(
+                    detail,
+                    None,
+                    detail.orchestration_route.as_ref(),
+                ),
+            );
             return;
         }
 
@@ -7520,6 +7552,19 @@ impl PincherRuntime {
                 detail.summary.outcome_state = Some(rec.outcome_state);
             }
         }
+
+        let live_wt_exists = detail
+            .summary
+            .worktree_path
+            .as_deref()
+            .map(|p| Path::new(p).exists());
+        detail.summary.active_target = Some(
+            crate::host_contract::DispatchTargetIdentity::from_run_detail(
+                detail,
+                live_wt_exists,
+                detail.orchestration_route.as_ref(),
+            ),
+        );
     }
 
     fn loop_state_path(&self, repo_root: &Path, run_id: &str) -> PathBuf {
@@ -7541,8 +7586,21 @@ impl PincherRuntime {
         detail: &RunDetail,
         loop_state: &PersistedLoopState,
     ) -> Result<()> {
+        let mut detail_to_save = detail.clone();
+        let live_wt_exists = detail_to_save
+            .summary
+            .worktree_path
+            .as_deref()
+            .map(|p| Path::new(p).exists());
+        detail_to_save.summary.active_target = Some(
+            crate::host_contract::DispatchTargetIdentity::from_run_detail(
+                &detail_to_save,
+                live_wt_exists,
+                detail_to_save.orchestration_route.as_ref(),
+            ),
+        );
         self.event_store
-            .save_observation_snapshot(repo_root, detail)?;
+            .save_observation_snapshot(repo_root, &detail_to_save)?;
         let path = self.loop_state_path(repo_root, &detail.summary.run_id);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;

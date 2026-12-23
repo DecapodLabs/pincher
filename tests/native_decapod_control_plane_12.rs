@@ -566,6 +566,7 @@ fn prepare_fixture_for_real_validate_pass(
                     trajectory::parse_check_spec("fixture-check=passed")
                         .expect("parse fixture-check spec"),
                 ],
+                check_disclosures: Vec::new(),
                 evidence: vec!["candidate-bound validate.run".to_string()],
                 shortcut_risk_signals: Vec::new(),
                 unresolved_assumptions: Vec::new(),
@@ -625,6 +626,7 @@ fn run_binary_free_child_test(child_test_name: &str, agent_id: &str) {
         .env("HOME", &isolated_home)
         .env("PATH", &clean_path)
         .env("DECAPOD_AGENT_ID", agent_id)
+        .env("RUST_MIN_STACK", "16777216")
         .env_remove("DECAPOD_SESSION_PASSWORD")
         .env_remove("DECAPOD_NATIVE_PROOF_ACTIVE")
         .env_remove("DECAPOD_VALIDATE_SKIP_GIT_GATES")

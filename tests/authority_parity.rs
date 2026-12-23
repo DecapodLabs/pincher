@@ -1130,6 +1130,8 @@ fn process_rpc_payloads_match_pinned_kernel_typed_contracts() {
         blocks: String::new(),
         parent: None,
         one_shot: 1,
+        external_intent_uri: None,
+        sync_policy: None,
     };
     let add_json = serde_json::to_value(&add).unwrap();
     let _: TodoAddParams = serde_json::from_value(add_json).unwrap();
@@ -1150,6 +1152,11 @@ fn process_rpc_payloads_match_pinned_kernel_typed_contracts() {
         intent_tags: None,
         query: Some("Inspect runtime".to_string()),
         limit: Some(5),
+        as_of: None,
+        evidence_plan: None,
+        inquisition_queries: None,
+        tier: None,
+        host_administered_duties: None,
     };
     let ctx_json = serde_json::to_value(&ctx).unwrap();
     assert_eq!(ctx_json["task_id"], "code_1");

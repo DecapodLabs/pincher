@@ -117,6 +117,11 @@ impl RpcClient {
             intent_tags: Some(scopes.into_iter().map(str::to_string).collect()),
             query: None,
             limit: None,
+            as_of: None,
+            evidence_plan: None,
+            inquisition_queries: None,
+            tier: None,
+            host_administered_duties: None,
         };
         self.call("context.resolve", Some(serde_json::to_value(params)?))
             .await
@@ -135,6 +140,11 @@ impl RpcClient {
             intent_tags: None,
             query: Some(query.to_string()),
             limit,
+            as_of: None,
+            evidence_plan: None,
+            inquisition_queries: None,
+            tier: None,
+            host_administered_duties: None,
         };
         self.call("context.scope", Some(serde_json::to_value(params)?))
             .await
@@ -179,6 +189,7 @@ impl RpcClient {
             snapshot_resume: None,
             snapshot_adopt: None,
             provider_artifacts: None,
+            carrier_proof: None,
             target: None,
         };
         self.call("validate.run", Some(serde_json::to_value(params)?))
@@ -221,6 +232,8 @@ impl RpcClient {
             blocks: String::new(),
             parent: None,
             one_shot: 0,
+            external_intent_uri: None,
+            sync_policy: None,
         };
         self.call("todo.add", Some(serde_json::to_value(params)?))
             .await

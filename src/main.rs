@@ -349,13 +349,14 @@ async fn async_main() -> Result<()> {
                 println!("No runs recorded for {}", repo.display());
             } else {
                 for run in runs {
+                    let target_label = run
+                        .active_target
+                        .as_ref()
+                        .map(|t| t.compact_label.as_str())
+                        .unwrap_or("[unknown] target:unavailable");
                     println!(
-                        "{}  state={:?}  auth={}  branch={}  intent={}",
-                        run.run_id,
-                        run.state,
-                        run.authoritative,
-                        run.branch.as_deref().unwrap_or("-"),
-                        run.intent
+                        "{}  {}  state={:?}  auth={}  intent={}",
+                        run.run_id, target_label, run.state, run.authoritative, run.intent
                     );
                 }
             }

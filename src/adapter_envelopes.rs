@@ -1048,6 +1048,7 @@ pub fn translate_native_assurance_result(
         interlock: assurance.interlock.clone(),
         advisory: Some(assurance.advisory.clone()),
         attestation: Some(assurance.attestation.clone()),
+        runtime_budget: None,
         error: None,
     };
     let json =
