@@ -149,6 +149,11 @@
       "id": "cp_issue58_56_reconcile",
       "summary": "Reconcile reviewed_sources_digest in .decapod/config.toml for decapod =0.199.0 Cargo.toml/Cargo.lock upgrade (#56) and #58.",
       "input_digest": "sha256:d3aa2b9a6ce8a92ec4b7c90ef8e3017117090c4d0e9d7387f9ad9a83478bf644"
+    },
+    {
+      "id": "cp_issue58_56_stack_fix",
+      "summary": "Set RUST_MIN_STACK=16777216 on binary-free child test helper in native_decapod_control_plane_12 for debug decapod 0.199.0 validation stack depth.",
+      "input_digest": "sha256:5416e5e5a16e0f6ace28b14b2b0413922c027d57b7a20ae4c9d9dff6b36cbbfd"
     }
   ],
   "intents": {
@@ -193,32 +198,32 @@
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Updated architecture for #58 active dispatch target identity/composition binding and #56 embedded decapod_kernel =0.199.0 upgrade.",
-          "reviewed_code_fingerprint": "bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1",
-          "reviewed_diff_fingerprint": "bc8eadfcd7d7bfef9efd3c2d8ba72ad977670ce74332110be6d03a4ee90652a8",
+          "reviewed_code_fingerprint": "859b52daf03280dae5df6ffd4a567d095de36441b2e66a3375cbb9d1defb7ca9",
+          "reviewed_diff_fingerprint": "dd75fa99db6c53967d4f9ac8acef4f4318abee63ead3efdff6e50f61e682fe47",
           "spec_material_hash": "74dbe63269b967e85bab6c4aaeb5de50e3e950099afd60407fe953d5f65815fb"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Updated interfaces for #58 dispatch target/receipt contracts and #56 embedded decapod_kernel =0.199.0 pin.",
-          "reviewed_code_fingerprint": "bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1",
-          "reviewed_diff_fingerprint": "bc8eadfcd7d7bfef9efd3c2d8ba72ad977670ce74332110be6d03a4ee90652a8",
+          "reviewed_code_fingerprint": "859b52daf03280dae5df6ffd4a567d095de36441b2e66a3375cbb9d1defb7ca9",
+          "reviewed_diff_fingerprint": "dd75fa99db6c53967d4f9ac8acef4f4318abee63ead3efdff6e50f61e682fe47",
           "spec_material_hash": "d0a22e4c25d6d7e22e57544566affb3bd2947c775e9b3e27cf77919ef8092f9b"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Operational runbooks unchanged; #58 and #56 preserve all existing CLI/HTTP operational flows.",
-          "reviewed_code_fingerprint": "bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1",
-          "reviewed_diff_fingerprint": "bc8eadfcd7d7bfef9efd3c2d8ba72ad977670ce74332110be6d03a4ee90652a8",
+          "reviewed_code_fingerprint": "859b52daf03280dae5df6ffd4a567d095de36441b2e66a3375cbb9d1defb7ca9",
+          "reviewed_diff_fingerprint": "dd75fa99db6c53967d4f9ac8acef4f4318abee63ead3efdff6e50f61e682fe47",
           "spec_material_hash": "494e8ba7285d1038db2affaf7d991a881524f37ee8e6e763ff1551dbaac6e0ef"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Security invariants preserved: kernel admission remains authoritative on decapod =0.199.0, zero secret leakage, fail-closed target binding mismatch.",
-          "reviewed_code_fingerprint": "bcfa55765743f8144fb4a72255798a8717c1060ef843b6281cf2b96812a0c9f1",
-          "reviewed_diff_fingerprint": "bc8eadfcd7d7bfef9efd3c2d8ba72ad977670ce74332110be6d03a4ee90652a8",
+          "reviewed_code_fingerprint": "859b52daf03280dae5df6ffd4a567d095de36441b2e66a3375cbb9d1defb7ca9",
+          "reviewed_diff_fingerprint": "dd75fa99db6c53967d4f9ac8acef4f4318abee63ead3efdff6e50f61e682fe47",
           "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
         }
       ],
@@ -230,7 +235,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797981771Z"
+      "updated_at": "1797985014Z"
     },
     "trajectory": {
       "active_boundaries": [
