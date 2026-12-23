@@ -131,6 +131,9 @@ pub mod event_types {
     pub const FORMAL_CEGIS_COMPLETED: &str = "formal.cegis.completed";
     pub const BENCHMARK_COHORT_COMPLETED: &str = "benchmark.cohort.completed";
     pub const DISPATCH_BOUND: &str = "dispatch.bound";
+    pub const SESSION_OBSERVATION_RECORDED: &str = "session.observation.recorded";
+    pub const OBSERVATION_CONSENT_WITHDRAWN: &str = "observation.consent.withdrawn";
+    pub const OTEL_EXPORT_AUDITED: &str = "otel.export.audited";
 
     pub const ALL: &[&str] = &[
         INTENT_CREATED,
@@ -189,6 +192,9 @@ pub mod event_types {
         FORMAL_CEGIS_COMPLETED,
         BENCHMARK_COHORT_COMPLETED,
         DISPATCH_BOUND,
+        SESSION_OBSERVATION_RECORDED,
+        OBSERVATION_CONSENT_WITHDRAWN,
+        OTEL_EXPORT_AUDITED,
     ];
 }
 
@@ -3315,6 +3321,9 @@ pub struct RunDetail {
     /// Usage/quota posture and steering recommendation (#51).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_posture: Option<crate::orchestration::UsageBudgetPosture>,
+    /// Bounded non-authoritative portable session observation summary for Amnion/Darkmatter (#60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_observation: Option<crate::session_observation::SessionObservationSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_message: Option<String>,
 }
@@ -3539,6 +3548,17 @@ impl RunEventStore {
     pub fn detail_cache_path(&self, repo_root: &Path, run_id: &str) -> PathBuf {
         self.repo_runs_dir(repo_root)
             .join(format!("{}.observation.json", sanitize_filename(run_id)))
+    }
+
+    /// Directory holding local-first bounded session observation journals (#60).
+    pub fn session_observations_dir(&self) -> PathBuf {
+        self.base_dir.join("session_observations")
+    }
+
+    /// Atomic persisted state path for a bounded [`crate::session_observation::SessionObservationReconciler`] (#60).
+    pub fn session_observation_state_path(&self, namespace: &str) -> PathBuf {
+        self.session_observations_dir()
+            .join(format!("{}.state.json", sanitize_filename(namespace)))
     }
 
     pub fn append_event(&self, repo_root: &Path, event: &HostEvent) -> Result<()> {

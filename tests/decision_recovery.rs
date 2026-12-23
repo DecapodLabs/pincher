@@ -1587,6 +1587,7 @@ fn propodus_portal_deeplink_matches_admin_js_contract() {
         orchestration_route: None,
         concise_lifecycle: None,
         usage_posture: None,
+        session_observation: None,
         last_assistant_message: None,
     };
 
