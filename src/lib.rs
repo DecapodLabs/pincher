@@ -18,6 +18,7 @@ pub mod orchestration;
 pub mod provider;
 pub mod runtime;
 pub mod server;
+pub mod session_observation;
 pub mod tools;
 
 pub use adapter_envelopes::{
@@ -89,26 +90,48 @@ pub use orchestration::{
 };
 
 pub use governed_run::{
-    AdvisoryEvidence, ApprovalEvidence, ApprovalInterlockRef, ApprovalStatus, BlockedReason,
-    BudgetCapAction, BudgetCapEscalation, CancellationRaceOutcome, CancellationRecord,
-    CancellationStage, CancellationToken, ContextEvidence, ContextEvidenceRef, ContractError,
-    ContractIdentity, CorrelationId, CrossRepoPrecondition, CrossRepoPreconditionEvaluation,
-    CrossRepoPreconditionOutcome, CustodyBinding, CustodyEvidence, CustodyFailure, CustodyField,
-    CustodyReceiptRef, DecapodControlPlane, DecapodPortError, EffectReconciler, ErrorDisposition,
-    EscalationDisposition, EscalationOutcome, EventCustody, EventId, EventKind, EventSink,
-    EventSinkError, ExactMeterInt, ExactMicroCost, FailClosedReconciler, FailureCode,
-    FailureRecord, GOVERNED_RUN_CONTRACT_ID, GOVERNED_RUN_CONTRACT_VERSION,
-    GovernedInferenceRequest, GovernedRunEngine, HandoffEmissionReceipt, IdempotencyDisposition,
-    IdempotencyKey, IdempotencyLedger, IdempotentRunResult, InMemoryEventSink, IntentId,
-    InterlockDecision, InvalidRequestReason, MAX_BOUNDED_RETRY_ATTEMPTS,
-    MAX_IDEMPOTENCY_LEDGER_ENTRIES, MeterCompleteness, MeteredValue, PoisonPolicy, PoisonRecord,
-    ProofEvidence, ProofEvidenceRef, ProofFailure, ProviderError, ProviderProposal,
-    ProviderProposalRef, ProviderTurn, RESOURCE_METER_RECEIPT_SCHEMA_VERSION, ReconciliationStatus,
-    Remediation, RepositoryRef, ResourceBudgetCap, ResourceMeterAccumulator, ResourceMeterReceipt,
+    AccountSwitchRecord, AdvisoryEvidence, ApprovalEvidence, ApprovalInterlockRef, ApprovalStatus,
+    BillingBasis, BlockedReason, BudgetCapAction, BudgetCapEscalation, CancellationRaceOutcome,
+    CancellationRecord, CancellationStage, CancellationToken, ContextEvidence, ContextEvidenceRef,
+    ContractError, ContractIdentity, CorrelationId, CrossRepoPrecondition,
+    CrossRepoPreconditionEvaluation, CrossRepoPreconditionOutcome, CustodyBinding, CustodyEvidence,
+    CustodyFailure, CustodyField, CustodyReceiptRef, DecapodControlPlane, DecapodPortError,
+    EffectReconciler, ErrorDisposition, EscalationDisposition, EscalationOutcome, EventCustody,
+    EventId, EventKind, EventSink, EventSinkError, ExactMeterInt, ExactMicroCost,
+    FailClosedReconciler, FailureCode, FailureRecord, GOVERNED_RUN_CONTRACT_ID,
+    GOVERNED_RUN_CONTRACT_VERSION, GovernedInferenceRequest, GovernedRunEngine,
+    HandoffEmissionReceipt, IdempotencyDisposition, IdempotencyKey, IdempotencyLedger,
+    IdempotentRunResult, IllustrativeRateReference, InMemoryEventSink, IntentId, InterlockDecision,
+    InvalidRequestReason, MAX_BOUNDED_RETRY_ATTEMPTS, MAX_IDEMPOTENCY_LEDGER_ENTRIES,
+    MeterCompleteness, MeteredValue, PoisonPolicy, PoisonRecord, ProofEvidence, ProofEvidenceRef,
+    ProofFailure, ProviderError, ProviderProposal, ProviderProposalRef, ProviderTurn,
+    RESOURCE_METER_RECEIPT_SCHEMA_VERSION, ReconciliationStatus, Remediation, RepositoryRef,
+    ResourceAccountAttribution, ResourceBudgetCap, ResourceMeterAccumulator, ResourceMeterReceipt,
     ResumeRequest, RetryAttemptRecord, RetryPolicy, RunError, RunEvent, RunFailure, RunId,
     RunOutcome, RunRequest, RunSnapshot, RunState, SessionRef, StateTransition, TaskRef,
     UnsupportedDecapodControlPlane, ValidationEvidence, ValidationEvidenceRef, ValidationFailure,
     WorkClass, WorkClassRetryBudget, WorkUnitRef, WorkspaceRef, evaluate_cross_repo_preconditions,
+};
+
+pub use session_observation::{
+    BackpressureAccounting, BoundedObservationLimits, ConsentDenial,
+    DECAPOD_OBSERVATION_INGEST_SCHEMA_VERSION, DEFAULT_MAX_DEDUP_KEYS,
+    DEFAULT_MAX_DIAGNOSTICS_ENTRIES, DEFAULT_MAX_EVENTS_PER_SESSION,
+    DEFAULT_MAX_OBSERVATION_EVENTS, DEFAULT_MAX_OBSERVATION_SESSIONS,
+    DecapodObservationIngestEnvelope, GovernanceLinkage, HarnessLaunchOrigin, IngestionDisposition,
+    MAX_OBSERVATION_DIAGNOSTIC_CHARS, MAX_OBSERVATION_EVENT_BYTES,
+    MAX_OBSERVATION_INGEST_ENVELOPE_BYTES, MAX_OTLP_PAYLOAD_BYTES,
+    OBSERVATION_CONSENT_SCHEMA_VERSION, OBSERVATION_CONSENT_WITHDRAWAL_SCHEMA_VERSION,
+    OTEL_GENAI_ADAPTER_SCHEMA_VERSION, OTEL_GENAI_SEMCONV_VERSION, ObservationConsentGrant,
+    ObservationConsentScope, ObservationConsentState, ObservationConsentWithdrawalReceipt,
+    ObservationDiagnostic, ObservationScope, ObservedHarnessIdentity, ObservedTokenUsage,
+    OtelAdapterError, OtelExportDestinationPolicy, OtlpAnyValue, OtlpExportReceipt,
+    OtlpImportReceipt, OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, OtlpResourceSpans,
+    OtlpScopeSpans, OtlpSpan, OtlpSpanStatus, OtlpTraceExportPayload,
+    SESSION_OBSERVATION_PROJECTION_SCHEMA_VERSION, SESSION_OBSERVATION_SCHEMA_VERSION, SequenceGap,
+    SessionObservationEvent, SessionObservationEventKind, SessionObservationProjection,
+    SessionObservationReconciler, SessionObservationSummary, SessionRollup, ToolResultClass,
+    default_observation_data_policy, is_forbidden_sensitive_attribute, sanitize_observation_text,
 };
 
 pub use host_contract::{

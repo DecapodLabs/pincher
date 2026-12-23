@@ -3014,6 +3014,7 @@ impl PincherRuntime {
             orchestration_route: opts.resolved_route.clone(),
             concise_lifecycle: None,
             usage_posture: initial_usage_posture,
+            session_observation: None,
             last_assistant_message: None,
         };
         detail.concise_lifecycle = Some(ConciseLifecycleResponse::from_run_detail(

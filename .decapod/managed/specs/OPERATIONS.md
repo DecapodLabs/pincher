@@ -11,6 +11,7 @@
 - `pincher probe --repo <path> [--transport native|process] [--expected-kernel-range <semver>]` (`src/main.rs`, `ControlPlaneProbeReport` in `src/decapod/control_plane.rs`) performs strictly read-only repository discovery (`discover_project_library`) and compatibility negotiation (`negotiate_library_compatibility` / `interop.manifest`), emitting JSON `AdapterProvenance` (`transport`, `pincher_version`, `decapod_kernel_version`, `interop_profile_version`, `provider_kind`) and exiting non-zero on incompatible kernel ranges without mutating the repository.
 - `GET /v1/health` reports runtime version, embedded Decapod kernel version, protocol (`pincher.host.v1`), active transport (`native-library` | `process-cli-rpc`), and non-secret provider readiness.
 - Structured `pincher.host.v1` SSE/JSONL events track every state transition, denied action, validation check, and proof receipt.
+- Bounded local-first session observation (`src/session_observation.rs`, `GET /v1/observations`) operates purely on demand with ZERO background polling loops, timers, daemons, or databases; persists bounded state atomically under `RunEventStore::session_observation_state_path` (`~/.cache/pincher/session_observations/`), tracks explicit `BackpressureAccounting` (`dropped_events`, `out_of_order_events`, `late_events`, `gap_events_missing`) and `SequenceGap`s, emits bounded (`<= 256 KiB`) `decapod.observation-ingest.v1` envelopes, and keeps OTLP export opt-in with zero network egress in local-only default.
 
 ## Incident Response
 - On interruption, crash, or host restart, `pincher resume` (`PincherRuntime::resume_run_with_options`) and `GovernedRunEngine::resume_with_reconciler` reconcile `~/.cache/pincher/runs/` observations against canonical Decapod state, worktree refs, and live task lease generation (`PersistedLoopState::bound_lease_generation` vs `GovernanceKernel::current_task_lease_generation`) before continuing execution, deduplicating already-completed mutating tool calls (`completed_tool_calls`) and reusing committed `ProviderProposal` evidence so retries and restarts do not duplicate authorized side effects. If a competing session displaced task ownership or advanced the lease generation, resume fails closed (`COMPETING_SESSION_CONFLICT`, HTTP `409`, `AutonomousOutcomeState::Uncertain`).
@@ -50,7 +51,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e`
-- Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (32 files), `tests/` (25 files)
+- Repository signal fingerprint: `ad0d25e194888df7de18b43b6016a50111894921b9880a3f7201c229e44f308e`
+- Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (33 files), `tests/` (26 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

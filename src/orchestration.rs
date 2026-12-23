@@ -1029,7 +1029,8 @@ impl ConciseLifecycleResponse {
                         input_sum = input_sum.saturating_add(partial_value);
                         has_input = true;
                     }
-                    crate::governed_run::MeteredValue::Unobserved { .. }
+                    crate::governed_run::MeteredValue::Estimated { .. }
+                    | crate::governed_run::MeteredValue::Unobserved { .. }
                     | crate::governed_run::MeteredValue::Overflow { .. } => {}
                 }
                 match meter.output_tokens {
@@ -1041,7 +1042,8 @@ impl ConciseLifecycleResponse {
                         output_sum = output_sum.saturating_add(partial_value);
                         has_output = true;
                     }
-                    crate::governed_run::MeteredValue::Unobserved { .. }
+                    crate::governed_run::MeteredValue::Estimated { .. }
+                    | crate::governed_run::MeteredValue::Unobserved { .. }
                     | crate::governed_run::MeteredValue::Overflow { .. } => {}
                 }
             }

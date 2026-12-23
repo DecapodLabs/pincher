@@ -602,13 +602,14 @@ mod exact_opt_u128_serde {
     }
 }
 
-/// Truthful exact-integer counter state (#42).
+/// Truthful exact-integer counter state (#42, #60).
 ///
 /// Guarantees ZERO floating-point drift and NEVER coerces unobserved,
-/// incomplete, or overflowed counters to silent `0`.
+/// incomplete, estimated, or overflowed counters to silent `0` or measured truth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MeteredValue<T> {
     Observed { value: T },
+    Estimated { value: T, basis: String },
     Incomplete { partial_value: T, reason: String },
     Unobserved { reason: String },
     Overflow { reason: String },
@@ -622,6 +623,13 @@ impl<T: ExactMeterInt> Serialize for MeteredValue<T> {
                 let mut map = serializer.serialize_map(Some(2))?;
                 map.serialize_entry("status", "observed")?;
                 map.serialize_entry("value", &MeterIntSerialize(value))?;
+                map.end()
+            }
+            Self::Estimated { value, basis } => {
+                let mut map = serializer.serialize_map(Some(3))?;
+                map.serialize_entry("status", "estimated")?;
+                map.serialize_entry("value", &MeterIntSerialize(value))?;
+                map.serialize_entry("basis", basis)?;
                 map.end()
             }
             Self::Incomplete {
@@ -667,6 +675,7 @@ impl<'de, T: ExactMeterInt> Deserialize<'de> for MeteredValue<T> {
             ) -> Result<Self::Value, A::Error> {
                 let mut status: Option<String> = None;
                 let mut value: Option<T> = None;
+                let mut basis: Option<String> = None;
                 let mut partial_value: Option<T> = None;
                 let mut reason: Option<String> = None;
 
@@ -684,6 +693,12 @@ impl<'de, T: ExactMeterInt> Deserialize<'de> for MeteredValue<T> {
                             }
                             let parsed: MeterIntDeserialize<T> = map.next_value()?;
                             value = Some(parsed.0);
+                        }
+                        "basis" => {
+                            if basis.is_some() {
+                                return Err(serde::de::Error::duplicate_field("basis"));
+                            }
+                            basis = Some(map.next_value()?);
                         }
                         "partial_value" => {
                             if partial_value.is_some() {
@@ -709,6 +724,10 @@ impl<'de, T: ExactMeterInt> Deserialize<'de> for MeteredValue<T> {
                     "observed" => Ok(MeteredValue::Observed {
                         value: value.ok_or_else(|| serde::de::Error::missing_field("value"))?,
                     }),
+                    "estimated" => Ok(MeteredValue::Estimated {
+                        value: value.ok_or_else(|| serde::de::Error::missing_field("value"))?,
+                        basis: basis.ok_or_else(|| serde::de::Error::missing_field("basis"))?,
+                    }),
                     "incomplete" => Ok(MeteredValue::Incomplete {
                         partial_value: partial_value
                             .ok_or_else(|| serde::de::Error::missing_field("partial_value"))?,
@@ -722,7 +741,13 @@ impl<'de, T: ExactMeterInt> Deserialize<'de> for MeteredValue<T> {
                     }),
                     other => Err(serde::de::Error::unknown_variant(
                         other,
-                        &["observed", "incomplete", "unobserved", "overflow"],
+                        &[
+                            "observed",
+                            "estimated",
+                            "incomplete",
+                            "unobserved",
+                            "overflow",
+                        ],
                     )),
                 }
             }
@@ -735,6 +760,13 @@ impl<'de, T: ExactMeterInt> Deserialize<'de> for MeteredValue<T> {
 impl<T: Copy> MeteredValue<T> {
     pub fn observed(value: T) -> Self {
         Self::Observed { value }
+    }
+
+    pub fn estimated(value: T, basis: impl Into<String>) -> Self {
+        Self::Estimated {
+            value,
+            basis: basis.into(),
+        }
     }
 
     pub fn unobserved(reason: impl Into<String>) -> Self {
@@ -760,13 +792,29 @@ impl<T: Copy> MeteredValue<T> {
                     reason: r,
                 };
             }
+            Self::Estimated { value, basis } => {
+                let prev_basis = basis.clone();
+                *self = Self::Incomplete {
+                    partial_value: *value,
+                    reason: format!("estimated ({prev_basis}); {r}"),
+                };
+            }
             Self::Incomplete { .. } | Self::Unobserved { .. } | Self::Overflow { .. } => {}
         }
     }
 
+    /// Return the exact measured value ONLY when `Observed` (NEVER `Estimated` or `Incomplete`).
     pub fn exact_observed(&self) -> Option<T> {
         match self {
             Self::Observed { value } => Some(*value),
+            _ => None,
+        }
+    }
+
+    /// Return `(value, basis)` ONLY when `Estimated`.
+    pub fn estimated_value(&self) -> Option<(T, &str)> {
+        match self {
+            Self::Estimated { value, basis } => Some((*value, basis.as_str())),
             _ => None,
         }
     }
@@ -775,8 +823,12 @@ impl<T: Copy> MeteredValue<T> {
         match self {
             Self::Observed { value } => Some(*value),
             Self::Incomplete { partial_value, .. } => Some(*partial_value),
-            Self::Unobserved { .. } | Self::Overflow { .. } => None,
+            Self::Estimated { .. } | Self::Unobserved { .. } | Self::Overflow { .. } => None,
         }
+    }
+
+    pub fn is_estimated(&self) -> bool {
+        matches!(self, Self::Estimated { .. })
     }
 
     pub fn is_overflow(&self) -> bool {
@@ -799,6 +851,21 @@ impl MeteredValue<u64> {
                     *self = Self::Overflow {
                         reason: format!(
                             "EXACT_METER_OVERFLOW: u64 counter overflow adding {delta} to {value}"
+                        ),
+                    };
+                }
+            },
+            Self::Estimated { value, basis } => match value.checked_add(delta) {
+                Some(sum) => {
+                    *value = sum;
+                    if !basis.contains("combined with observed delta") {
+                        basis.push_str("; combined with observed delta");
+                    }
+                }
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: estimated u64 counter overflow adding {delta} to {value}"
                         ),
                     };
                 }
@@ -826,6 +893,70 @@ impl MeteredValue<u64> {
             Self::Overflow { .. } => {}
         }
     }
+
+    /// Add an estimated `u64` delta without ever upgrading the counter to `Observed`.
+    pub fn add_estimated(&mut self, delta: u64, estimate_basis: impl Into<String>) {
+        let basis_str = estimate_basis.into();
+        match self {
+            Self::Observed { value } => match value.checked_add(delta) {
+                Some(sum) => {
+                    *self = Self::Estimated {
+                        value: sum,
+                        basis: format!("observed plus estimate ({basis_str})"),
+                    };
+                }
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: u64 overflow adding estimate {delta} to {value}"
+                        ),
+                    };
+                }
+            },
+            Self::Estimated { value, basis } => match value.checked_add(delta) {
+                Some(sum) => {
+                    *value = sum;
+                    if !basis.contains(&basis_str) {
+                        basis.push_str("; ");
+                        basis.push_str(&basis_str);
+                    }
+                }
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: estimated u64 overflow adding {delta} to {value}"
+                        ),
+                    };
+                }
+            },
+            Self::Incomplete {
+                partial_value,
+                reason,
+            } => match partial_value.checked_add(delta) {
+                Some(sum) => {
+                    let prev_reason = reason.clone();
+                    *self = Self::Estimated {
+                        value: sum,
+                        basis: format!("incomplete ({prev_reason}) plus estimate ({basis_str})"),
+                    };
+                }
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: incomplete u64 overflow adding estimate ({reason})"
+                        ),
+                    };
+                }
+            },
+            Self::Unobserved { .. } => {
+                *self = Self::Estimated {
+                    value: delta,
+                    basis: basis_str,
+                };
+            }
+            Self::Overflow { .. } => {}
+        }
+    }
 }
 
 impl MeteredValue<u128> {
@@ -838,6 +969,21 @@ impl MeteredValue<u128> {
                     *self = Self::Overflow {
                         reason: format!(
                             "EXACT_METER_OVERFLOW: u128 counter overflow adding {delta} to {value}"
+                        ),
+                    };
+                }
+            },
+            Self::Estimated { value, basis } => match value.checked_add(delta) {
+                Some(sum) => {
+                    *value = sum;
+                    if !basis.contains("combined with observed delta") {
+                        basis.push_str("; combined with observed delta");
+                    }
+                }
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: estimated u128 counter overflow adding {delta} to {value}"
                         ),
                     };
                 }
@@ -865,6 +1011,70 @@ impl MeteredValue<u128> {
             Self::Overflow { .. } => {}
         }
     }
+
+    /// Add an estimated `u128` delta without ever upgrading the counter to `Observed`.
+    pub fn add_estimated(&mut self, delta: u128, estimate_basis: impl Into<String>) {
+        let basis_str = estimate_basis.into();
+        match self {
+            Self::Observed { value } => match value.checked_add(delta) {
+                Some(sum) => {
+                    *self = Self::Estimated {
+                        value: sum,
+                        basis: format!("observed plus estimate ({basis_str})"),
+                    };
+                }
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: u128 overflow adding estimate {delta} to {value}"
+                        ),
+                    };
+                }
+            },
+            Self::Estimated { value, basis } => match value.checked_add(delta) {
+                Some(sum) => {
+                    *value = sum;
+                    if !basis.contains(&basis_str) {
+                        basis.push_str("; ");
+                        basis.push_str(&basis_str);
+                    }
+                }
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: estimated u128 overflow adding {delta} to {value}"
+                        ),
+                    };
+                }
+            },
+            Self::Incomplete {
+                partial_value,
+                reason,
+            } => match partial_value.checked_add(delta) {
+                Some(sum) => {
+                    let prev_reason = reason.clone();
+                    *self = Self::Estimated {
+                        value: sum,
+                        basis: format!("incomplete ({prev_reason}) plus estimate ({basis_str})"),
+                    };
+                }
+                None => {
+                    *self = Self::Overflow {
+                        reason: format!(
+                            "EXACT_METER_OVERFLOW: incomplete u128 overflow adding estimate ({reason})"
+                        ),
+                    };
+                }
+            },
+            Self::Unobserved { .. } => {
+                *self = Self::Estimated {
+                    value: delta,
+                    basis: basis_str,
+                };
+            }
+            Self::Overflow { .. } => {}
+        }
+    }
 }
 
 /// Overall completeness summary across all counters in a [`ResourceMeterReceipt`] (#42).
@@ -877,14 +1087,152 @@ pub enum MeterCompleteness {
     Overflowed,
 }
 
-/// Optional vendor-neutral exact-integer micro-unit cost representation (#42).
-/// Uses strictly `u128` numerator and exact integer denominator (ZERO floats).
+/// Explicit billing-basis classification separating actual billed marginal API spend,
+/// bundled/included subscription allowance, illustrative list-equivalent valuations,
+/// and unknown billing basis (#60).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BillingBasis {
+    /// Usage covered by a bundled seat/subscription allowance or local resource measurement.
+    /// MUST NEVER be conflated with marginal metered API spend.
+    IncludedOrBundled,
+    /// Actual provider-billed marginal API usage/cost backed by provider metering evidence.
+    MeteredApi,
+    /// Illustrative list-equivalent valuation anchored to a timestamped model/rate/currency
+    /// reference. MUST NEVER be presented as actual billed marginal spend.
+    IllustrativeListEquivalent,
+    /// Billing basis was not reported or could not be established.
+    /// MUST NEVER be coerced to zero or assumed metered spend.
+    #[default]
+    Unknown,
+}
+
+impl BillingBasis {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::IncludedOrBundled => "included_or_bundled",
+            Self::MeteredApi => "metered_api",
+            Self::IllustrativeListEquivalent => "illustrative_list_equivalent",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Timestamped rate provenance attached to [`BillingBasis::IllustrativeListEquivalent`]
+/// valuations without embedding internal pricing calculation tables (#60).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IllustrativeRateReference {
+    pub model_id: String,
+    pub rate_id: String,
+    pub currency: String,
+    pub rated_at: DateTime<Utc>,
+}
+
+impl IllustrativeRateReference {
+    pub fn new(
+        model_id: impl Into<String>,
+        rate_id: impl Into<String>,
+        currency: impl Into<String>,
+        rated_at: DateTime<Utc>,
+    ) -> Result<Self, String> {
+        let model_id = model_id.into();
+        let rate_id = rate_id.into();
+        let currency = currency.into();
+        if model_id.trim().is_empty() {
+            return Err("ILLUSTRATIVE_RATE_INVALID: model_id must not be empty".to_string());
+        }
+        if rate_id.trim().is_empty() {
+            return Err("ILLUSTRATIVE_RATE_INVALID: rate_id must not be empty".to_string());
+        }
+        if currency.trim().is_empty() {
+            return Err("ILLUSTRATIVE_RATE_INVALID: currency must not be empty".to_string());
+        }
+        Ok(Self {
+            model_id,
+            rate_id,
+            currency,
+            rated_at,
+        })
+    }
+}
+
+fn deserialize_non_spending_authority_flag<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = bool::deserialize(deserializer)?;
+    if val {
+        Err(serde::de::Error::custom(
+            "SPENDING_AUTHORITY_VIOLATION: resource/account attribution never grants spending authority",
+        ))
+    } else {
+        Ok(false)
+    }
+}
+
+/// Record of an observed account switch during a session or run (#60).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSwitchRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_account_id: Option<String>,
+    pub new_account_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
+    pub switched_at: DateTime<Utc>,
+    pub reason: String,
+}
+
+/// Source and account attribution carried on [`ResourceMeterReceipt`] across
+/// account switching, retries, and usage corrections (#60).
+///
+/// Strictly observational: NEVER derives spending authority from API keys,
+/// account IDs, or model selection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceAccountAttribution {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_provider: Option<String>,
+    #[serde(default)]
+    pub switch_count: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switches: Vec<AccountSwitchRecord>,
+    #[serde(default)]
+    pub attribution_verified: bool,
+    /// Fail-closed invariant: ALWAYS `false`.
+    #[serde(default, deserialize_with = "deserialize_non_spending_authority_flag")]
+    pub grants_spending_authority: bool,
+}
+
+impl Default for ResourceAccountAttribution {
+    fn default() -> Self {
+        Self {
+            account_id: None,
+            harness_id: None,
+            source_provider: None,
+            switch_count: 0,
+            switches: Vec::new(),
+            attribution_verified: false,
+            grants_spending_authority: false,
+        }
+    }
+}
+
+/// Optional vendor-neutral exact-integer micro-unit cost representation (#42, #60).
+/// Uses strictly `u128` numerator and exact integer denominator (ZERO floats)
+/// and carries explicit [`BillingBasis`] separation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExactMicroCost {
     pub micro_units: MeteredValue<u128>,
     #[serde(with = "exact_u128_serde")]
     pub denominator: u128,
     pub unit: String,
+    #[serde(default)]
+    pub billing_basis: BillingBasis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_reference: Option<IllustrativeRateReference>,
 }
 
 impl ExactMicroCost {
@@ -894,6 +1242,18 @@ impl ExactMicroCost {
         denominator: u128,
         unit: impl Into<String>,
     ) -> Result<Self, String> {
+        Self::with_basis(micro_units, denominator, unit, BillingBasis::Unknown, None)
+    }
+
+    /// Construct an exact-integer cost tagged with explicit [`BillingBasis`] and
+    /// optional [`IllustrativeRateReference`].
+    pub fn with_basis(
+        micro_units: MeteredValue<u128>,
+        denominator: u128,
+        unit: impl Into<String>,
+        billing_basis: BillingBasis,
+        rate_reference: Option<IllustrativeRateReference>,
+    ) -> Result<Self, String> {
         if denominator == 0 {
             return Err("EXACT_COST_INVALID_DENOMINATOR: denominator must be >= 1".to_string());
         }
@@ -901,11 +1261,65 @@ impl ExactMicroCost {
         if unit_str.trim().is_empty() {
             return Err("EXACT_COST_INVALID_UNIT: unit must not be empty".to_string());
         }
+        if billing_basis == BillingBasis::IllustrativeListEquivalent && rate_reference.is_none() {
+            return Err(
+                "ILLUSTRATIVE_RATE_REQUIRED: illustrative_list_equivalent cost requires timestamped model/rate/currency reference"
+                    .to_string(),
+            );
+        }
         Ok(Self {
             micro_units,
             denominator,
             unit: unit_str,
+            billing_basis,
+            rate_reference,
         })
+    }
+
+    /// Construct actual provider-billed marginal API spend (`BillingBasis::MeteredApi`).
+    pub fn metered_api(
+        micro_units: MeteredValue<u128>,
+        denominator: u128,
+        unit: impl Into<String>,
+    ) -> Result<Self, String> {
+        Self::with_basis(
+            micro_units,
+            denominator,
+            unit,
+            BillingBasis::MeteredApi,
+            None,
+        )
+    }
+
+    /// Construct bundled/included allowance measurement (`BillingBasis::IncludedOrBundled`).
+    pub fn included_or_bundled(
+        micro_units: MeteredValue<u128>,
+        denominator: u128,
+        unit: impl Into<String>,
+    ) -> Result<Self, String> {
+        Self::with_basis(
+            micro_units,
+            denominator,
+            unit,
+            BillingBasis::IncludedOrBundled,
+            None,
+        )
+    }
+
+    /// Construct illustrative list-equivalent estimate (`BillingBasis::IllustrativeListEquivalent`).
+    pub fn illustrative_list_equivalent(
+        micro_units: MeteredValue<u128>,
+        denominator: u128,
+        unit: impl Into<String>,
+        rate_reference: IllustrativeRateReference,
+    ) -> Result<Self, String> {
+        Self::with_basis(
+            micro_units,
+            denominator,
+            unit,
+            BillingBasis::IllustrativeListEquivalent,
+            Some(rate_reference),
+        )
     }
 
     /// Add exact integer micro-units with checked `u128` overflow handling.
@@ -973,8 +1387,11 @@ fn default_resource_meter_schema_version() -> String {
 ///
 /// Guarantees:
 /// - Strictly exact `u64` / `u128` counters (ZERO floating-point types or drift).
-/// - Incomplete, unobserved, and overflowed counters are surfaced explicitly
-///   via [`MeteredValue`] — NEVER silently reported as `0`.
+/// - Incomplete, unobserved, estimated, and overflowed counters are surfaced
+///   explicitly via [`MeteredValue`] — NEVER silently reported as `0` or measured.
+/// - Actual billed marginal API spend (`micro_cost`), bundled/included allowance
+///   (`included_allowance_usage`), and illustrative list-equivalent estimates
+///   (`illustrative_list_equivalent`) are strictly separated by [`BillingBasis`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceMeterReceipt {
     #[serde(default = "default_resource_meter_schema_version")]
@@ -993,16 +1410,33 @@ pub struct ResourceMeterReceipt {
     pub input_tokens: MeteredValue<u64>,
     pub output_tokens: MeteredValue<u64>,
     pub cached_input_tokens: MeteredValue<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<MeteredValue<u64>>,
     pub reasoning_tokens: MeteredValue<u64>,
     pub retry_waste_tokens: MeteredValue<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_tokens: Option<MeteredValue<u64>>,
     pub wall_clock_ms: MeteredValue<u64>,
     pub sandbox_cpu_ms: MeteredValue<u64>,
     pub bytes_read: MeteredValue<u128>,
     pub bytes_written: MeteredValue<u128>,
     pub tool_invocations: MeteredValue<u64>,
     pub retry_count: MeteredValue<u64>,
+    #[serde(default)]
+    pub billing_basis: BillingBasis,
+    /// Actual provider-billed marginal API spend (NEVER bundled allowance or illustrative list-equivalent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub micro_cost: Option<ExactMicroCost>,
+    /// Usage accounted under an included/bundled plan allowance (strictly separated from `micro_cost`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub included_allowance_usage: Option<ExactMicroCost>,
+    /// Illustrative list-equivalent valuation with timestamped model/rate/currency provenance
+    /// (strictly separated from `micro_cost`; zero internal pricing tables).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub illustrative_list_equivalent: Option<ExactMicroCost>,
+    /// Observational source/account attribution across switching, retries, and corrections (#60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_attribution: Option<ResourceAccountAttribution>,
     pub completeness: MeterCompleteness,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_escalation: Option<BudgetCapEscalation>,
@@ -1026,15 +1460,21 @@ impl ResourceMeterReceipt {
             "input_tokens": &self.input_tokens,
             "output_tokens": &self.output_tokens,
             "cached_input_tokens": &self.cached_input_tokens,
+            "cache_write_tokens": &self.cache_write_tokens,
             "reasoning_tokens": &self.reasoning_tokens,
             "retry_waste_tokens": &self.retry_waste_tokens,
+            "compaction_tokens": &self.compaction_tokens,
             "wall_clock_ms": &self.wall_clock_ms,
             "sandbox_cpu_ms": &self.sandbox_cpu_ms,
             "bytes_read": &self.bytes_read,
             "bytes_written": &self.bytes_written,
             "tool_invocations": &self.tool_invocations,
             "retry_count": &self.retry_count,
+            "billing_basis": self.billing_basis,
             "micro_cost": &self.micro_cost,
+            "included_allowance_usage": &self.included_allowance_usage,
+            "illustrative_list_equivalent": &self.illustrative_list_equivalent,
+            "account_attribution": &self.account_attribution,
             "completeness": self.completeness,
             "budget_escalation": &self.budget_escalation,
             "recorded_at": self.recorded_at.to_rfc3339(),
@@ -1045,7 +1485,7 @@ impl ResourceMeterReceipt {
     }
 }
 
-/// Deterministic exact-integer accumulator producing [`ResourceMeterReceipt`]s (#42).
+/// Deterministic exact-integer accumulator producing [`ResourceMeterReceipt`]s (#42, #60).
 #[derive(Debug, Clone)]
 pub struct ResourceMeterAccumulator {
     pub run_id: String,
@@ -1058,15 +1498,21 @@ pub struct ResourceMeterAccumulator {
     pub input_tokens: MeteredValue<u64>,
     pub output_tokens: MeteredValue<u64>,
     pub cached_input_tokens: MeteredValue<u64>,
+    pub cache_write_tokens: Option<MeteredValue<u64>>,
     pub reasoning_tokens: MeteredValue<u64>,
     pub retry_waste_tokens: MeteredValue<u64>,
+    pub compaction_tokens: Option<MeteredValue<u64>>,
     pub wall_clock_ms: MeteredValue<u64>,
     pub sandbox_cpu_ms: MeteredValue<u64>,
     pub bytes_read: MeteredValue<u128>,
     pub bytes_written: MeteredValue<u128>,
     pub tool_invocations: MeteredValue<u64>,
     pub retry_count: MeteredValue<u64>,
+    pub billing_basis: BillingBasis,
     pub micro_cost: Option<ExactMicroCost>,
+    pub included_allowance_usage: Option<ExactMicroCost>,
+    pub illustrative_list_equivalent: Option<ExactMicroCost>,
+    pub account_attribution: Option<ResourceAccountAttribution>,
     any_provider_sample_recorded: bool,
     any_sandbox_sample_recorded: bool,
 }
@@ -1091,15 +1537,21 @@ impl ResourceMeterAccumulator {
             cached_input_tokens: MeteredValue::unobserved(
                 "no cached input token usage observed yet",
             ),
+            cache_write_tokens: None,
             reasoning_tokens: MeteredValue::unobserved("no reasoning token usage observed yet"),
             retry_waste_tokens: MeteredValue::observed(0),
+            compaction_tokens: None,
             wall_clock_ms: MeteredValue::observed(0),
             sandbox_cpu_ms: MeteredValue::unobserved("no confined sandbox CPU sample recorded"),
             bytes_read: MeteredValue::observed(0),
             bytes_written: MeteredValue::observed(0),
             tool_invocations: MeteredValue::observed(0),
             retry_count: MeteredValue::observed(0),
+            billing_basis: BillingBasis::Unknown,
             micro_cost: None,
+            included_allowance_usage: None,
+            illustrative_list_equivalent: None,
+            account_attribution: None,
             any_provider_sample_recorded: false,
             any_sandbox_sample_recorded: false,
         }
@@ -1201,6 +1653,86 @@ impl ResourceMeterAccumulator {
         }
     }
 
+    /// Record extended exact token dimensions including cache writes and compaction (#60).
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_extended_token_usage(
+        &mut self,
+        input_tokens: Option<u64>,
+        output_tokens: Option<u64>,
+        cache_read_tokens: Option<u64>,
+        cache_write_tokens: Option<u64>,
+        reasoning_tokens: Option<u64>,
+        compaction_tokens: Option<u64>,
+        is_retry_attempt: bool,
+    ) {
+        self.record_token_usage(
+            input_tokens,
+            output_tokens,
+            cache_read_tokens,
+            reasoning_tokens,
+            is_retry_attempt,
+        );
+        self.record_cache_write_tokens(cache_write_tokens);
+        self.record_compaction_tokens(compaction_tokens);
+    }
+
+    /// Record exact or missing cache-write token usage without fabricating `0` (#60).
+    pub fn record_cache_write_tokens(&mut self, sample: Option<u64>) {
+        match (&mut self.cache_write_tokens, sample) {
+            (None, Some(n)) => {
+                self.cache_write_tokens = Some(MeteredValue::observed(n));
+            }
+            (None, None) => {
+                self.cache_write_tokens = Some(MeteredValue::unobserved(
+                    "provider omitted cache_write_tokens count",
+                ));
+            }
+            (Some(counter), Some(n)) => {
+                counter.add_observed(n);
+            }
+            (Some(counter), None) => {
+                counter.mark_unobserved("provider omitted cache_write_tokens count");
+            }
+        }
+    }
+
+    /// Record exact or missing context-compaction token usage without fabricating `0` (#60).
+    pub fn record_compaction_tokens(&mut self, sample: Option<u64>) {
+        match (&mut self.compaction_tokens, sample) {
+            (None, Some(n)) => {
+                self.compaction_tokens = Some(MeteredValue::observed(n));
+            }
+            (None, None) => {
+                self.compaction_tokens = Some(MeteredValue::unobserved(
+                    "provider omitted compaction_tokens count",
+                ));
+            }
+            (Some(counter), Some(n)) => {
+                counter.add_observed(n);
+            }
+            (Some(counter), None) => {
+                counter.mark_unobserved("provider omitted compaction_tokens count");
+            }
+        }
+    }
+
+    /// Record explicitly estimated token counts without ever upgrading them to `Observed` (#60).
+    pub fn record_estimated_token_usage(
+        &mut self,
+        input_tokens: Option<u64>,
+        output_tokens: Option<u64>,
+        basis: impl Into<String>,
+    ) {
+        let basis_str = basis.into();
+        self.any_provider_sample_recorded = true;
+        if let Some(n) = input_tokens {
+            self.input_tokens.add_estimated(n, basis_str.clone());
+        }
+        if let Some(n) = output_tokens {
+            self.output_tokens.add_estimated(n, basis_str);
+        }
+    }
+
     /// Record a provider turn where usage telemetry was completely omitted.
     pub fn record_token_usage_unobserved(&mut self, reason: impl Into<String>, is_retry: bool) {
         let r = reason.into();
@@ -1208,7 +1740,13 @@ impl ResourceMeterAccumulator {
         self.input_tokens.mark_unobserved(r.clone());
         self.output_tokens.mark_unobserved(r.clone());
         self.cached_input_tokens.mark_unobserved(r.clone());
+        if let Some(ref mut cw) = self.cache_write_tokens {
+            cw.mark_unobserved(r.clone());
+        }
         self.reasoning_tokens.mark_unobserved(r.clone());
+        if let Some(ref mut ct) = self.compaction_tokens {
+            ct.mark_unobserved(r.clone());
+        }
         if is_retry {
             self.retry_waste_tokens.mark_unobserved(r);
         }
@@ -1275,6 +1813,230 @@ impl ResourceMeterAccumulator {
         }
     }
 
+    /// Record actual provider-billed marginal API cost (`BillingBasis::MeteredApi`) (#60).
+    /// Strictly separated from bundled allowance and illustrative list-equivalent valuations.
+    pub fn record_metered_api_cost(
+        &mut self,
+        micro_units: u128,
+        denominator: u128,
+        unit: impl Into<String>,
+    ) -> Result<(), String> {
+        if self.billing_basis == BillingBasis::Unknown {
+            self.billing_basis = BillingBasis::MeteredApi;
+        }
+        if let Some(ref mut existing) = self.micro_cost {
+            if existing.billing_basis == BillingBasis::IncludedOrBundled
+                || existing.billing_basis == BillingBasis::IllustrativeListEquivalent
+            {
+                return Err(
+                    "BILLING_BASIS_SEPARATION_VIOLATION: cannot mix bundled/illustrative cost into metered_api micro_cost"
+                        .to_string(),
+                );
+            }
+            if existing.denominator != denominator {
+                return Err(format!(
+                    "EXACT_COST_DENOMINATOR_MISMATCH: expected {}, got {denominator}",
+                    existing.denominator
+                ));
+            }
+            existing.billing_basis = BillingBasis::MeteredApi;
+            existing.add_micro_units(micro_units);
+            Ok(())
+        } else {
+            self.micro_cost = Some(ExactMicroCost::metered_api(
+                MeteredValue::observed(micro_units),
+                denominator,
+                unit,
+            )?);
+            Ok(())
+        }
+    }
+
+    /// Record a typed [`ExactMicroCost`] as actual billed marginal spend, refusing bundled
+    /// or illustrative costs fail-closed (#60).
+    pub fn set_or_add_typed_micro_cost(&mut self, cost: ExactMicroCost) -> Result<(), String> {
+        match cost.billing_basis {
+            BillingBasis::IncludedOrBundled => {
+                return Err(
+                    "BILLING_BASIS_SEPARATION_VIOLATION: included_or_bundled usage must be recorded via record_bundled_allowance_usage, never as metered micro_cost"
+                        .to_string(),
+                );
+            }
+            BillingBasis::IllustrativeListEquivalent => {
+                return Err(
+                    "BILLING_BASIS_SEPARATION_VIOLATION: illustrative_list_equivalent must be recorded via record_illustrative_list_equivalent, never as billed micro_cost"
+                        .to_string(),
+                );
+            }
+            BillingBasis::MeteredApi | BillingBasis::Unknown => {}
+        }
+        if cost.billing_basis == BillingBasis::MeteredApi
+            && self.billing_basis == BillingBasis::Unknown
+        {
+            self.billing_basis = BillingBasis::MeteredApi;
+        }
+        if let Some(ref mut existing) = self.micro_cost {
+            if existing.denominator != cost.denominator {
+                return Err(format!(
+                    "EXACT_COST_DENOMINATOR_MISMATCH: expected {}, got {}",
+                    existing.denominator, cost.denominator
+                ));
+            }
+            match cost.micro_units {
+                MeteredValue::Observed { value } => existing.micro_units.add_observed(value),
+                MeteredValue::Estimated { value, basis } => {
+                    existing.micro_units.add_estimated(value, basis)
+                }
+                MeteredValue::Incomplete {
+                    partial_value,
+                    reason,
+                } => {
+                    existing.micro_units.add_observed(partial_value);
+                    existing.micro_units.mark_unobserved(reason);
+                }
+                MeteredValue::Unobserved { reason } => existing.micro_units.mark_unobserved(reason),
+                MeteredValue::Overflow { reason } => {
+                    existing.micro_units = MeteredValue::Overflow { reason };
+                }
+            }
+            Ok(())
+        } else {
+            self.micro_cost = Some(cost);
+            Ok(())
+        }
+    }
+
+    /// Record included/bundled subscription allowance usage (`BillingBasis::IncludedOrBundled`)
+    /// without ever polluting actual marginal `micro_cost` (#60).
+    pub fn record_bundled_allowance_usage(
+        &mut self,
+        allowance_units: MeteredValue<u128>,
+        denominator: u128,
+        unit: impl Into<String>,
+    ) -> Result<(), String> {
+        if self.billing_basis == BillingBasis::Unknown {
+            self.billing_basis = BillingBasis::IncludedOrBundled;
+        }
+        if let Some(ref mut existing) = self.included_allowance_usage {
+            if existing.denominator != denominator {
+                return Err(format!(
+                    "EXACT_COST_DENOMINATOR_MISMATCH: expected {}, got {denominator}",
+                    existing.denominator
+                ));
+            }
+            match allowance_units {
+                MeteredValue::Observed { value } => existing.micro_units.add_observed(value),
+                MeteredValue::Estimated { value, basis } => {
+                    existing.micro_units.add_estimated(value, basis)
+                }
+                MeteredValue::Incomplete {
+                    partial_value,
+                    reason,
+                } => {
+                    existing.micro_units.add_observed(partial_value);
+                    existing.micro_units.mark_unobserved(reason);
+                }
+                MeteredValue::Unobserved { reason } => existing.micro_units.mark_unobserved(reason),
+                MeteredValue::Overflow { reason } => {
+                    existing.micro_units = MeteredValue::Overflow { reason };
+                }
+            }
+            Ok(())
+        } else {
+            self.included_allowance_usage = Some(ExactMicroCost::included_or_bundled(
+                allowance_units,
+                denominator,
+                unit,
+            )?);
+            Ok(())
+        }
+    }
+
+    /// Record an externally supplied illustrative list-equivalent valuation anchored to a
+    /// timestamped `(model_id, rate_id, currency, rated_at)` reference without adding internal
+    /// pricing calculation logic and without ever modifying actual billed `micro_cost` (#60).
+    pub fn record_illustrative_list_equivalent(
+        &mut self,
+        micro_units: MeteredValue<u128>,
+        denominator: u128,
+        unit: impl Into<String>,
+        rate_reference: IllustrativeRateReference,
+    ) -> Result<(), String> {
+        if let Some(ref mut existing) = self.illustrative_list_equivalent {
+            if existing.denominator != denominator {
+                return Err(format!(
+                    "EXACT_COST_DENOMINATOR_MISMATCH: expected {}, got {denominator}",
+                    existing.denominator
+                ));
+            }
+            match micro_units {
+                MeteredValue::Observed { value } => existing.micro_units.add_observed(value),
+                MeteredValue::Estimated { value, basis } => {
+                    existing.micro_units.add_estimated(value, basis)
+                }
+                MeteredValue::Incomplete {
+                    partial_value,
+                    reason,
+                } => {
+                    existing.micro_units.add_observed(partial_value);
+                    existing.micro_units.mark_unobserved(reason);
+                }
+                MeteredValue::Unobserved { reason } => existing.micro_units.mark_unobserved(reason),
+                MeteredValue::Overflow { reason } => {
+                    existing.micro_units = MeteredValue::Overflow { reason };
+                }
+            }
+            existing.rate_reference = Some(rate_reference);
+            Ok(())
+        } else {
+            self.illustrative_list_equivalent = Some(ExactMicroCost::illustrative_list_equivalent(
+                micro_units,
+                denominator,
+                unit,
+                rate_reference,
+            )?);
+            Ok(())
+        }
+    }
+
+    /// Attach or update observational source/account attribution (#60).
+    /// Always forces `grants_spending_authority = false`.
+    pub fn set_account_attribution(&mut self, mut attribution: ResourceAccountAttribution) {
+        attribution.grants_spending_authority = false;
+        self.account_attribution = Some(attribution);
+    }
+
+    /// Record an observed account switch while preserving prior switch history and
+    /// never granting spending authority (#60).
+    pub fn record_account_switch(
+        &mut self,
+        new_account_id: impl Into<String>,
+        provider_id: Option<String>,
+        switched_at: DateTime<Utc>,
+        reason: impl Into<String>,
+    ) {
+        let new_id = new_account_id.into();
+        let entry = self
+            .account_attribution
+            .get_or_insert_with(ResourceAccountAttribution::default);
+        let prev = entry.account_id.clone();
+        if prev.as_deref() != Some(new_id.as_str()) {
+            entry.switch_count = entry.switch_count.saturating_add(1);
+            entry.switches.push(AccountSwitchRecord {
+                previous_account_id: prev,
+                new_account_id: new_id.clone(),
+                provider_id: provider_id.clone(),
+                switched_at,
+                reason: reason.into(),
+            });
+            entry.account_id = Some(new_id);
+        }
+        if let Some(p) = provider_id {
+            entry.source_provider = Some(p);
+        }
+        entry.grants_spending_authority = false;
+    }
+
     /// Evaluate optional local [`ResourceBudgetCap`] against exact-integer counters.
     /// Overflowed counters fail closed and trigger escalation whenever a cap exists on that dimension.
     pub fn evaluate_budget_cap(&self, cap: &ResourceBudgetCap) -> Option<BudgetCapEscalation> {
@@ -1287,6 +2049,9 @@ impl ResourceMeterAccumulator {
                 match meter {
                     MeteredValue::Observed { value } if *value > max_val => {
                         out.push(format!("{name}={value} > cap={max_val}"));
+                    }
+                    MeteredValue::Estimated { value, .. } if *value > max_val => {
+                        out.push(format!("{name}~={value} (estimated) > cap={max_val}"));
                     }
                     MeteredValue::Incomplete { partial_value, .. } if *partial_value > max_val => {
                         out.push(format!(
@@ -1361,6 +2126,11 @@ impl ResourceMeterAccumulator {
                 MeteredValue::Observed { value } if *value > max_bytes => {
                     exceeded.push(format!("bytes_written={value} > cap={max_bytes}"));
                 }
+                MeteredValue::Estimated { value, .. } if *value > max_bytes => {
+                    exceeded.push(format!(
+                        "bytes_written~={value} (estimated) > cap={max_bytes}"
+                    ));
+                }
                 MeteredValue::Incomplete { partial_value, .. } if *partial_value > max_bytes => {
                     exceeded.push(format!(
                         "bytes_written>={partial_value} (incomplete) > cap={max_bytes}"
@@ -1373,6 +2143,8 @@ impl ResourceMeterAccumulator {
             }
         }
 
+        // Budget caps on actual micro_cost apply ONLY to billed `micro_cost`, NEVER
+        // conflating bundled allowance or illustrative list-equivalent valuations.
         if let Some(max_cost) = cap.max_micro_cost_units
             && let Some(ref cost) = self.micro_cost
         {
@@ -1380,6 +2152,12 @@ impl ResourceMeterAccumulator {
                 MeteredValue::Observed { value } if *value > max_cost => {
                     exceeded.push(format!(
                         "micro_cost={value}/{} > cap={max_cost}",
+                        cost.denominator
+                    ));
+                }
+                MeteredValue::Estimated { value, .. } if *value > max_cost => {
+                    exceeded.push(format!(
+                        "micro_cost~={value}/{} (estimated) > cap={max_cost}",
                         cost.denominator
                     ));
                 }
@@ -1409,6 +2187,7 @@ impl ResourceMeterAccumulator {
     }
 
     /// Derive truthful aggregate completeness across all exact-integer counters.
+    /// Estimated counters are NEVER treated as `Complete`.
     pub fn completeness(&self) -> MeterCompleteness {
         let u64_meters = [
             &self.input_tokens,
@@ -1426,7 +2205,23 @@ impl ResourceMeterAccumulator {
         if u64_meters.iter().any(|m| m.is_overflow())
             || u128_meters.iter().any(|m| m.is_overflow())
             || self
+                .cache_write_tokens
+                .as_ref()
+                .is_some_and(|m| m.is_overflow())
+            || self
+                .compaction_tokens
+                .as_ref()
+                .is_some_and(|m| m.is_overflow())
+            || self
                 .micro_cost
+                .as_ref()
+                .is_some_and(|c| c.micro_units.is_overflow())
+            || self
+                .included_allowance_usage
+                .as_ref()
+                .is_some_and(|c| c.micro_units.is_overflow())
+            || self
+                .illustrative_list_equivalent
                 .as_ref()
                 .is_some_and(|c| c.micro_units.is_overflow())
         {
@@ -1435,24 +2230,58 @@ impl ResourceMeterAccumulator {
         let all_complete = u64_meters.iter().all(|m| m.is_complete())
             && u128_meters.iter().all(|m| m.is_complete())
             && self
+                .cache_write_tokens
+                .as_ref()
+                .is_none_or(|m| m.is_complete())
+            && self
+                .compaction_tokens
+                .as_ref()
+                .is_none_or(|m| m.is_complete())
+            && self
                 .micro_cost
+                .as_ref()
+                .is_none_or(|c| c.micro_units.is_complete())
+            && self
+                .included_allowance_usage
+                .as_ref()
+                .is_none_or(|c| c.micro_units.is_complete())
+            && self
+                .illustrative_list_equivalent
                 .as_ref()
                 .is_none_or(|c| c.micro_units.is_complete());
         if all_complete {
             return MeterCompleteness::Complete;
         }
-        let any_observed = u64_meters.iter().any(|m| {
+        let any_signal = u64_meters.iter().any(|m| {
             matches!(
                 m,
-                MeteredValue::Observed { .. } | MeteredValue::Incomplete { .. }
+                MeteredValue::Observed { .. }
+                    | MeteredValue::Estimated { .. }
+                    | MeteredValue::Incomplete { .. }
             )
         }) || u128_meters.iter().any(|m| {
             matches!(
                 m,
-                MeteredValue::Observed { .. } | MeteredValue::Incomplete { .. }
+                MeteredValue::Observed { .. }
+                    | MeteredValue::Estimated { .. }
+                    | MeteredValue::Incomplete { .. }
+            )
+        }) || self.cache_write_tokens.as_ref().is_some_and(|m| {
+            matches!(
+                m,
+                MeteredValue::Observed { .. }
+                    | MeteredValue::Estimated { .. }
+                    | MeteredValue::Incomplete { .. }
+            )
+        }) || self.compaction_tokens.as_ref().is_some_and(|m| {
+            matches!(
+                m,
+                MeteredValue::Observed { .. }
+                    | MeteredValue::Estimated { .. }
+                    | MeteredValue::Incomplete { .. }
             )
         });
-        if any_observed {
+        if any_signal {
             MeterCompleteness::Incomplete
         } else {
             MeterCompleteness::Unobserved
@@ -1475,15 +2304,21 @@ impl ResourceMeterAccumulator {
             input_tokens: self.input_tokens.clone(),
             output_tokens: self.output_tokens.clone(),
             cached_input_tokens: self.cached_input_tokens.clone(),
+            cache_write_tokens: self.cache_write_tokens.clone(),
             reasoning_tokens: self.reasoning_tokens.clone(),
             retry_waste_tokens: self.retry_waste_tokens.clone(),
+            compaction_tokens: self.compaction_tokens.clone(),
             wall_clock_ms: self.wall_clock_ms.clone(),
             sandbox_cpu_ms: self.sandbox_cpu_ms.clone(),
             bytes_read: self.bytes_read.clone(),
             bytes_written: self.bytes_written.clone(),
             tool_invocations: self.tool_invocations.clone(),
             retry_count: self.retry_count.clone(),
+            billing_basis: self.billing_basis,
             micro_cost: self.micro_cost.clone(),
+            included_allowance_usage: self.included_allowance_usage.clone(),
+            illustrative_list_equivalent: self.illustrative_list_equivalent.clone(),
+            account_attribution: self.account_attribution.clone(),
             completeness: self.completeness(),
             budget_escalation: escalation,
             receipt_digest: String::new(),

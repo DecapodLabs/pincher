@@ -1,12 +1,16 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "f3ca0e3479a1492189364f5e26f2d8d30a8e23b0",
-    "release": "v0.5.0",
+    "accepted_commit": "704515c3ff2472599bd7eb2598431a6e3ee25928",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
         "statement": "Pincher parses [agent.routing] from .decapod/config.toml with canonical 4-harness lineup (antigravity/claude/codex/pincher), accepts darkmatter.orchestration_envelope.v1 on /v1/intents without keyword heuristics, fails over primary->secondary->tertiary, surfaces usage/budget steering posture, and returns concise ack/question/result lifecycle responses",
+        "status": "open"
+      },
+      "claim:claim_issue58_dispatch_target": {
+        "falsifier": "Any scenario in tests/active_dispatch_target_58.rs fails, displayed binding disagrees with independent DispatchReceipt, cwd is guessed from tool calls, or decapod validate fails.",
+        "statement": "Active dispatch target identity is exposed from typed host state outside the transcript, composition binding blocks silent retargeting while preserving drafts and persisted exactly-once dispatch receipts across failover/replacement/cold-resume, and all #58 scenarios match independent dispatch receipts.",
         "status": "open"
       },
       "claim:handoff-wire-v2": {
@@ -113,61 +117,68 @@
     }
   },
   "change": {
-    "id": "change_01MAFW334ZD14THY8M7D5YC01Z",
-    "base_commit": "f3ca0e3479a1492189364f5e26f2d8d30a8e23b0",
+    "id": "change_01MAJDKN7W1S5N81RKAQ5DAF6X",
+    "base_commit": "704515c3ff2472599bd7eb2598431a6e3ee25928",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim_issue58_dispatch_target": {
-      "statement": "Active dispatch target identity is exposed from typed host state outside the transcript, composition binding blocks silent retargeting while preserving drafts and persisted exactly-once dispatch receipts across failover/replacement/cold-resume, and all #58 scenarios match independent dispatch receipts.",
-      "falsifier": "Any scenario in tests/active_dispatch_target_58.rs fails, displayed binding disagrees with independent DispatchReceipt, cwd is guessed from tool calls, or decapod validate fails.",
-      "status": "open"
+    "claim-60-consent-boundary": {
+      "statement": "Observation collection requires explicit scoped consent and immediate withdrawal emits a digest-bound ObservationConsentWithdrawalReceipt that invalidates cached projections and blocks subsequent ingestion and export across restarts.",
+      "falsifier": "Events ingest without active consent, expired consent admits events, or withdrawal allows subsequent ingestion/export or leaves stale projections valid.",
+      "status": "supported",
+      "proof_refs": [
+        "tests/session_observation_60.rs::explicit_consent_gate_expiry_and_immediate_withdrawal_boundary_60"
+      ]
+    },
+    "claim-60-otel-adapter": {
+      "statement": "Opt-in GenAI OTel/OTLP import/export adapter defaults to metadata-only, strips raw prompts/transcripts/reasoning/args/headers and redacts secrets/PII at source, fails closed on denied destinations or malformed/authority-injected spans, and never double-counts on repeat import/export.",
+      "falsifier": "Sensitive fields or secrets leak into exported/persisted spans, denied or local-only destinations allow egress, authority-injected spans pass import, or repeat import/export double-counts.",
+      "status": "supported",
+      "proof_refs": [
+        "tests/session_observation_60.rs::otel_otlp_source_redaction_malformed_injected_spans_denied_destinations_and_non_double_counting_60"
+      ]
+    },
+    "claim-60-qualification-suite": {
+      "statement": "Synthetic real-host qualification test suite proves multi-harness observation (including externally launched), restart/account-switch dedup, meter truthfulness, billing separation, gap/backpressure accounting, repo isolation, OTLP security/interop, consent withdrawal, zero network in local-only mode, Amnion/Darkmatter projection consumption, and bounded overhead benchmark under decapod validate.",
+      "falsifier": "Any qualification test fails, cargo-fmt/cargo-clippy/cargo-test fails, or decapod validate reports publication_ready=false.",
+      "status": "supported",
+      "proof_refs": [
+        "decapod validate",
+        "tests/session_observation_60.rs"
+      ]
+    },
+    "claim-60-session-obs": {
+      "statement": "Portable bounded session observation normalizes Pincher and externally launched harnesses with stable (session_id, source_event_id) dedup across restarts, explicit unbound/unknown governance linkage, gap detection, bounded ring backpressure, and zero idle polling.",
+      "falsifier": "Duplicate or restarted event double-counts, unbound observation fabricates custody/readiness, unbounded buffer fails to account dropped_events, or idle polling spawns background tasks.",
+      "status": "supported",
+      "proof_refs": [
+        "tests/session_observation_60.rs::host_restart_and_account_switch_dedup_and_corrections_60",
+        "tests/session_observation_60.rs::multi_harness_including_external_without_manual_lifecycle_commands_60",
+        "tests/session_observation_60.rs::out_of_order_late_duplicate_dropped_events_and_ring_backpressure_60"
+      ]
+    },
+    "claim-60-truthful-meters": {
+      "statement": "ResourceMeterReceipt extends MeteredValue with Estimated and explicit BillingBasis separation (IncludedOrBundled, MeteredApi, IllustrativeListEquivalent, Unknown), preserving exact integer accounting, cache_write/compaction dimensions, account attribution, and never conflating unknown with zero or bundled with metered spend.",
+      "falsifier": "Unknown coerces to zero, Estimated masquerades as Observed, bundled or illustrative cost records as metered API spend, or account attribution claims spending authority.",
+      "status": "supported",
+      "proof_refs": [
+        "tests/metering_and_data_guards_42.rs",
+        "tests/session_observation_60.rs::truthful_metering_unknown_vs_zero_estimated_vs_observed_and_billing_separation_60"
+      ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp_issue58_dispatch_target",
-      "summary": "Implement #58 unmistakable active dispatch target identity, composition target binding with draft preservation, identical-repo disambiguation, persisted DispatchReceipt cold-resume idempotency, and comprehensive integration tests.",
-      "input_digest": "sha256:937057ae880e166405c0ec36e6db4b99540ac802b82863f1e8ce8151ff464649"
-    },
-    {
-      "id": "cp_issue58_dispatch_target_v2",
-      "summary": "Refresh release-bound Decapod 0.199.0 entrypoints, memoria gitignore rules, approved plan, and specs manifest for #58.",
-      "input_digest": "sha256:7b7774c17c89777e0558ff2efc03c67a54b4c81bc4d764370cb8dd8046219d16"
-    },
-    {
-      "id": "cp_issue58_dispatch_target_v3",
-      "summary": "Reconcile spec reviews for current branch diff fingerprint after Decapod 0.199.0 entrypoint refresh.",
-      "input_digest": "sha256:7fa02385e9dd9904453ca5512b26d5924290210619d64877b9564f444e1df250"
-    },
-    {
-      "id": "cp_issue58_56_final",
-      "summary": "Upgrade embedded decapod_kernel to =0.199.0 and remove unused Cargo.toml deps (#56) alongside #58 active dispatch target identity, composition binding, and independent dispatch receipt verification.",
-      "input_digest": "sha256:f01172aa2e667f9a5c2a15d9f18a1d29d0dbfce8b84e76689dd06d623dfc2965"
-    },
-    {
-      "id": "cp_issue58_56_reconcile",
-      "summary": "Reconcile reviewed_sources_digest in .decapod/config.toml for decapod =0.199.0 Cargo.toml/Cargo.lock upgrade (#56) and #58.",
-      "input_digest": "sha256:d3aa2b9a6ce8a92ec4b7c90ef8e3017117090c4d0e9d7387f9ad9a83478bf644"
-    },
-    {
-      "id": "cp_issue58_56_stack_fix",
-      "summary": "Set RUST_MIN_STACK=16777216 on binary-free child test helper in native_decapod_control_plane_12 for debug decapod 0.199.0 validation stack depth.",
-      "input_digest": "sha256:5416e5e5a16e0f6ace28b14b2b0413922c027d57b7a20ae4c9d9dff6b36cbbfd"
-    },
-    {
-      "id": "cp_issue58_56_parity_fix",
-      "summary": "Verify effective backend parity before querying local SQLite lease generation in resume_run_with_options for decapod 0.199.0 parity (#56).",
-      "input_digest": "sha256:4e78b3aa77efaeaace749adc554256e85ffaec101b3b0e5302e8d03b0cf63e31"
-    },
-    {
-      "id": "cp_issue58_56_gpgsign_fix",
-      "summary": "Disable commit.gpgsign in tests/active_dispatch_target_58.rs fixture repos for hermetic PATH validation (#58).",
-      "input_digest": "sha256:c4a40b5476d6492300978b4d5823b26c24697ba637e107b39d37f694b82e4c10"
+      "id": "ckpt-pincher-60-01",
+      "summary": "Implement DecapodLabs/pincher#60: portable bounded multi-harness session observation, truthful resource receipts, consent withdrawal receipts, opt-in metadata-only GenAI OTLP adapter, and synthetic real-host qualification suite",
+      "input_digest": "sha256:4977c5b4fd3794ef0c0b9dab240b0496dfc5a53c57df7ac8644d406b026371be",
+      "proof_refs": [
+        "tests/session_observation_60.rs"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01MAFW334ZD14THY8M7D5YC01Z": {
+    "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -177,14 +188,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+      "id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
-      "refined_intent": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
+      "raw_intent": "Portable bounded agent session observation and truthful resource receipts (#60)",
+      "refined_intent": "Portable bounded agent session observation and truthful resource receipts (#60)",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -197,7 +208,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
+      "intent": "Portable bounded agent session observation and truthful resource receipts (#60)",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -207,172 +218,168 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated architecture for #58 active dispatch target identity/composition binding and #56 embedded decapod_kernel =0.199.0 upgrade.",
-          "reviewed_code_fingerprint": "f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e",
-          "reviewed_diff_fingerprint": "4f3559cf9b67bab6bf80da17ecda7e1f2794e54e1413124e226c6fa325d09e5a",
-          "spec_material_hash": "74dbe63269b967e85bab6c4aaeb5de50e3e950099afd60407fe953d5f65815fb"
+          "reason": "Documented portable bounded session observation reconciler, consent/withdrawal boundary, truthful MeteredValue::Estimated + BillingBasis separation, and opt-in metadata-only GenAI OTLP adapter (#60).",
+          "reviewed_code_fingerprint": "ad0d25e194888df7de18b43b6016a50111894921b9880a3f7201c229e44f308e",
+          "reviewed_diff_fingerprint": "a3ccb8cd042ab04652e3f1b453bcbd5b49e786b703034296403bd4a9d1488ced",
+          "spec_material_hash": "50edc691437966f776d40df7d0d39ac227cb7a1ae3b8dc9e708af2a0130d1ac5"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated interfaces for #58 dispatch target/receipt contracts and #56 embedded decapod_kernel =0.199.0 pin.",
-          "reviewed_code_fingerprint": "f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e",
-          "reviewed_diff_fingerprint": "4f3559cf9b67bab6bf80da17ecda7e1f2794e54e1413124e226c6fa325d09e5a",
-          "spec_material_hash": "d0a22e4c25d6d7e22e57544566affb3bd2947c775e9b3e27cf77919ef8092f9b"
+          "reason": "Documented src/session_observation.rs, extended ResourceMeterReceipt/ExactMicroCost/MeteredValue surfaces, RunEventStore session_observation paths, RunDetail::session_observation, and authenticated GET /v1/observations (#60).",
+          "reviewed_code_fingerprint": "ad0d25e194888df7de18b43b6016a50111894921b9880a3f7201c229e44f308e",
+          "reviewed_diff_fingerprint": "a3ccb8cd042ab04652e3f1b453bcbd5b49e786b703034296403bd4a9d1488ced",
+          "spec_material_hash": "1643e9d6e92c27f8b3b076cf7c418778406d5214a0d147663902c8ca3ec1dfcb"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Operational runbooks unchanged; #58 and #56 preserve all existing CLI/HTTP operational flows.",
-          "reviewed_code_fingerprint": "f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e",
-          "reviewed_diff_fingerprint": "4f3559cf9b67bab6bf80da17ecda7e1f2794e54e1413124e226c6fa325d09e5a",
-          "spec_material_hash": "494e8ba7285d1038db2affaf7d991a881524f37ee8e6e763ff1551dbaac6e0ef"
+          "reason": "Documented zero-idle-polling local-first bounded session observation persistence, backpressure/gap accounting, decapod.observation-ingest.v1 emission, and local-only zero-egress OTLP default (#60).",
+          "reviewed_code_fingerprint": "ad0d25e194888df7de18b43b6016a50111894921b9880a3f7201c229e44f308e",
+          "reviewed_diff_fingerprint": "a3ccb8cd042ab04652e3f1b453bcbd5b49e786b703034296403bd4a9d1488ced",
+          "spec_material_hash": "69f3b1d0a1b5d0acb58f8367a78e89b1c2cff42e58af82b03f7e2f79ca350a79"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Security invariants preserved: kernel admission remains authoritative on decapod =0.199.0, zero secret leakage, fail-closed target binding mismatch.",
-          "reviewed_code_fingerprint": "f41298518fd4562efec8dafb52ad5bda4bf7defd528332b00e9eaade8560c56e",
-          "reviewed_diff_fingerprint": "4f3559cf9b67bab6bf80da17ecda7e1f2794e54e1413124e226c6fa325d09e5a",
-          "spec_material_hash": "8cd85497838a0b8758f50ef2fcb8a726efd887f991a2d366f147d35709e31b44"
+          "reason": "Documented explicit observation consent & immediate withdrawal receipts, fail-closed non-authority flags, source-side sensitive attribute stripping & secret/PII redaction, and fail-closed OTLP destination & malformed/authority-injected span rejection (#60).",
+          "reviewed_code_fingerprint": "ad0d25e194888df7de18b43b6016a50111894921b9880a3f7201c229e44f308e",
+          "reviewed_diff_fingerprint": "a3ccb8cd042ab04652e3f1b453bcbd5b49e786b703034296403bd4a9d1488ced",
+          "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Issue #58: Make active dispatch target unmistakable across concurrent agent sessions",
+      "title": "Portable bounded agent session observation and truthful resource receipts (#60)",
       "todo_ids": [
-        "bugs_01mafvz1zcxm9e6y"
+        "code_01majdjyrfnteya0"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1797987726Z"
+      "updated_at": "1798063372Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:d7f61d7f72845436fd75238cecfe25467c2ef1b30ae4386707adf2e526867136",
+      "artifact_hash": "sha256:3594b6021a748e1a6e6b35d154c8bc15f0837aa02a619f6c92f98c762eb17216",
       "checks": [
         {
-          "name": "active_dispatch_target_58",
-          "status": "passed"
-        },
-        {
-          "name": "estate_routing_53",
+          "name": "session_observation_60",
           "status": "passed"
         }
       ],
-      "current_phase": "intent",
+      "current_phase": "verification",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAFW33BJE9WV88JE404P4WET",
+            "detail": "trajectory:branch_01MAJDKNCG948M0BA7RY25ZPW6",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
             "kind": "trajectory_step_recorded",
             "sequence": 4
-          },
-          {
-            "detail": "trajectory:branch_01MAFW33BJE9WV88JE404P4WET",
-            "event_id": "event:5",
-            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
-            "kind": "trajectory_step_recorded",
-            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAFW33BJE9WV88JE404P4WET": {
+          "branch_01MAJDKNCG948M0BA7RY25ZPW6": {
             "evidence_only": true,
-            "id": "branch_01MAFW33BJE9WV88JE404P4WET",
-            "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+            "id": "branch_01MAJDKNCG948M0BA7RY25ZPW6",
+            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
             "steps": [
               {
-                "action": "trajectory.record",
+                "action": "verification",
+                "command": "cargo test --test session_observation_60 -- --nocapture",
                 "custody_event_id": "event:4",
                 "observations": [
+                  "src/governed_run.rs",
                   "src/host_contract.rs",
                   "src/orchestration.rs",
+                  "src/tools.rs",
                   "src/server.rs",
+                  "src/formal_benchmark.rs",
                   "src/runtime.rs",
-                  "src/main.rs"
-                ],
-                "proof_refs": [],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              },
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:5",
-                "observations": [
-                  "src/host_contract.rs",
-                  "src/orchestration.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/main.rs",
                   "src/lib.rs",
-                  "tests/active_dispatch_target_58.rs",
+                  "src/session_observation.rs",
+                  "src/governed_run.rs",
+                  "src/host_contract.rs",
+                  "src/server.rs",
+                  "src/formal_benchmark.rs",
+                  "src/orchestration.rs",
+                  "src/runtime.rs",
+                  "src/lib.rs",
+                  "tests/session_observation_60.rs",
                   "tests/decision_recovery.rs",
                   ".decapod/managed/specs/INTENT.md",
                   ".decapod/managed/specs/ARCHITECTURE.md",
                   ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/VALIDATION.md"
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  ".decapod/managed/specs/VALIDATION.md",
+                  "9/9 qualification tests passed in 0.11s; benchmark: 1000 events ingested in 105ms, projected in 2ms (total 107ms), retained=512, dropped=488"
                 ],
                 "proof_refs": [
-                  "active_dispatch_target_58",
-                  "estate_routing_53"
+                  "session_observation_60"
                 ],
                 "scope": [
                   "root"
                 ],
-                "sequence": 5,
+                "sequence": 4,
                 "validation_findings": []
               }
             ]
           }
         }
       },
-      "declared_commands": [],
+      "declared_commands": [
+        "cargo test --test session_observation_60 -- --nocapture"
+      ],
       "destination": "pull request",
-      "evidence": [],
+      "evidence": [
+        "9/9 qualification tests passed in 0.11s; benchmark: 1000 events ingested in 105ms, projected in 2ms (total 107ms), retained=512, dropped=488"
+      ],
       "inspected_files": [
+        "src/formal_benchmark.rs",
+        "src/governed_run.rs",
         "src/host_contract.rs",
-        "src/main.rs",
+        "src/lib.rs",
         "src/orchestration.rs",
         "src/runtime.rs",
-        "src/server.rs"
+        "src/server.rs",
+        "src/tools.rs"
       ],
-      "intent_id": "intent:change_01MAFW334ZD14THY8M7D5YC01Z",
+      "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
       "modified_files": [
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        ".decapod/managed/specs/SECURITY.md",
         ".decapod/managed/specs/VALIDATION.md",
+        "src/formal_benchmark.rs",
+        "src/governed_run.rs",
         "src/host_contract.rs",
         "src/lib.rs",
-        "src/main.rs",
         "src/orchestration.rs",
         "src/runtime.rs",
         "src/server.rs",
-        "tests/active_dispatch_target_58.rs",
-        "tests/decision_recovery.rs"
+        "src/session_observation.rs",
+        "tests/decision_recovery.rs",
+        "tests/session_observation_60.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -380,10 +387,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAFW33BJE9WV88JE404P4WET",
+      "run_id": "branch_01MAJDKNCG948M0BA7RY25ZPW6",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "bugs_01mafvz1zcxm9e6y",
+      "task_id": "code_01majdjyrfnteya0",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

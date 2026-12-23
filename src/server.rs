@@ -30,6 +30,7 @@ use crate::runtime::{
     ApplyDecisionOptions, ApplyHandoffOptions, PincherRuntime, RuntimeActionError,
     RuntimeActionErrorKind, StartIntentOptions,
 };
+use crate::session_observation::{SessionObservationProjection, SessionObservationReconciler};
 use anyhow::{Context, Result, anyhow};
 use axum::{
     Json, Router,
@@ -61,6 +62,7 @@ pub struct ServerState {
     auth_token: SecretString,
     allowed_repos: Vec<PathBuf>,
     estate_idempotency: Arc<Mutex<EstateDispatchIdempotencyCache>>,
+    session_observations: Arc<Mutex<SessionObservationReconciler>>,
 }
 
 impl ServerState {
@@ -80,7 +82,25 @@ impl ServerState {
             auth_token,
             allowed_repos: canonical_allowed,
             estate_idempotency: Arc::new(Mutex::new(EstateDispatchIdempotencyCache::default())),
+            session_observations: Arc::new(Mutex::new(
+                SessionObservationReconciler::with_default_limits(),
+            )),
         }
+    }
+
+    /// Attach a shared local-first [`SessionObservationReconciler`] so existing
+    /// Amnion and Darkmatter projection consumers can read `/v1/observations`
+    /// without starting any new daemon or database (#60).
+    pub fn with_session_observations(
+        mut self,
+        reconciler: Arc<Mutex<SessionObservationReconciler>>,
+    ) -> Self {
+        self.session_observations = reconciler;
+        self
+    }
+
+    pub fn session_observations(&self) -> Arc<Mutex<SessionObservationReconciler>> {
+        Arc::clone(&self.session_observations)
     }
 
     fn verify_bearer(&self, headers: &HeaderMap) -> Result<(), ApiError> {
@@ -552,6 +572,7 @@ pub fn build_router(state: ServerState) -> Router {
         )
         .route("/v1/models", get(handle_list_models))
         .route("/v1/routing", get(handle_get_routing))
+        .route("/v1/observations", get(handle_get_observations))
         .route("/v1/init-repo", post(handle_init_repo))
         .route("/v1/runs", get(handle_list_runs))
         .route("/v1/inbox", get(handle_inbox))
@@ -767,6 +788,32 @@ async fn handle_get_routing(
         "available_harnesses": canonical_available_harnesses(),
         "authorized_inventory": authorized_inventory,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+struct ObservationsQuery {
+    #[serde(default)]
+    tenant_id: Option<String>,
+    #[serde(default)]
+    repo_id: Option<String>,
+}
+
+async fn handle_get_observations(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    Query(q): Query<ObservationsQuery>,
+) -> Result<Json<SessionObservationProjection>, ApiError> {
+    state.verify_bearer(&headers)?;
+    let mut rec = state
+        .session_observations
+        .lock()
+        .map_err(|_| ApiError::internal(anyhow!("session observation mutex poisoned")))?;
+    let projection = rec.project(
+        q.tenant_id.as_deref().filter(|s| !s.trim().is_empty()),
+        q.repo_id.as_deref().filter(|s| !s.trim().is_empty()),
+        chrono::Utc::now(),
+    );
+    Ok(Json(projection))
 }
 
 async fn handle_init_repo(

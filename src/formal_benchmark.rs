@@ -992,6 +992,7 @@ pub fn classify_harness_task_execution(
 fn merge_u64_metered(acc: &mut MeteredValue<u64>, sample: &MeteredValue<u64>) {
     match sample {
         MeteredValue::Observed { value } => acc.add_observed(*value),
+        MeteredValue::Estimated { value, basis } => acc.add_estimated(*value, basis.clone()),
         MeteredValue::Incomplete {
             partial_value,
             reason,
@@ -1083,6 +1084,11 @@ impl ComparativeBenchmarkRunner {
                                     match &sample_cost.micro_units {
                                         MeteredValue::Observed { value } => {
                                             existing.add_micro_units(*value);
+                                        }
+                                        MeteredValue::Estimated { value, basis } => {
+                                            existing
+                                                .micro_units
+                                                .add_estimated(*value, basis.clone());
                                         }
                                         MeteredValue::Incomplete {
                                             partial_value,
