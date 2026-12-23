@@ -1187,7 +1187,7 @@ pub struct AccountSwitchRecord {
 ///
 /// Strictly observational: NEVER derives spending authority from API keys,
 /// account IDs, or model selection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ResourceAccountAttribution {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
@@ -1204,20 +1204,6 @@ pub struct ResourceAccountAttribution {
     /// Fail-closed invariant: ALWAYS `false`.
     #[serde(default, deserialize_with = "deserialize_non_spending_authority_flag")]
     pub grants_spending_authority: bool,
-}
-
-impl Default for ResourceAccountAttribution {
-    fn default() -> Self {
-        Self {
-            account_id: None,
-            harness_id: None,
-            source_provider: None,
-            switch_count: 0,
-            switches: Vec::new(),
-            attribution_verified: false,
-            grants_spending_authority: false,
-        }
-    }
 }
 
 /// Optional vendor-neutral exact-integer micro-unit cost representation (#42, #60).
