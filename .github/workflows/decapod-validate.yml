@@ -23,17 +23,37 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Rust Tests
         run: cargo test
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
       - name: Cache Decapod
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/decapod
-          key: ${{ runner.os }}-decapod-${{ hashFiles('AGENTS.md') }}
+          key: ${{ runner.os }}-decapod-release-v2-${{ hashFiles('AGENTS.md') }}
       - name: Install Decapod
         run: |
-          if ! command -v decapod &> /dev/null; then
-            cargo binstall --no-confirm decapod
+          set -euo pipefail
+          DECAPOD_RELEASE="$(sed -n 's/^<!-- decapod-release: \([0-9][0-9.]*\) -->$/\1/p' AGENTS.md | head -n 1)"
+          if [ -z "${DECAPOD_RELEASE}" ]; then
+            echo "::error::Failed to parse decapod-release from AGENTS.md"
+            exit 1
+          fi
+          mkdir -p "${HOME}/.cargo/bin"
+          echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+          if [ ! -x "${HOME}/.cargo/bin/decapod" ] || ! "${HOME}/.cargo/bin/decapod" system version | grep -Eq "Decapod version: ${DECAPOD_RELEASE//./\\.}([[:space:]]|$)"; then
+            TMPD="$(mktemp -d)"
+            trap 'rm -rf "${TMPD}"' EXIT
+            ASSET="decapod-x86_64-unknown-linux-gnu.tar.xz"
+            BASE_URL="https://github.com/DecapodLabs/decapod/releases/download/v${DECAPOD_RELEASE}"
+            curl -fsSL "${BASE_URL}/${ASSET}" -o "${TMPD}/${ASSET}"
+            curl -fsSL "${BASE_URL}/${ASSET}.sha256" -o "${TMPD}/${ASSET}.sha256"
+            (cd "${TMPD}" && sha256sum -c "${ASSET}.sha256")
+            tar -xJf "${TMPD}/${ASSET}" -C "${TMPD}"
+            install -m 0755 "${TMPD}/decapod-x86_64-unknown-linux-gnu/decapod" "${HOME}/.cargo/bin/decapod"
+          fi
+          INSTALLED_VERSION="$("${HOME}/.cargo/bin/decapod" system version)"
+          echo "${INSTALLED_VERSION}"
+          if ! printf '%s\n' "${INSTALLED_VERSION}" | grep -Eq "Decapod version: ${DECAPOD_RELEASE//./\\.}([[:space:]]|$)"; then
+            echo "::error::Installed decapod version does not match AGENTS.md pin ${DECAPOD_RELEASE}"
+            exit 1
           fi
       - name: Decapod Validate
         env:

@@ -183,6 +183,14 @@
       "proof_refs": [
         "tests/session_observation_60.rs"
       ]
+    },
+    {
+      "id": "ckpt-pincher-60-03",
+      "summary": "Pin CI Decapod installation to AGENTS.md decapod-release with SHA-256 verification and reconcile reviewed_sources_digest (#60)",
+      "input_digest": "sha256:9f199ff1e2469e6747ef2a0005dedb717f28602863cc45a0548d5dd948da7435",
+      "proof_refs": [
+        ".github/workflows/decapod-validate.yml"
+      ]
     }
   ],
   "intents": {
@@ -226,33 +234,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Verified architecture spec matches clippy-clean session observation, truthful resource receipts, consent withdrawal, and opt-in GenAI OTLP implementation (#60).",
-          "reviewed_code_fingerprint": "e85570770039dd7519080b0fe12832cc0a3c8d2f9dfd25a7c7d18c8d3effbc3c",
-          "reviewed_diff_fingerprint": "d2afaa41da54acc20ee6e3f02260ff8dd8058764e9bf42051f985e6baac0f59e",
+          "reason": "Verified architecture spec remains aligned after pinning CI Decapod installation to AGENTS.md decapod-release (#60).",
+          "reviewed_code_fingerprint": "d0337b87561295ec4eb9e4ba82a51391c8f68557e38e83c0b01f00c627bf4ba5",
+          "reviewed_diff_fingerprint": "b81df3f2a716414c7fde66953f400e0599bf81a20fa28cfad4c3cc986b6be0e7",
           "spec_material_hash": "50edc691437966f776d40df7d0d39ac227cb7a1ae3b8dc9e708af2a0130d1ac5"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Verified interfaces spec matches boxed OtelAdapterError::Denied and clippy-clean public contracts (#60).",
-          "reviewed_code_fingerprint": "e85570770039dd7519080b0fe12832cc0a3c8d2f9dfd25a7c7d18c8d3effbc3c",
-          "reviewed_diff_fingerprint": "d2afaa41da54acc20ee6e3f02260ff8dd8058764e9bf42051f985e6baac0f59e",
+          "reason": "Verified interfaces spec remains aligned after pinning CI Decapod installation and reconciling reviewed_sources_digest (#60).",
+          "reviewed_code_fingerprint": "d0337b87561295ec4eb9e4ba82a51391c8f68557e38e83c0b01f00c627bf4ba5",
+          "reviewed_diff_fingerprint": "b81df3f2a716414c7fde66953f400e0599bf81a20fa28cfad4c3cc986b6be0e7",
           "spec_material_hash": "1643e9d6e92c27f8b3b076cf7c418778406d5214a0d147663902c8ca3ec1dfcb"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Verified operations spec matches zero-idle-polling local-first bounded session observation implementation (#60).",
-          "reviewed_code_fingerprint": "e85570770039dd7519080b0fe12832cc0a3c8d2f9dfd25a7c7d18c8d3effbc3c",
-          "reviewed_diff_fingerprint": "d2afaa41da54acc20ee6e3f02260ff8dd8058764e9bf42051f985e6baac0f59e",
-          "spec_material_hash": "69f3b1d0a1b5d0acb58f8367a78e89b1c2cff42e58af82b03f7e2f79ca350a79"
+          "reason": "Documented deterministic release-bound Decapod GitHub Release download, sha256sum -c verification, and decapod system version check in .github/workflows/decapod-validate.yml (#60).",
+          "reviewed_code_fingerprint": "d0337b87561295ec4eb9e4ba82a51391c8f68557e38e83c0b01f00c627bf4ba5",
+          "reviewed_diff_fingerprint": "b81df3f2a716414c7fde66953f400e0599bf81a20fa28cfad4c3cc986b6be0e7",
+          "spec_material_hash": "e7587d86962b2088a49aa7a62826b524655a579d3420fa156096485846c1241e"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Verified security spec matches fail-closed consent, source redaction, non-authority, and OTLP destination/span checks (#60).",
-          "reviewed_code_fingerprint": "e85570770039dd7519080b0fe12832cc0a3c8d2f9dfd25a7c7d18c8d3effbc3c",
-          "reviewed_diff_fingerprint": "d2afaa41da54acc20ee6e3f02260ff8dd8058764e9bf42051f985e6baac0f59e",
+          "reason": "Verified security spec remains aligned after hardening CI Decapod download with exact release pin and SHA-256 verification (#60).",
+          "reviewed_code_fingerprint": "d0337b87561295ec4eb9e4ba82a51391c8f68557e38e83c0b01f00c627bf4ba5",
+          "reviewed_diff_fingerprint": "b81df3f2a716414c7fde66953f400e0599bf81a20fa28cfad4c3cc986b6be0e7",
           "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
         }
       ],
@@ -264,13 +272,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798063689Z"
+      "updated_at": "1798074834Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:49e974de9120b5d68f680c46f13160bd6a8865ec4fd510ef2097e9fa94a6a283",
+      "artifact_hash": "sha256:5fe1a12e23004b0d9be9ae86f2b3cf35b8f6364321dbb9e38f4d04b5cb4479e0",
       "checks": [
         {
           "name": "cargo-clippy",
@@ -309,10 +317,17 @@
             "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
             "kind": "trajectory_step_recorded",
             "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MAJDKNCG948M0BA7RY25ZPW6",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 6,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MAJDKNCG948M0BA7RY25ZPW6": {
@@ -378,6 +393,22 @@
                 ],
                 "sequence": 5,
                 "validation_findings": []
+              },
+              {
+                "action": "verification",
+                "custody_event_id": "event:6",
+                "observations": [
+                  ".github/workflows/decapod-validate.yml",
+                  ".decapod/config.toml",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  "Pinned .github/workflows/decapod-validate.yml Decapod installation to AGENTS.md decapod-release (0.200.0) via GitHub Release tarball + sha256sum -c + decapod system version verification and reconciled reviewed_sources_digest in .decapod/config.toml without weakening any required proof command."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 6,
+                "validation_findings": []
               }
             ]
           }
@@ -390,6 +421,7 @@
       "destination": "pull request",
       "evidence": [
         "9/9 qualification tests passed in 0.11s; benchmark: 1000 events ingested in 105ms, projected in 2ms (total 107ms), retained=512, dropped=488",
+        "Pinned .github/workflows/decapod-validate.yml Decapod installation to AGENTS.md decapod-release (0.200.0) via GitHub Release tarball + sha256sum -c + decapod system version verification and reconciled reviewed_sources_digest in .decapod/config.toml without weakening any required proof command.",
         "Resolved all 7 clippy warnings (derivable Default on ResourceAccountAttribution, struct init with default, boxed audit_receipt in OtelAdapterError::Denied, collapsible match); cargo clippy --all-targets -- -D warnings passed with 0 warnings."
       ],
       "inspected_files": [
@@ -404,12 +436,14 @@
       ],
       "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
       "modified_files": [
+        ".decapod/config.toml",
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
         ".decapod/managed/specs/OPERATIONS.md",
         ".decapod/managed/specs/SECURITY.md",
         ".decapod/managed/specs/VALIDATION.md",
+        ".github/workflows/decapod-validate.yml",
         "src/formal_benchmark.rs",
         "src/governed_run.rs",
         "src/host_contract.rs",
