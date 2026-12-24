@@ -64,7 +64,7 @@ Independent non-native harnesses consume the exact same Decapod process CLI/RPC 
 - Tokio async runtime managing concurrent per-repo runs with per-run `AtomicBool` cooperative cancellation, broadcast SSE fan-out, deterministic `CancellationToken` race handling in `src/governed_run.rs`, and graceful `SIGINT`/`SIGTERM` shutdown cancelling active runs cleanly without downgrading terminal `Ready`/`Failed`/`HandedOff` authority.
 
 ## Deployment Topology
-- Ships `v0.5.0` as a standalone Rust crate on crates.io (automated via `.github/workflows/publish-crates.yml` running `cargo publish --locked` on `v*` tags and `workflow_dispatch` with `permissions: contents: read` and `CARGO_REGISTRY_TOKEN`), as a standalone Rust binary (`cargo build --release --locked`, `aarch64-apple-darwin` GitHub Release asset `pincher` + `pincher-v0.5.0-darwin-arm64.sha256`), and as a version-pinned, SHA-256-verified executable embedded inside Darkmatter (`internal/bundle/`), with compiled-in `decapod = "=0.199.0"` (locked in `Cargo.toml` / `tests/release_liveness_54.rs`) and repository governance entrypoints and managed Dockerfile refreshed to Decapod `v0.201.0`.
+- Ships `v0.5.0` as a standalone Rust crate on crates.io (automated via `.github/workflows/publish-crates.yml` running `cargo publish --locked` on `v*` tags and `workflow_dispatch` with `permissions: contents: read` and `CARGO_REGISTRY_TOKEN`), as a standalone Rust binary (`cargo build --release` / `cargo install --path .`, `aarch64-apple-darwin` GitHub Release asset `pincher` + `pincher-v0.5.0-darwin-arm64.sha256`), and as a version-pinned, SHA-256-verified executable embedded inside Darkmatter (`internal/bundle/`). Public `README.md` prose explicitly reconciles the crate's compiled-in `decapod = "=0.199.0"` pin (`Cargo.toml` / `tests/release_liveness_54.rs`) against the repository's Decapod `v0.201.0` governance badge, entrypoints, and managed Dockerfile, while clearly scoping OS/container confinement to host and Decapod security policy rather than Rust library linkage alone.
 
 ## Data and Contracts
 - `pincher.host.v1` JSONL/SSE envelopes (`src/host_contract.rs`), `pincher.governed-run` v1.0.0 engine (`src/governed_run.rs`), `decapod.adapter-envelopes.v1` codecs & compatibility matrix (`src/adapter_envelopes.rs`), 11 shared host fixtures (`fixtures/host_contract_v1/`), 7 versioned Decapod control-plane envelope fixture suites (`fixtures/decapod_envelopes_v0_180_4/`), and 0600 user-scoped `~/.config/pincher/provider.json`.
@@ -122,7 +122,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `fab7f6d255bc6bcd6068b524337505a39584bbb6ab60ef2fb08b4e4a387f2ccb`
+- Repository signal fingerprint: `823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa`
 - Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (33 files), `tests/` (26 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

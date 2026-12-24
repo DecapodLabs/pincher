@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "116598268672eae3e0d259e7e8d485137484274d",
+    "accepted_commit": "e32c93701e5d2838c0a6581404e8757caf3b73d8",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -117,29 +117,29 @@
     }
   },
   "change": {
-    "id": "change_01MAKCB2F809RS4ZB52NEKZR63",
-    "base_commit": "116598268672eae3e0d259e7e8d485137484274d",
+    "id": "change_01MAKJMY1R4YT18NM3ER1W3SGH",
+    "base_commit": "e32c93701e5d2838c0a6581404e8757caf3b73d8",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-pincher-readme-align": {
-      "statement": "README.md opens with plain-English capabilities and quickstart commands before engine diagrams, accurately documents both shipped NativeDecapodControlPlane and ProcessDecapodControlPlane adapters with src/adapter_envelopes.rs, and reflects Decapod v0.201.0.",
-      "falsifier": "README retains stale unsupported-adapter claim or v0.171.0 badge, or decapod validate fails.",
-      "status": "supported",
+    "claim-pincher-readme-accuracy-63": {
+      "statement": "README.md accurately scopes Pincher mediation vs host/Decapod-policy OS/container confinement, explicitly reconciles the Cargo.toml decapod = '=0.199.0' crate pin against the v0.201.0 repository governance badge, and includes cargo build --release / cargo install --path . before pincher version --json.",
+      "falsifier": "README.md claims Rust library linkage enforces OS/host confinement, leaves the v0.201.0 badge vs =0.199.0 crate pin unexplained, omits Quick Start build/install instructions, or decapod validate fails.",
+      "status": "open",
       "proof_refs": [
-        "decapod validate"
+        "README.md"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "chk-pincher-1",
-      "summary": "Rewrite README.md capability-first front door, fix adapter accuracy and v0.201.0 badge, and refresh managed surfaces",
-      "input_digest": "sha256:8aed421569e71ac69e717be35e04466cdbc52eb110054f61c596aa24fc5246de"
+      "id": "chk-pincher-63-1",
+      "summary": "Refine README.md confinement honesty, crate pin vs repo governance reconciliation, and Quick Start build/install snippet with matching living specs",
+      "input_digest": "sha256:596f92da0bfbf8b91efae67bee9572540d4f26696ea31659e05f5f8d330f61ad"
     }
   ],
   "intents": {
-    "intent:change_01MAKCB2F809RS4ZB52NEKZR63": {
+    "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -149,14 +149,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
+      "id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Capability-first README uplift, adapter accuracy fix, and Decapod v0.201.0 badge",
-      "refined_intent": "Capability-first README uplift, adapter accuracy fix, and Decapod v0.201.0 badge",
+      "raw_intent": "Refine pincher README confinement accuracy, crate pin vs repo governance version clarity, and Quick Start build/install step",
+      "refined_intent": "Refine pincher README confinement accuracy, crate pin vs repo governance version clarity, and Quick Start build/install step",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -169,48 +169,86 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Capability-first README uplift, adapter accuracy fix, and Decapod v0.201.0 badge",
+      "intent": "Refine pincher README confinement accuracy, crate pin vs repo governance version clarity, and Quick Start build/install step",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Updated Deployment Topology in ARCHITECTURE.md to match refined README.md confinement scoping (host and Decapod security policy enforce OS/container confinement), Quick Start build/install snippet, and explicit reconciliation of Cargo.toml decapod = '=0.199.0' vs v0.201.0 repo governance.",
+          "reviewed_code_fingerprint": "823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa",
+          "reviewed_diff_fingerprint": "a5b65092d189353dcbf3956d23191cee9ad1c6fc973245d369d3ca648497f25c",
+          "spec_material_hash": "80c2916e91034899d7032bc3112848c074203bede1f1750cf2042968dee088a7"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Updated Release, Packaging & Governance Projection Baseline in INTERFACES.md to document the refined README.md Quick Start build/install commands, honest confinement boundary wording, and explicit crate-pin vs repo-governance version clarity.",
+          "reviewed_code_fingerprint": "823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa",
+          "reviewed_diff_fingerprint": "a5b65092d189353dcbf3956d23191cee9ad1c6fc973245d369d3ca648497f25c",
+          "spec_material_hash": "8b412183270b7ad8967bdf18f9b093bb691bd7354964eec34c20bbfed19f3006"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Reviewed OPERATIONS.md against final candidate diff: only README.md and living-spec documentation prose changed; operational runbooks, deployment checks, and maintenance procedures in OPERATIONS.md remain accurate and unchanged.",
+          "reviewed_code_fingerprint": "823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa",
+          "reviewed_diff_fingerprint": "a5b65092d189353dcbf3956d23191cee9ad1c6fc973245d369d3ca648497f25c",
+          "spec_material_hash": "e7587d86962b2088a49aa7a62826b524655a579d3420fa156096485846c1241e"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Reviewed SECURITY.md against final candidate diff: clarifying in README.md that OS/container confinement is enforced by host and Decapod security policy aligns documentation with existing SECURITY.md boundaries without changing any runtime security controls.",
+          "reviewed_code_fingerprint": "823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa",
+          "reviewed_diff_fingerprint": "a5b65092d189353dcbf3956d23191cee9ad1c6fc973245d369d3ca648497f25c",
+          "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Capability-first README uplift, adapter accuracy fix, and Decapod v0.201.0 badge",
+      "title": "Refine pincher README confinement accuracy, crate pin vs repo governance version clarity, and Quick Start build/install step",
       "todo_ids": [
-        "bugs_01makby81wp2118f"
+        "docs_01makjkp1gehsf1c"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798094506Z"
+      "updated_at": "1798101006Z"
     },
     "trajectory": {
       "active_boundaries": [
-        "Current claimed task and isolated work branch",
-        "Public repository hygiene; zero source-code or Cargo.toml/Cargo.lock pin drift"
+        "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:eda77efad57766373006027197381e02f40bfe7bcca13d550d3faff84ea07dda",
-      "checks": [],
-      "current_phase": "verify",
+      "artifact_hash": "sha256:a81df3e0a15e6f4053eff6114c25f97a61ca2eb18d11b9ba50e7a46cc0b1ed37",
+      "checks": [
+        {
+          "name": "readme_accuracy_and_confinement_honesty",
+          "status": "passed"
+        }
+      ],
+      "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
+            "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
+            "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAKCB2N2YQ4B724HRY00ATRM",
+            "detail": "trajectory:branch_01MAKJMY7QHQBAD68BMKE3QJAE",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
+            "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           }
@@ -219,29 +257,27 @@
         "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAKCB2N2YQ4B724HRY00ATRM": {
+          "branch_01MAKJMY7QHQBAD68BMKE3QJAE": {
             "evidence_only": true,
-            "id": "branch_01MAKCB2N2YQ4B724HRY00ATRM",
-            "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
+            "id": "branch_01MAKJMY7QHQBAD68BMKE3QJAE",
+            "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
             "steps": [
               {
-                "action": "verify",
+                "action": "trajectory.record",
                 "command": "decapod rpc --op specs.refresh",
                 "custody_event_id": "event:4",
                 "observations": [
                   "README.md",
                   "Cargo.toml",
-                  "src/adapter_envelopes.rs",
-                  "src/decapod/native.rs",
-                  "src/decapod/process.rs",
-                  "tests/release_liveness_54.rs",
                   "README.md",
                   ".decapod/managed/specs/INTENT.md",
                   ".decapod/managed/specs/ARCHITECTURE.md",
                   ".decapod/managed/specs/INTERFACES.md",
-                  "Verified pincher v0.5.0 ships NativeDecapodControlPlane and ProcessDecapodControlPlane with src/adapter_envelopes.rs and locked decapod_kernel =0.199.0"
+                  "Softened line 7 host-bypass overclaim, explicitly reconciled Cargo.toml decapod = '=0.199.0' crate pin vs v0.201.0 repo governance badge, and added cargo build --release / cargo install --path . before pincher version --json"
                 ],
-                "proof_refs": [],
+                "proof_refs": [
+                  "readme_accuracy_and_confinement_honesty"
+                ],
                 "scope": [
                   "root"
                 ],
@@ -258,17 +294,13 @@
       ],
       "destination": "pull request",
       "evidence": [
-        "Verified pincher v0.5.0 ships NativeDecapodControlPlane and ProcessDecapodControlPlane with src/adapter_envelopes.rs and locked decapod_kernel =0.199.0"
+        "Softened line 7 host-bypass overclaim, explicitly reconciled Cargo.toml decapod = '=0.199.0' crate pin vs v0.201.0 repo governance badge, and added cargo build --release / cargo install --path . before pincher version --json"
       ],
       "inspected_files": [
         "Cargo.toml",
-        "README.md",
-        "src/adapter_envelopes.rs",
-        "src/decapod/native.rs",
-        "src/decapod/process.rs",
-        "tests/release_liveness_54.rs"
+        "README.md"
       ],
-      "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
+      "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
       "modified_files": [
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
@@ -279,19 +311,12 @@
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
-        ".decapod/managed/",
-        ".decapod/managed/specs/",
-        "AGENTS.md",
-        "CLAUDE.md",
-        "CODEX.md",
-        "GEMINI.md",
-        "README.md",
         "root"
       ],
-      "run_id": "branch_01MAKCB2N2YQ4B724HRY00ATRM",
+      "run_id": "branch_01MAKJMY7QHQBAD68BMKE3QJAE",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "bugs_01makby81wp2118f",
+      "task_id": "docs_01makjkp1gehsf1c",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
