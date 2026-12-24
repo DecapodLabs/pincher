@@ -1,25 +1,48 @@
 # Pincher
 
-[![🦀 Decapod](https://img.shields.io/badge/🦀%20Decapod-v0.171.0-dc2626)](https://github.com/DecapodLabs/decapod)
+[![🦀 Decapod](https://img.shields.io/badge/🦀%20Decapod-v0.201.0-dc2626)](https://github.com/DecapodLabs/decapod)
 
-Pincher is a Rust library/runtime for one Decapod-governed inference and
-execution loop. It is not a TUI, chat application, provider launcher, or
-governance store.
+**Run Decapod-governed coding agent loops safely inside explicitly allowed repositories.**
 
-The ownership boundary is deliberate:
+Pincher turns a user's engineering intent into a confined, auditable execution loop. It builds bounded context, drives OpenAI-compatible or local loopback model inference, mediates file edits and shell tools inside isolated Git worktrees, and reconciles every run against Decapod's authoritative custody, validation, and proof receipts—without ever letting the model or host bypass Decapod governance.
+
+Pincher (`v0.5.0`) is a Rust library and standalone executable (`pincher`) designed to sit cleanly between a user-facing host and the governance kernel. It is not a TUI, chat application, or parallel governance database.
 
 | System | Owns |
 | --- | --- |
-| Amnion | Soft terminal UI/UX and host presentation |
-| Pincher | Governed run sequencing, provider port, typed state, and host events |
-| Decapod | Authoritative custody, context, approvals, validation, proof, and promotion |
+| **Amnion** / **Darkmatter** | User-facing terminal or spatial observatory UI and host presentation |
+| **Pincher** | Governed agent loop, model provider orchestration, confined tools, typed state, and `pincher.host.v1` events |
+| **Decapod** | Authoritative custody, context, approvals, validation, proofs, and promotion |
 
-## Governed-run v1
+## What Pincher Enables
 
-The public contract is `pincher.governed-run` version `1.0.0`. A host submits a
-`RunRequest` containing stable run, intent, correlation, idempotency, and
-explicit Decapod custody references. The `GovernedRunEngine` accepts a provider
-turn only after the control-plane port has confirmed all of these references:
+- **Unattended governed execution in allowed repos:** Submit an intent from the CLI (`pincher run`), an authenticated loopback HTTP+SSE server (`pincher serve`), Amnion, or Darkmatter. Pincher evaluates prompt safety, establishes Decapod task custody and worktree isolation, runs multi-turn inference and mediated tool calls, checkpoints edits, and validates candidates before reporting readiness.
+- **Native compiled-in and process CLI/RPC Decapod adapters:** Embeds `decapod_kernel` (`decapod = "=0.199.0"`) directly via `NativeDecapodControlPlane` / `NativeDecapodAdapter` so governed runs work with zero `decapod` binary on `PATH`, while shipping `ProcessDecapodControlPlane` / `ProcessDecapodAdapter` with structured CLI/RPC envelope codecs (`src/adapter_envelopes.rs`) for standalone `decapod` binary parity.
+- **Fail-closed safety and custody boundaries:** Read-only inquiries refuse all mutating tools; path-scope and expected-base constraints block stale or out-of-scope edits before inference; egress allowlists and PII/secret guards audit every tool call; and no provider output, exit code, or host event can fabricate approval, validation, or proof readiness.
+- **Deterministic host integration (`pincher.host.v1`):** Streams versioned, secret-redacted events and typed outcomes (`denied`, `pending`, `external_blocked`, `uncertain`, `autonomous_remediation`, `completed`) with idempotent retries, cooperative cancellation, active dispatch target bindings, and zero-transcript handoff packets.
+
+## Quick Start
+
+```bash
+# Inspect version and embedded Decapod kernel pin
+pincher version --json
+
+# Probe native or process Decapod control-plane compatibility for a repo
+pincher probe --repo /path/to/repo --transport native
+
+# Run a single governed intent (or read-only inquiry)
+pincher run --repo /path/to/repo --intent "Summarize the validation gates" --read-only --json
+
+# Start the authenticated loopback HTTP + SSE host server
+printf '%s' "$PINCHER_AUTH_TOKEN" | pincher serve \
+  --listen 127.0.0.1:7700 \
+  --auth-token-stdin \
+  --allowed-repo /path/to/repo
+```
+
+## Governed-Run Engine (`pincher.governed-run` v1.0.0)
+
+At the core of Pincher's execution model, a host submits a serializable `RunRequest` carrying stable run, intent, correlation, idempotency, and explicit Decapod custody references (never credentials or raw resolved context). `GovernedRunEngine<C, P, S>` admits a provider turn only after the `DecapodControlPlane` port confirms every prerequisite:
 
 ```text
 Prepared
@@ -34,18 +57,9 @@ Prepared
   -> Ready
 ```
 
-No provider output, local hash, host action, process exit, or Pincher event can
-create approval, validation, proof, or readiness. `Ready` requires both a
-successful Decapod validation evidence reference and a successful Decapod proof
-evidence reference. Interlocks and pending/denied approvals produce a typed
-`Blocked` outcome; custody, provider, validation, and proof failures produce a
-typed `Failed` outcome with remediation information. Either terminal outcome
-can be handed off without erasing its evidence.
+`Ready` requires both a successful Decapod validation evidence reference and a successful Decapod proof evidence reference bound to the exact candidate commit and tree. Interlocks and pending/denied approvals produce a typed `Blocked` outcome; custody, provider, validation, and proof failures produce a typed `Failed` outcome with remediation detail. Terminal outcomes can be handed off without erasing evidence.
 
 ### Minimal host request
-
-The request is serializable and contains references rather than credentials or
-raw resolved context:
 
 ```rust
 use pincher::governed_run::{
@@ -68,42 +82,25 @@ let request = RunRequest::v1(
 );
 ```
 
-`GovernedRunEngine<C, P, S>` takes three explicit ports:
+`GovernedRunEngine<C, P, S>` composes three explicit ports:
 
-- `DecapodControlPlane` returns custody, context, interlock/approval, validation,
-  and proof evidence from Decapod.
-- `ProviderTurn` receives only `GovernedInferenceRequest`, which already
-  contains successful custody and context evidence.
-- `EventSink` receives versioned envelopes with stable sequence numbers. The
-  core never prints events to stdout; `InMemoryEventSink` is provided for
-  deterministic tests.
+- **`DecapodControlPlane`**: Implemented by both compiled-in `NativeDecapodControlPlane` (`src/decapod/native.rs`) and standalone CLI/RPC `ProcessDecapodControlPlane` (`src/decapod/process.rs`), backed by fail-closed structured envelope codecs in `src/adapter_envelopes.rs` (`EnvelopeCompatibilityMatrix`, `EnvelopeAuditRecord`).
+- **`ProviderTurn`**: Receives only `GovernedInferenceRequest` after custody, context, and interlock checks pass.
+- **`EventSink`**: Receives versioned envelopes with monotonic sequence numbers (`InMemoryEventSink` for deterministic tests, persisted JSONL + SSE fan-out in `PincherRuntime`).
 
-The checked-in `tests/governed_run_contract.rs` supplies deterministic fake
-ports and proves the happy, blocked, and failed paths without credentials or a
-live provider. The current concrete Decapod CLI/RPC adapter remains explicitly
-unsupported until its actual structured envelopes are proven in the adapter
-conformance follow-up issue.
-
-## Deferred from v1
-
-This slice does not claim a real model provider, tool execution, patch
-application, multi-turn autonomy, multi-agent delegation, transport/daemon
-support, Pincher-owned governance persistence, recovery/replay, metrics, or
-promotion/merge behavior. Those boundaries are tracked as follow-up issues.
+Conformance is verified offline across `tests/governed_run_contract.rs`, `tests/adapter_envelope_conformance.rs`, and `tests/native_decapod_control_plane_12.rs` covering happy, blocked, failed, cancelled, and native-vs-process parity paths without live credentials.
 
 ## Development
 
 ```bash
 cargo fmt --check
 cargo test
-cargo clippy -- -D warnings
+cargo clippy --all-targets -- -D warnings
 decapod validate --refresh-specs
 decapod validate
 ```
 
-The repository is Decapod-managed. Implementations must run inside a claimed
-isolated Decapod workspace, and generated specs must be refreshed through
-Decapod rather than edited directly.
+The repository is Decapod-managed. Implementations run inside a claimed isolated Decapod workspace, and generated spec attestations are refreshed through `decapod rpc --op specs.refresh` or `decapod validate --refresh-specs`.
 
 ## License
 
