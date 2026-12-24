@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "704515c3ff2472599bd7eb2598431a6e3ee25928",
+    "accepted_commit": "116598268672eae3e0d259e7e8d485137484274d",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -117,84 +117,29 @@
     }
   },
   "change": {
-    "id": "change_01MAJDKN7W1S5N81RKAQ5DAF6X",
-    "base_commit": "704515c3ff2472599bd7eb2598431a6e3ee25928",
+    "id": "change_01MAKCB2F809RS4ZB52NEKZR63",
+    "base_commit": "116598268672eae3e0d259e7e8d485137484274d",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-60-consent-boundary": {
-      "statement": "Observation collection requires explicit scoped consent and immediate withdrawal emits a digest-bound ObservationConsentWithdrawalReceipt that invalidates cached projections and blocks subsequent ingestion and export across restarts.",
-      "falsifier": "Events ingest without active consent, expired consent admits events, or withdrawal allows subsequent ingestion/export or leaves stale projections valid.",
+    "claim-pincher-readme-align": {
+      "statement": "README.md opens with plain-English capabilities and quickstart commands before engine diagrams, accurately documents both shipped NativeDecapodControlPlane and ProcessDecapodControlPlane adapters with src/adapter_envelopes.rs, and reflects Decapod v0.201.0.",
+      "falsifier": "README retains stale unsupported-adapter claim or v0.171.0 badge, or decapod validate fails.",
       "status": "supported",
       "proof_refs": [
-        "tests/session_observation_60.rs::explicit_consent_gate_expiry_and_immediate_withdrawal_boundary_60"
-      ]
-    },
-    "claim-60-otel-adapter": {
-      "statement": "Opt-in GenAI OTel/OTLP import/export adapter defaults to metadata-only, strips raw prompts/transcripts/reasoning/args/headers and redacts secrets/PII at source, fails closed on denied destinations or malformed/authority-injected spans, and never double-counts on repeat import/export.",
-      "falsifier": "Sensitive fields or secrets leak into exported/persisted spans, denied or local-only destinations allow egress, authority-injected spans pass import, or repeat import/export double-counts.",
-      "status": "supported",
-      "proof_refs": [
-        "tests/session_observation_60.rs::otel_otlp_source_redaction_malformed_injected_spans_denied_destinations_and_non_double_counting_60"
-      ]
-    },
-    "claim-60-qualification-suite": {
-      "statement": "Synthetic real-host qualification test suite proves multi-harness observation (including externally launched), restart/account-switch dedup, meter truthfulness, billing separation, gap/backpressure accounting, repo isolation, OTLP security/interop, consent withdrawal, zero network in local-only mode, Amnion/Darkmatter projection consumption, and bounded overhead benchmark under decapod validate.",
-      "falsifier": "Any qualification test fails, cargo-fmt/cargo-clippy/cargo-test fails, or decapod validate reports publication_ready=false.",
-      "status": "supported",
-      "proof_refs": [
-        "decapod validate",
-        "tests/session_observation_60.rs"
-      ]
-    },
-    "claim-60-session-obs": {
-      "statement": "Portable bounded session observation normalizes Pincher and externally launched harnesses with stable (session_id, source_event_id) dedup across restarts, explicit unbound/unknown governance linkage, gap detection, bounded ring backpressure, and zero idle polling.",
-      "falsifier": "Duplicate or restarted event double-counts, unbound observation fabricates custody/readiness, unbounded buffer fails to account dropped_events, or idle polling spawns background tasks.",
-      "status": "supported",
-      "proof_refs": [
-        "tests/session_observation_60.rs::host_restart_and_account_switch_dedup_and_corrections_60",
-        "tests/session_observation_60.rs::multi_harness_including_external_without_manual_lifecycle_commands_60",
-        "tests/session_observation_60.rs::out_of_order_late_duplicate_dropped_events_and_ring_backpressure_60"
-      ]
-    },
-    "claim-60-truthful-meters": {
-      "statement": "ResourceMeterReceipt extends MeteredValue with Estimated and explicit BillingBasis separation (IncludedOrBundled, MeteredApi, IllustrativeListEquivalent, Unknown), preserving exact integer accounting, cache_write/compaction dimensions, account attribution, and never conflating unknown with zero or bundled with metered spend.",
-      "falsifier": "Unknown coerces to zero, Estimated masquerades as Observed, bundled or illustrative cost records as metered API spend, or account attribution claims spending authority.",
-      "status": "supported",
-      "proof_refs": [
-        "tests/metering_and_data_guards_42.rs",
-        "tests/session_observation_60.rs::truthful_metering_unknown_vs_zero_estimated_vs_observed_and_billing_separation_60"
+        "decapod validate"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "ckpt-pincher-60-01",
-      "summary": "Implement DecapodLabs/pincher#60: portable bounded multi-harness session observation, truthful resource receipts, consent withdrawal receipts, opt-in metadata-only GenAI OTLP adapter, and synthetic real-host qualification suite",
-      "input_digest": "sha256:4977c5b4fd3794ef0c0b9dab240b0496dfc5a53c57df7ac8644d406b026371be",
-      "proof_refs": [
-        "tests/session_observation_60.rs"
-      ]
-    },
-    {
-      "id": "ckpt-pincher-60-02",
-      "summary": "Resolve clippy -D warnings findings across governed_run, session_observation, and session_observation_60 tests and refresh living spec reviews (#60)",
-      "input_digest": "sha256:2e87392730ccd347bce1afeceb0d9b4fddc8fe527305d41feb53924b418ff6fa",
-      "proof_refs": [
-        "tests/session_observation_60.rs"
-      ]
-    },
-    {
-      "id": "ckpt-pincher-60-03",
-      "summary": "Pin CI Decapod installation to AGENTS.md decapod-release with SHA-256 verification and reconcile reviewed_sources_digest (#60)",
-      "input_digest": "sha256:9f199ff1e2469e6747ef2a0005dedb717f28602863cc45a0548d5dd948da7435",
-      "proof_refs": [
-        ".github/workflows/decapod-validate.yml"
-      ]
+      "id": "chk-pincher-1",
+      "summary": "Rewrite README.md capability-first front door, fix adapter accuracy and v0.201.0 badge, and refresh managed surfaces",
+      "input_digest": "sha256:8aed421569e71ac69e717be35e04466cdbc52eb110054f61c596aa24fc5246de"
     }
   ],
   "intents": {
-    "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X": {
+    "intent:change_01MAKCB2F809RS4ZB52NEKZR63": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -204,14 +149,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
+      "id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Portable bounded agent session observation and truthful resource receipts (#60)",
-      "refined_intent": "Portable bounded agent session observation and truthful resource receipts (#60)",
+      "raw_intent": "Capability-first README uplift, adapter accuracy fix, and Decapod v0.201.0 badge",
+      "refined_intent": "Capability-first README uplift, adapter accuracy fix, and Decapod v0.201.0 badge",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -224,190 +169,83 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Portable bounded agent session observation and truthful resource receipts (#60)",
+      "intent": "Capability-first README uplift, adapter accuracy fix, and Decapod v0.201.0 badge",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
       "schema_version": "1.1.0",
-      "spec_reviews": [
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Verified architecture spec remains aligned after pinning CI Decapod installation to AGENTS.md decapod-release (#60).",
-          "reviewed_code_fingerprint": "d0337b87561295ec4eb9e4ba82a51391c8f68557e38e83c0b01f00c627bf4ba5",
-          "reviewed_diff_fingerprint": "b81df3f2a716414c7fde66953f400e0599bf81a20fa28cfad4c3cc986b6be0e7",
-          "spec_material_hash": "50edc691437966f776d40df7d0d39ac227cb7a1ae3b8dc9e708af2a0130d1ac5"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Verified interfaces spec remains aligned after pinning CI Decapod installation and reconciling reviewed_sources_digest (#60).",
-          "reviewed_code_fingerprint": "d0337b87561295ec4eb9e4ba82a51391c8f68557e38e83c0b01f00c627bf4ba5",
-          "reviewed_diff_fingerprint": "b81df3f2a716414c7fde66953f400e0599bf81a20fa28cfad4c3cc986b6be0e7",
-          "spec_material_hash": "1643e9d6e92c27f8b3b076cf7c418778406d5214a0d147663902c8ca3ec1dfcb"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented deterministic release-bound Decapod GitHub Release download, sha256sum -c verification, and decapod system version check in .github/workflows/decapod-validate.yml (#60).",
-          "reviewed_code_fingerprint": "d0337b87561295ec4eb9e4ba82a51391c8f68557e38e83c0b01f00c627bf4ba5",
-          "reviewed_diff_fingerprint": "b81df3f2a716414c7fde66953f400e0599bf81a20fa28cfad4c3cc986b6be0e7",
-          "spec_material_hash": "e7587d86962b2088a49aa7a62826b524655a579d3420fa156096485846c1241e"
-        },
-        {
-          "disposition": "updated",
-          "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Verified security spec remains aligned after hardening CI Decapod download with exact release pin and SHA-256 verification (#60).",
-          "reviewed_code_fingerprint": "d0337b87561295ec4eb9e4ba82a51391c8f68557e38e83c0b01f00c627bf4ba5",
-          "reviewed_diff_fingerprint": "b81df3f2a716414c7fde66953f400e0599bf81a20fa28cfad4c3cc986b6be0e7",
-          "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
-        }
-      ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Portable bounded agent session observation and truthful resource receipts (#60)",
+      "title": "Capability-first README uplift, adapter accuracy fix, and Decapod v0.201.0 badge",
       "todo_ids": [
-        "code_01majdjyrfnteya0"
+        "bugs_01makby81wp2118f"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798074834Z"
+      "updated_at": "1798094506Z"
     },
     "trajectory": {
       "active_boundaries": [
-        "Current claimed task and isolated work branch"
+        "Current claimed task and isolated work branch",
+        "Public repository hygiene; zero source-code or Cargo.toml/Cargo.lock pin drift"
       ],
-      "artifact_hash": "sha256:5fe1a12e23004b0d9be9ae86f2b3cf35b8f6364321dbb9e38f4d04b5cb4479e0",
-      "checks": [
-        {
-          "name": "cargo-clippy",
-          "status": "passed"
-        },
-        {
-          "name": "session_observation_60",
-          "status": "passed"
-        }
-      ],
-      "current_phase": "verification",
+      "artifact_hash": "sha256:eda77efad57766373006027197381e02f40bfe7bcca13d550d3faff84ea07dda",
+      "checks": [],
+      "current_phase": "verify",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
+            "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
+            "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAJDKNCG948M0BA7RY25ZPW6",
+            "detail": "trajectory:branch_01MAKCB2N2YQ4B724HRY00ATRM",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
+            "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
             "kind": "trajectory_step_recorded",
             "sequence": 4
-          },
-          {
-            "detail": "trajectory:branch_01MAJDKNCG948M0BA7RY25ZPW6",
-            "event_id": "event:5",
-            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
-            "kind": "trajectory_step_recorded",
-            "sequence": 5
-          },
-          {
-            "detail": "trajectory:branch_01MAJDKNCG948M0BA7RY25ZPW6",
-            "event_id": "event:6",
-            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
-            "kind": "trajectory_step_recorded",
-            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 6,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAJDKNCG948M0BA7RY25ZPW6": {
+          "branch_01MAKCB2N2YQ4B724HRY00ATRM": {
             "evidence_only": true,
-            "id": "branch_01MAJDKNCG948M0BA7RY25ZPW6",
-            "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
+            "id": "branch_01MAKCB2N2YQ4B724HRY00ATRM",
+            "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
             "steps": [
               {
-                "action": "verification",
-                "command": "cargo test --test session_observation_60 -- --nocapture",
+                "action": "verify",
+                "command": "decapod rpc --op specs.refresh",
                 "custody_event_id": "event:4",
                 "observations": [
-                  "src/governed_run.rs",
-                  "src/host_contract.rs",
-                  "src/orchestration.rs",
-                  "src/tools.rs",
-                  "src/server.rs",
-                  "src/formal_benchmark.rs",
-                  "src/runtime.rs",
-                  "src/lib.rs",
-                  "src/session_observation.rs",
-                  "src/governed_run.rs",
-                  "src/host_contract.rs",
-                  "src/server.rs",
-                  "src/formal_benchmark.rs",
-                  "src/orchestration.rs",
-                  "src/runtime.rs",
-                  "src/lib.rs",
-                  "tests/session_observation_60.rs",
-                  "tests/decision_recovery.rs",
+                  "README.md",
+                  "Cargo.toml",
+                  "src/adapter_envelopes.rs",
+                  "src/decapod/native.rs",
+                  "src/decapod/process.rs",
+                  "tests/release_liveness_54.rs",
+                  "README.md",
                   ".decapod/managed/specs/INTENT.md",
                   ".decapod/managed/specs/ARCHITECTURE.md",
                   ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/SECURITY.md",
-                  ".decapod/managed/specs/VALIDATION.md",
-                  "9/9 qualification tests passed in 0.11s; benchmark: 1000 events ingested in 105ms, projected in 2ms (total 107ms), retained=512, dropped=488"
-                ],
-                "proof_refs": [
-                  "session_observation_60"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              },
-              {
-                "action": "verification",
-                "command": "cargo clippy --all-targets -- -D warnings",
-                "custody_event_id": "event:5",
-                "observations": [
-                  "src/governed_run.rs",
-                  "src/session_observation.rs",
-                  "tests/session_observation_60.rs",
-                  "Resolved all 7 clippy warnings (derivable Default on ResourceAccountAttribution, struct init with default, boxed audit_receipt in OtelAdapterError::Denied, collapsible match); cargo clippy --all-targets -- -D warnings passed with 0 warnings."
-                ],
-                "proof_refs": [
-                  "cargo-clippy"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 5,
-                "validation_findings": []
-              },
-              {
-                "action": "verification",
-                "custody_event_id": "event:6",
-                "observations": [
-                  ".github/workflows/decapod-validate.yml",
-                  ".decapod/config.toml",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  "Pinned .github/workflows/decapod-validate.yml Decapod installation to AGENTS.md decapod-release (0.200.0) via GitHub Release tarball + sha256sum -c + decapod system version verification and reconciled reviewed_sources_digest in .decapod/config.toml without weakening any required proof command."
+                  "Verified pincher v0.5.0 ships NativeDecapodControlPlane and ProcessDecapodControlPlane with src/adapter_envelopes.rs and locked decapod_kernel =0.199.0"
                 ],
                 "proof_refs": [],
                 "scope": [
                   "root"
                 ],
-                "sequence": 6,
+                "sequence": 4,
                 "validation_findings": []
               }
             ]
@@ -415,56 +253,45 @@
         }
       },
       "declared_commands": [
-        "cargo clippy --all-targets -- -D warnings",
-        "cargo test --test session_observation_60 -- --nocapture"
+        "decapod rpc --op specs.refresh",
+        "decapod validate --format json"
       ],
       "destination": "pull request",
       "evidence": [
-        "9/9 qualification tests passed in 0.11s; benchmark: 1000 events ingested in 105ms, projected in 2ms (total 107ms), retained=512, dropped=488",
-        "Pinned .github/workflows/decapod-validate.yml Decapod installation to AGENTS.md decapod-release (0.200.0) via GitHub Release tarball + sha256sum -c + decapod system version verification and reconciled reviewed_sources_digest in .decapod/config.toml without weakening any required proof command.",
-        "Resolved all 7 clippy warnings (derivable Default on ResourceAccountAttribution, struct init with default, boxed audit_receipt in OtelAdapterError::Denied, collapsible match); cargo clippy --all-targets -- -D warnings passed with 0 warnings."
+        "Verified pincher v0.5.0 ships NativeDecapodControlPlane and ProcessDecapodControlPlane with src/adapter_envelopes.rs and locked decapod_kernel =0.199.0"
       ],
       "inspected_files": [
-        "src/formal_benchmark.rs",
-        "src/governed_run.rs",
-        "src/host_contract.rs",
-        "src/lib.rs",
-        "src/orchestration.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "src/tools.rs"
+        "Cargo.toml",
+        "README.md",
+        "src/adapter_envelopes.rs",
+        "src/decapod/native.rs",
+        "src/decapod/process.rs",
+        "tests/release_liveness_54.rs"
       ],
-      "intent_id": "intent:change_01MAJDKN7W1S5N81RKAQ5DAF6X",
+      "intent_id": "intent:change_01MAKCB2F809RS4ZB52NEKZR63",
       "modified_files": [
-        ".decapod/config.toml",
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/OPERATIONS.md",
-        ".decapod/managed/specs/SECURITY.md",
-        ".decapod/managed/specs/VALIDATION.md",
-        ".github/workflows/decapod-validate.yml",
-        "src/formal_benchmark.rs",
-        "src/governed_run.rs",
-        "src/host_contract.rs",
-        "src/lib.rs",
-        "src/orchestration.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "src/session_observation.rs",
-        "tests/decision_recovery.rs",
-        "tests/session_observation_60.rs"
+        "README.md"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
+        ".decapod/managed/",
+        ".decapod/managed/specs/",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "CODEX.md",
+        "GEMINI.md",
+        "README.md",
         "root"
       ],
-      "run_id": "branch_01MAJDKNCG948M0BA7RY25ZPW6",
+      "run_id": "branch_01MAKCB2N2YQ4B724HRY00ATRM",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01majdjyrfnteya0",
+      "task_id": "bugs_01makby81wp2118f",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
