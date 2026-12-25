@@ -1,7 +1,7 @@
 {
   "schema_version": "1.1.0",
   "template_version": "scaffold-v5",
-  "generated_at": "1798227674Z",
+  "generated_at": "1798230827Z",
   "repo_signal_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
   "declared_capabilities": [
     "agent-loop",
@@ -15,7 +15,7 @@
     "typed-event-emission"
   ],
   "capability_definition_version": "1.0.0",
-  "config_input_hash": "e1e850f2fd9be3cc2f19ee2de1530eb167db0d227bbd82000378c727cda2fd6f",
+  "config_input_hash": "e601cd84bbe2685f481f5ec23fb7477a78ce837f9043aa2c1b31c554f286b653",
   "spec_input_hash": "53f5fc25e602fceb6016c5dd9bcccae944c8e698d5c8eadc7bad9a8cb1d8503d",
   "decapod_release": "0.201.2",
   "entrypoints": [

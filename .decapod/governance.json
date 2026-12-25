@@ -190,6 +190,14 @@
       "proof_refs": [
         ".decapod/config.toml"
       ]
+    },
+    {
+      "id": "chk_release_cascade_manifest",
+      "summary": "Refresh .decapod/managed/.manifest.json config_input_hash after digest reconciliation",
+      "input_digest": "sha256:1b9c2941a2e1abfc4370d78ad38b71861588495c6ef751ac66b861918c1d3f28",
+      "proof_refs": [
+        ".decapod/managed/.manifest.json"
+      ]
     }
   ],
   "intents": {
