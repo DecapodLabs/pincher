@@ -198,6 +198,15 @@
       "proof_refs": [
         ".decapod/managed/.manifest.json"
       ]
+    },
+    {
+      "id": "chk_release_cascade_final",
+      "summary": "Re-record all 4 spec reviews and trajectory proof for final release-cascade diff",
+      "input_digest": "sha256:4a47e4b742f719f3d5a71329c71e386638a7cc47458b93fef0bd4e89218affdb",
+      "proof_refs": [
+        "scripts/test_cascade_upgrade_deps.py",
+        "tests/release_liveness_54.rs"
+      ]
     }
   ],
   "intents": {
@@ -241,33 +250,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented automated release-plz cuts, macOS Apple Silicon binary asset build/upload, cross-repo cascade dispatch to darkmatter and homebrew-tap, and Tier-2 decapod dependency cascade receiver in Deployment Topology and Risks.",
+          "reason": "Re-reviewed after proof contract digest reconciliation: Deployment Topology and Risks accurately document release-plz cuts, macos-15 pincher/sha256 assets, emit-release-cascade dispatches, and Tier-2 decapod cascade upgrades.",
           "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
-          "reviewed_diff_fingerprint": "895d2c3f1b62e064eb0af490e4d6eecda8512a2504dd1614ca5a307bdca8d0df",
+          "reviewed_diff_fingerprint": "9a43414ddbf42a547032eac2bd438d8c7493fc37f26cf9cf31f9b7b48d408f21",
           "spec_material_hash": "12737630641d5b5db2d873e8df3650137358ba88208bafae2ffba6d621d87fb3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented release.toml/release.yml asset and decapodlabs.release_cascade.v1 dispatch contracts, scripts/cascade-upgrade-deps.py CLI and exit codes, cascade-upgrade.yml PR contract, and decapod-validate.yml immutable release_only diff classifier.",
+          "reason": "Re-reviewed after proof contract digest reconciliation: Release/Cascade, scripts/cascade-upgrade-deps.py CLI, and decapod-validate.yml release_only classifier interfaces match final commit diff.",
           "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
-          "reviewed_diff_fingerprint": "895d2c3f1b62e064eb0af490e4d6eecda8512a2504dd1614ca5a307bdca8d0df",
+          "reviewed_diff_fingerprint": "9a43414ddbf42a547032eac2bd438d8c7493fc37f26cf9cf31f9b7b48d408f21",
           "spec_material_hash": "00ccff46c6a0f0b720bf4eecfb5ab2b6df99cb8f099a77527d30a3c4500a1c27"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented automated release-plz, macos-15 release asset builds, cascade dispatch/receiver operations, release_only CI validation handling, and updated .decapod/config.toml source_coverage.",
+          "reason": "Re-reviewed after proof contract digest reconciliation: Build, release, cascade-upgrade, CI validation, and source_coverage operations match final commit diff.",
           "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
-          "reviewed_diff_fingerprint": "895d2c3f1b62e064eb0af490e4d6eecda8512a2504dd1614ca5a307bdca8d0df",
+          "reviewed_diff_fingerprint": "9a43414ddbf42a547032eac2bd438d8c7493fc37f26cf9cf31f9b7b48d408f21",
           "spec_material_hash": "771a41c7cf5a5146e5c0bab20911388c240dad5c84766633852ad2c4e9057d77"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented zero-trust upstream verification in scripts/cascade-upgrade-deps.py, workflow env-bound expression injection safety, scoped GitHub App token fallback, and fail-closed immutable git-diff release_only classification.",
+          "reason": "Re-reviewed after proof contract digest reconciliation: zero-trust upstream verification, workflow env-binding injection safety, scoped App tokens, and immutable release_only classification match final commit diff.",
           "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
-          "reviewed_diff_fingerprint": "895d2c3f1b62e064eb0af490e4d6eecda8512a2504dd1614ca5a307bdca8d0df",
+          "reviewed_diff_fingerprint": "9a43414ddbf42a547032eac2bd438d8c7493fc37f26cf9cf31f9b7b48d408f21",
           "spec_material_hash": "1a1963f2615b853607787b5cad45183a2d044d23047a0a461128455377c1cd3d"
         }
       ],
@@ -279,13 +288,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798230598Z"
+      "updated_at": "1798234313Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:5494eefef4edbb98dd03232be78d4edd797c07db985ffae16815caaa498dee1a",
+      "artifact_hash": "sha256:e3ee71d9159e40801411be6217326cd7da772bc5514d99abeb2e1dc4d4f79252",
       "checks": [
         {
           "name": "cargo-clippy",
@@ -293,6 +302,10 @@
         },
         {
           "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-test-locked",
           "status": "passed"
         },
         {
@@ -343,10 +356,17 @@
             "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
             "kind": "trajectory_step_recorded",
             "sequence": 6
+          },
+          {
+            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
+            "event_id": "event:7",
+            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+            "kind": "trajectory_step_recorded",
+            "sequence": 7
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 6,
+        "next_sequence": 7,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MAQAQVQKG65W6QH80T88N915": {
@@ -439,6 +459,21 @@
                 ],
                 "sequence": 6,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:7",
+                "observations": [
+                  "cargo test --locked passed 181 tests (0 failed, 4 ignored across 29 suites); python3 unittest passed 13/13; ruby YAML lint passed on all 3 workflows."
+                ],
+                "proof_refs": [
+                  "cargo-test-locked"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 7,
+                "validation_findings": []
               }
             ]
           }
@@ -446,7 +481,9 @@
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [],
+      "evidence": [
+        "cargo test --locked passed 181 tests (0 failed, 4 ignored across 29 suites); python3 unittest passed 13/13; ruby YAML lint passed on all 3 workflows."
+      ],
       "inspected_files": [
         ".decapod/config.toml",
         ".github/workflows/decapod-validate.yml",
