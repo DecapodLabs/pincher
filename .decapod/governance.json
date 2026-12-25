@@ -207,6 +207,15 @@
         "scripts/test_cascade_upgrade_deps.py",
         "tests/release_liveness_54.rs"
       ]
+    },
+    {
+      "id": "chk_merge_origin_main_371b1d9",
+      "summary": "Merge origin/main (PR #66) and reconcile living specs, manifest, governance, and 4 canonical spec reviews",
+      "input_digest": "sha256:4e71b5c850f9450f3a5fecbb348b57a6bafac6e787d0a562be0a8be302c3c638",
+      "proof_refs": [
+        "scripts/test_cascade_upgrade_deps.py",
+        "tests/release_liveness_54.rs"
+      ]
     }
   ],
   "intents": {
@@ -250,33 +259,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Re-reviewed after proof contract digest reconciliation: Deployment Topology and Risks accurately document release-plz cuts, macos-15 pincher/sha256 assets, emit-release-cascade dispatches, and Tier-2 decapod cascade upgrades.",
-          "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
-          "reviewed_diff_fingerprint": "9a43414ddbf42a547032eac2bd438d8c7493fc37f26cf9cf31f9b7b48d408f21",
-          "spec_material_hash": "12737630641d5b5db2d873e8df3650137358ba88208bafae2ffba6d621d87fb3"
+          "reason": "Re-reviewed after merging origin/main (PR #66): preserves PR #66 CLI presentation docs alongside release-plz cuts, macos-15 release assets, cross-repo cascade dispatch, and Tier-2 decapod cascade receiver.",
+          "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
+          "reviewed_diff_fingerprint": "149b2c518e1158d0008621e4d9999cf821f232e8602d5a4419ac3419360e4bbb",
+          "spec_material_hash": "1acdf263a67fd6f28eac0c5fcf4b515de6d4ffc7d722c4f869568c7dfeb56c1f"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Re-reviewed after proof contract digest reconciliation: Release/Cascade, scripts/cascade-upgrade-deps.py CLI, and decapod-validate.yml release_only classifier interfaces match final commit diff.",
-          "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
-          "reviewed_diff_fingerprint": "9a43414ddbf42a547032eac2bd438d8c7493fc37f26cf9cf31f9b7b48d408f21",
-          "spec_material_hash": "00ccff46c6a0f0b720bf4eecfb5ab2b6df99cb8f099a77527d30a3c4500a1c27"
+          "reason": "Re-reviewed after merging origin/main (PR #66): preserves PR #66 CLI human surface contract alongside release.yml/decapodlabs.release_cascade.v1, scripts/cascade-upgrade-deps.py, and decapod-validate.yml release_only classifier.",
+          "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
+          "reviewed_diff_fingerprint": "149b2c518e1158d0008621e4d9999cf821f232e8602d5a4419ac3419360e4bbb",
+          "spec_material_hash": "a73d54981bdc81caed7a3330aa45407f68f6480c43588ebd21a78f82fd3cec74"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Re-reviewed after proof contract digest reconciliation: Build, release, cascade-upgrade, CI validation, and source_coverage operations match final commit diff.",
-          "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
-          "reviewed_diff_fingerprint": "9a43414ddbf42a547032eac2bd438d8c7493fc37f26cf9cf31f9b7b48d408f21",
+          "reason": "Re-reviewed after merging origin/main (PR #66): reflects regenerated codebase attestation and release/cascade/CI operational contracts.",
+          "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
+          "reviewed_diff_fingerprint": "149b2c518e1158d0008621e4d9999cf821f232e8602d5a4419ac3419360e4bbb",
           "spec_material_hash": "771a41c7cf5a5146e5c0bab20911388c240dad5c84766633852ad2c4e9057d77"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Re-reviewed after proof contract digest reconciliation: zero-trust upstream verification, workflow env-binding injection safety, scoped App tokens, and immutable release_only classification match final commit diff.",
-          "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
-          "reviewed_diff_fingerprint": "9a43414ddbf42a547032eac2bd438d8c7493fc37f26cf9cf31f9b7b48d408f21",
+          "reason": "Re-reviewed after merging origin/main (PR #66): reflects regenerated codebase attestation and zero-trust cascade, env-bound workflow safety, and immutable release_only diff classification.",
+          "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
+          "reviewed_diff_fingerprint": "149b2c518e1158d0008621e4d9999cf821f232e8602d5a4419ac3419360e4bbb",
           "spec_material_hash": "1a1963f2615b853607787b5cad45183a2d044d23047a0a461128455377c1cd3d"
         }
       ],
@@ -288,7 +297,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798234313Z"
+      "updated_at": "1798238820Z"
     },
     "trajectory": {
       "active_boundaries": [
