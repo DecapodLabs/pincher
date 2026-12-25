@@ -220,33 +220,46 @@ fn errors_use_clean_pincher_prefix_without_redundant_error_framing() {
 }
 
 #[cfg(unix)]
+struct ChildGuard(std::process::Child);
+
+#[cfg(unix)]
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn serve_emits_refined_readiness_card_on_stderr_and_never_leaks_token() {
     let canary_token = "pincher-test-canary-secret-token-9876543210";
-    let mut child = Command::new(pincher_bin())
-        .args([
-            "serve",
-            "--listen",
-            "127.0.0.1:0",
-            "--auth-token-stdin",
-            "--agent-id",
-            "test-serve-agent",
-        ])
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn pincher serve");
+    let mut child = ChildGuard(
+        Command::new(pincher_bin())
+            .args([
+                "serve",
+                "--listen",
+                "127.0.0.1:0",
+                "--auth-token-stdin",
+                "--agent-id",
+                "test-serve-agent",
+            ])
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn pincher serve"),
+    );
 
     {
-        let mut stdin = child.stdin.take().expect("child stdin");
+        let mut stdin = child.0.stdin.take().expect("child stdin");
         stdin
             .write_all(canary_token.as_bytes())
             .expect("write bearer token");
     }
 
-    let mut stderr_pipe = child.stderr.take().expect("child stderr");
+    let mut stderr_pipe = child.0.stderr.take().expect("child stderr");
     let mut stderr_buf = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut chunk = [0u8; 512];
@@ -271,13 +284,14 @@ fn serve_emits_refined_readiness_card_on_stderr_and_never_leaks_token() {
         );
     }
 
-    let kill_status = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
+    // Use POSIX `sh` builtin `kill` so restricted CI PATHs without `/bin/kill` succeed cleanly.
+    let kill_status = Command::new("sh")
+        .args(["-c", &format!("kill -TERM {}", child.0.id())])
         .status()
-        .expect("send SIGTERM");
-    assert!(kill_status.success());
+        .expect("send SIGTERM via sh builtin");
+    assert!(kill_status.success(), "sh kill -TERM failed");
 
-    let status = child.wait().expect("wait for graceful shutdown");
+    let status = child.0.wait().expect("wait for graceful shutdown");
     assert!(
         status.success(),
         "pincher serve did not exit cleanly on SIGTERM"
@@ -285,6 +299,7 @@ fn serve_emits_refined_readiness_card_on_stderr_and_never_leaks_token() {
 
     let mut stdout_buf = Vec::new();
     child
+        .0
         .stdout
         .take()
         .expect("child stdout")

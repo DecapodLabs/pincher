@@ -161,6 +161,14 @@
         "src/main.rs",
         "tests/cli_human_surface.rs"
       ]
+    },
+    {
+      "id": "chk-pincher-cli-serve-test-path-fix",
+      "summary": "Harden cli_human_surface serve test for restricted CI PATH via POSIX sh kill builtin and RAII ChildGuard.",
+      "input_digest": "sha256:9f4ee826cd466e062319855f437839faf1f492283b38d4bb3d94fa84fdcc1a10",
+      "proof_refs": [
+        "tests/cli_human_surface.rs"
+      ]
     }
   ],
   "intents": {
@@ -211,33 +219,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented src/cli_fmt.rs isolation for non-JSON human CLI presentation, post-bind serve_on_listener stderr readiness summary, TTY/NO_COLOR detection, and terminal escape sanitization.",
-          "reviewed_code_fingerprint": "09837fa0357b3d72948270d6c9131e850e95b54c721a6c83e3ba9c80c60647e6",
-          "reviewed_diff_fingerprint": "1c82d7015631710c4a6b50fc6c0623a5d67b8adc959e98c0105d526c05b11bc2",
+          "reason": "Refreshed fingerprint after hardening tests/cli_human_surface.rs to send SIGTERM via POSIX sh builtin with RAII ChildGuard reaping under restricted CI PATH.",
+          "reviewed_code_fingerprint": "c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53",
+          "reviewed_diff_fingerprint": "fb37b905a1524d9950bddd8af63f77b81c91d39a9affe447987c090f373d875b",
           "spec_material_hash": "c77b1b979ed2e6febd732ac494b503964f4d21b3b36ed8bde864b188a3ebb883"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented elevated human-facing CLI surface (src/main.rs + src/cli_fmt.rs) and strict preservation of all JSON/JSONL/HTTP/SSE machine contracts, flags, exit codes, active_target.compact_label, and truthful AuthorityStatus display.",
-          "reviewed_code_fingerprint": "09837fa0357b3d72948270d6c9131e850e95b54c721a6c83e3ba9c80c60647e6",
-          "reviewed_diff_fingerprint": "1c82d7015631710c4a6b50fc6c0623a5d67b8adc959e98c0105d526c05b11bc2",
+          "reason": "Refreshed fingerprint after hardening tests/cli_human_surface.rs; CLI contracts unchanged.",
+          "reviewed_code_fingerprint": "c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53",
+          "reviewed_diff_fingerprint": "fb37b905a1524d9950bddd8af63f77b81c91d39a9affe447987c090f373d875b",
           "spec_material_hash": "fa941a4d6eb0b8b5b89c938790f8218f4de78785e131f94db0278e9cdf6d742c"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Only generated codebase attestation fingerprint refreshed; no operational runbook or deployment topology changes.",
-          "reviewed_code_fingerprint": "09837fa0357b3d72948270d6c9131e850e95b54c721a6c83e3ba9c80c60647e6",
-          "reviewed_diff_fingerprint": "1c82d7015631710c4a6b50fc6c0623a5d67b8adc959e98c0105d526c05b11bc2",
+          "reason": "Only generated codebase attestation fingerprint refreshed after test harness hardening.",
+          "reviewed_code_fingerprint": "c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53",
+          "reviewed_diff_fingerprint": "fb37b905a1524d9950bddd8af63f77b81c91d39a9affe447987c090f373d875b",
           "spec_material_hash": "7ac8a447d648d2c0db4dc7362b581b61d38e4dbc5102c7ccff20355052b6b97d"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Only generated codebase attestation fingerprint refreshed; bearer tokens remain stdin-only and error diagnostics enforce secret redaction and ANSI control-sequence sanitization without altering security posture.",
-          "reviewed_code_fingerprint": "09837fa0357b3d72948270d6c9131e850e95b54c721a6c83e3ba9c80c60647e6",
-          "reviewed_diff_fingerprint": "1c82d7015631710c4a6b50fc6c0623a5d67b8adc959e98c0105d526c05b11bc2",
+          "reason": "Only generated codebase attestation fingerprint refreshed after test harness hardening.",
+          "reviewed_code_fingerprint": "c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53",
+          "reviewed_diff_fingerprint": "fb37b905a1524d9950bddd8af63f77b81c91d39a9affe447987c090f373d875b",
           "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
         }
       ],
@@ -249,13 +257,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798231036Z"
+      "updated_at": "1798233191Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:9912bd45585160497d4a0f0ced5d584509df2885b7ebb1172ec8b8827b26e5b8",
+      "artifact_hash": "sha256:a1695dc7a51c692d60452c2fc19ad46232f443b2a0a5431e999991df77b2bd46",
       "checks": [
         {
           "name": "cargo-clippy",
@@ -298,10 +306,17 @@
             "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
             "kind": "trajectory_step_recorded",
             "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MAQBH7CXKQDXKKCC1RXXCQZ4",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 6,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MAQBH7CXKQDXKKCC1RXXCQZ4": {
@@ -356,6 +371,26 @@
                 ],
                 "sequence": 5,
                 "validation_findings": []
+              },
+              {
+                "action": "verify",
+                "custody_event_id": "event:6",
+                "observations": [
+                  "tests/cli_human_surface.rs",
+                  "Fixed tests/cli_human_surface.rs to use POSIX sh builtin kill instead of external kill binary missing on restricted cargo-test PATH, plus RAII ChildGuard reaping."
+                ],
+                "proof_refs": [
+                  "cargo-fmt"
+                ],
+                "scope": [
+                  ".decapod/managed/specs/",
+                  "root",
+                  "src/cli_fmt.rs",
+                  "src/main.rs",
+                  "tests/cli_human_surface.rs"
+                ],
+                "sequence": 6,
+                "validation_findings": []
               }
             ]
           }
@@ -364,6 +399,7 @@
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [
+        "Fixed tests/cli_human_surface.rs to use POSIX sh builtin kill instead of external kill binary missing on restricted cargo-test PATH, plus RAII ChildGuard reaping.",
         "src/cli_fmt.rs (6/6 unit tests passed), tests/cli_human_surface.rs (5/5 integration tests passed), cargo fmt --check passed, cargo clippy --all-targets -- -D warnings passed with 0 warnings"
       ],
       "inspected_files": [
