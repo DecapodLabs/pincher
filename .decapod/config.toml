@@ -155,8 +155,13 @@ source = ".github/workflows/decapod-validate.yml"
 
 [[proof.repository_contract.source_coverage]]
 ci_only = true
-reason = "Tag/dispatch-only crates.io release publication requiring org-level CARGO_REGISTRY_TOKEN secret; local packaging is verified via cargo package --locked."
-source = ".github/workflows/publish-crates.yml"
+reason = "Automated release-plz crates.io publication, macOS Apple Silicon GitHub Release binary/sha256 asset upload, and cross-repo release cascade dispatch requiring GitHub App / CARGO_REGISTRY_TOKEN secrets; release contracts are unit-tested locally via tests/release_liveness_54.rs and scripts/test_cascade_upgrade_deps.py."
+source = ".github/workflows/release.yml"
+
+[[proof.repository_contract.source_coverage]]
+ci_only = true
+reason = "GitHub Actions repository_dispatch/schedule/workflow_dispatch dependency cascade receiver opening idempotent decapod_kernel upgrade PRs using GitHub App credentials; script logic and workflow invariants are unit-tested locally via scripts/test_cascade_upgrade_deps.py."
+source = ".github/workflows/cascade-upgrade.yml"
 
 [proof.required_profile]
 id = "repo.pr-readiness.v1"

@@ -5,15 +5,23 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Permanent release-liveness & publication-hygiene regression check (`#54`).
+/// Permanent release-liveness & automated cascade publication regression check (`#54`).
 ///
 /// Ensures:
-/// 1. `Cargo.toml` package version matches `Cargo.lock`'s `pincher` package version (no silent drift).
-/// 2. Compiled-in `decapod_kernel` dependency pin remains explicit and locked (`=0.203.0`).
-/// 3. `.github/workflows/publish-crates.yml` exists, enforces least-privilege `contents: read`,
-///    triggers on `v*` tags + `workflow_dispatch`, uses `CARGO_REGISTRY_TOKEN`, and runs
-///    `cargo publish --locked`.
-/// 4. `.decapod/config.toml` declares `source_coverage` for `.github/workflows/publish-crates.yml`.
+/// 1. `Cargo.toml` package version matches `CARGO_PKG_VERSION` and `Cargo.lock`'s `pincher` version.
+/// 2. Compiled-in `decapod_kernel` dependency pin in `Cargo.toml` is an exact `=X.Y.Z` pin matching
+///    both `decapod_kernel::library_version()` and `Cargo.lock`'s `decapod` package version.
+/// 3. `.github/release.toml` configures `release-plz` (`CHANGELOG.md`, `v{{ version }}`,
+///    `pr_labels = ["release"]`, `allow_dirty = true`).
+/// 4. `.github/workflows/release.yml` replaces retired bare `.github/workflows/publish-crates.yml`,
+///    running `release-plz/action@v0.5`, building native Apple Silicon `pincher` +
+///    `pincher-v${VERSION}-darwin-arm64.sha256` assets on `macos-15`, and emitting
+///    `upstream-release-published` cascade dispatches to `DecapodLabs/darkmatter` and
+///    `DecapodLabs/homebrew-tap`.
+/// 5. `.github/workflows/cascade-upgrade.yml` and `scripts/cascade-upgrade-deps.py` automate
+///    upstream `decapod` upgrades gated behind fmt/clippy/test.
+/// 6. `.decapod/config.toml` declares `source_coverage` for `decapod-validate.yml`, `release.yml`,
+///    and `cascade-upgrade.yml`.
 #[test]
 fn release_liveness_and_publish_workflow_contract_are_intact() {
     let root = repo_root();
@@ -33,11 +41,13 @@ fn release_liveness_and_publish_workflow_contract_are_intact() {
         "Cargo.toml version must match compiled CARGO_PKG_VERSION"
     );
 
+    let linked_decapod = decapod_kernel::library_version();
+    let expected_decapod_pin = format!("={linked_decapod}");
     let decapod_dep = &cargo_toml["dependencies"]["decapod_kernel"];
     assert_eq!(
         decapod_dep["version"].as_str(),
-        Some("=0.203.0"),
-        "decapod_kernel pin must remain frozen at =0.203.0 unless explicitly upgraded"
+        Some(expected_decapod_pin.as_str()),
+        "decapod_kernel pin must remain an exact =X.Y.Z pin matching linked decapod_kernel"
     );
 
     let cargo_lock_raw = fs::read_to_string(root.join("Cargo.lock")).expect("read Cargo.lock");
@@ -46,35 +56,80 @@ fn release_liveness_and_publish_workflow_contract_are_intact() {
         cargo_lock_raw.contains(&expected_lock_snippet),
         "Cargo.lock pincher version drifted from Cargo.toml ({pkg_version})"
     );
+    let expected_decapod_lock = format!("name = \"decapod\"\nversion = \"{linked_decapod}\"");
+    assert!(
+        cargo_lock_raw.contains(&expected_decapod_lock),
+        "Cargo.lock decapod version drifted from linked decapod_kernel ({linked_decapod})"
+    );
 
-    let workflow_path = root.join(".github/workflows/publish-crates.yml");
-    let workflow = fs::read_to_string(&workflow_path)
-        .expect(".github/workflows/publish-crates.yml must exist for automated crates.io releases");
     assert!(
-        workflow.contains("contents: read"),
-        "publish-crates.yml must keep least-privilege `contents: read`"
+        !root.join(".github/workflows/publish-crates.yml").exists(),
+        "bare .github/workflows/publish-crates.yml must stay retired in favor of release.yml"
     );
+
+    let release_toml = fs::read_to_string(root.join(".github/release.toml"))
+        .expect(".github/release.toml must exist for release-plz");
+    for needle in [
+        "changelog_update = true",
+        "changelog_path = \"CHANGELOG.md\"",
+        "git_tag_name = \"v{{ version }}\"",
+        "pr_labels = [\"release\"]",
+        "allow_dirty = true",
+    ] {
+        assert!(
+            release_toml.contains(needle),
+            ".github/release.toml missing required setting `{needle}`"
+        );
+    }
+
+    let release_wf = fs::read_to_string(root.join(".github/workflows/release.yml"))
+        .expect(".github/workflows/release.yml must exist for automated release cuts");
+    for needle in [
+        "release-plz/action@v0.5",
+        "config: .github/release.toml",
+        "CARGO_REGISTRY_TOKEN",
+        "macos-15",
+        "cargo build --release --locked --bin pincher",
+        "pincher-v${VERSION}-darwin-arm64.sha256",
+        "gh release upload",
+        "upstream-release-published",
+        "DecapodLabs/darkmatter",
+        "DecapodLabs/homebrew-tap",
+    ] {
+        assert!(
+            release_wf.contains(needle),
+            "release.yml missing required contract `{needle}`"
+        );
+    }
+
+    let cascade_wf = fs::read_to_string(root.join(".github/workflows/cascade-upgrade.yml"))
+        .expect(".github/workflows/cascade-upgrade.yml must exist for dependency cascade");
+    for needle in [
+        "upstream-release-published",
+        "scripts/cascade-upgrade-deps.py",
+        "cargo test --locked",
+        "cascade/deps-upgrade",
+    ] {
+        assert!(
+            cascade_wf.contains(needle),
+            "cascade-upgrade.yml missing required contract `{needle}`"
+        );
+    }
     assert!(
-        workflow.contains("- 'v*'"),
-        "publish-crates.yml must trigger on `v*` release tags"
-    );
-    assert!(
-        workflow.contains("workflow_dispatch"),
-        "publish-crates.yml must retain `workflow_dispatch` recovery trigger"
-    );
-    assert!(
-        workflow.contains("CARGO_REGISTRY_TOKEN"),
-        "publish-crates.yml must pass CARGO_REGISTRY_TOKEN for crates.io publication"
-    );
-    assert!(
-        workflow.contains("cargo publish --locked"),
-        "publish-crates.yml must run `cargo publish --locked`"
+        root.join("scripts/cascade-upgrade-deps.py").is_file(),
+        "scripts/cascade-upgrade-deps.py must exist"
     );
 
     let decapod_cfg =
         fs::read_to_string(root.join(".decapod/config.toml")).expect("read .decapod/config.toml");
-    assert!(
-        decapod_cfg.contains(".github/workflows/publish-crates.yml"),
-        ".decapod/config.toml must cover .github/workflows/publish-crates.yml in source_coverage"
-    );
+    for covered in [
+        ".github/workflows/decapod-validate.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/cascade-upgrade.yml",
+    ] {
+        assert!(
+            decapod_cfg.contains(covered),
+            ".decapod/config.toml must cover {covered} in source_coverage"
+        );
+    }
 }

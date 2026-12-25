@@ -1,0 +1,510 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  release:
+    types: [published]
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_pr_only:
+        description: 'Create or update the release PR without publishing packages'
+        required: false
+        default: false
+        type: boolean
+      tag:
+        description: 'Optional existing release tag (e.g. v0.6.0) to rebuild macOS assets and emit cascade'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-pr-check:
+    name: Release PR Sanity Check
+    if: github.repository == 'DecapodLabs/pincher' && github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-plz-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify release-plz configuration and Cargo manifest/lock parity
+        run: |
+          set -euo pipefail
+          test -f .github/release.toml
+          python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          cargo_toml = Path("Cargo.toml").read_text(encoding="utf-8")
+          cargo_lock = Path("Cargo.lock").read_text(encoding="utf-8")
+          m = re.search(r'(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"', cargo_toml)
+          if not m:
+              print("ERROR: failed to parse [package].version from Cargo.toml", file=sys.stderr)
+              sys.exit(1)
+          ver = m.group(1).strip()
+          if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', ver):
+              print(f"ERROR: invalid semver package.version: {ver}", file=sys.stderr)
+              sys.exit(1)
+          expected_lock = f'name = "pincher"\nversion = "{ver}"'
+          if expected_lock not in cargo_lock:
+              print(f"ERROR: Cargo.lock does not match Cargo.toml pincher version {ver}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified release PR Cargo.toml/Cargo.lock parity for pincher v{ver}")
+          PY
+
+  release-plz:
+    name: Release (release-plz)
+    if: github.repository == 'DecapodLabs/pincher' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.tag == ''))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: pincher-release-plz
+      cancel-in-progress: false
+    outputs:
+      releases_created: ${{ steps.resolve_release.outputs.releases_created }}
+      release_tag: ${{ steps.resolve_release.outputs.release_tag }}
+    steps:
+      - name: Detect release GitHub App credentials
+        id: creds
+        env:
+          HAS_CASCADE_APP_ID: ${{ secrets.CASCADE_APP_ID != '' }}
+          HAS_CASCADE_APP_KEY: ${{ secrets.CASCADE_APP_PRIVATE_KEY != '' }}
+          HAS_GH_APP_ID: ${{ secrets.GH_APP_ID != '' }}
+          HAS_GH_APP_KEY: ${{ secrets.GH_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_CASCADE_APP_ID" = "true" ] && [ "$HAS_CASCADE_APP_KEY" = "true" ]; then
+            echo "source=cascade_app" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_GH_APP_ID" = "true" ] && [ "$HAS_GH_APP_KEY" = "true" ]; then
+            echo "source=gh_app" >> "$GITHUB_OUTPUT"
+          else
+            echo "source=github_token" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App token (CASCADE_APP)
+        id: cascade_app_token
+        if: ${{ steps.creds.outputs.source == 'cascade_app' }}
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.CASCADE_APP_ID }}
+          private-key: ${{ secrets.CASCADE_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: pincher
+
+      - name: Mint GitHub App token (GH_APP fallback)
+        id: gh_app_token
+        if: ${{ steps.creds.outputs.source == 'gh_app' }}
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.GH_APP_ID }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: pincher
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          token: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token || github.token }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run release-plz
+        id: release_plz
+        uses: release-plz/action@v0.5
+        with:
+          config: .github/release.toml
+          command: ${{ github.event_name == 'workflow_dispatch' && inputs.release_pr_only && 'release-pr' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token || github.token }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+      - name: Resolve release-plz publication outputs
+        id: resolve_release
+        env:
+          RELEASES_CREATED: ${{ steps.release_plz.outputs.releases_created }}
+          RELEASES_JSON: ${{ steps.release_plz.outputs.releases }}
+          CRED_SOURCE: ${{ steps.creds.outputs.source }}
+        run: |
+          set -euo pipefail
+          python3 - "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          created = (os.environ.get("RELEASES_CREATED") or "").strip().lower() == "true"
+          releases_raw = (os.environ.get("RELEASES_JSON") or "").strip()
+          release_tag = ""
+
+          if created:
+              if releases_raw:
+                  try:
+                      parsed = json.loads(releases_raw)
+                      if isinstance(parsed, list) and parsed:
+                          first = parsed[0]
+                          if isinstance(first, dict):
+                              tag = str(first.get("tag") or "").strip()
+                              ver = str(first.get("version") or "").strip()
+                              if tag:
+                                  release_tag = tag
+                              elif ver:
+                                  release_tag = f"v{ver}"
+                  except Exception:
+                      pass
+              if not release_tag:
+                  cargo_toml = Path("Cargo.toml").read_text(encoding="utf-8")
+                  m = re.search(r'(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"', cargo_toml)
+                  if m:
+                      release_tag = f"v{m.group(1).strip()}"
+
+          out = Path(sys.argv[1])
+          with out.open("a", encoding="utf-8") as handle:
+              handle.write(f"releases_created={'true' if created else 'false'}\n")
+              handle.write(f"release_tag={release_tag}\n")
+          print(
+              f"release-plz completed (cred_source={os.environ.get('CRED_SOURCE')}, "
+              f"releases_created={'true' if created else 'false'}, release_tag={release_tag or 'none'})"
+          )
+          PY
+
+  release-assets:
+    name: Build & Upload macOS Apple Silicon Release Assets
+    needs: [release-plz]
+    if: ${{ always() && github.repository == 'DecapodLabs/pincher' && (needs.release-plz.result == 'skipped' || needs.release-plz.result == 'success') && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'release' || (needs.release-plz.result == 'success' && needs.release-plz.outputs.releases_created == 'true') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: pincher-release-assets-${{ needs.release-plz.outputs.release_tag || github.event.release.tag_name || inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      commit_sha: ${{ steps.meta.outputs.commit_sha }}
+      should_emit_cascade: ${{ steps.upload.outputs.should_emit_cascade }}
+    steps:
+      - name: Resolve and validate release tag
+        id: target_ref
+        env:
+          NEEDS_RELEASE_TAG: ${{ needs.release-plz.outputs.release_tag }}
+          EVENT_RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${NEEDS_RELEASE_TAG:-${EVENT_RELEASE_TAG:-${INPUT_TAG:-${GITHUB_REF_NAME:-}}}}"
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Refusing non-semver release tag: ${tag:-<empty>}"
+            exit 1
+          fi
+          version="${tag#v}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release target: ${tag} (version ${version})"
+
+      - name: Check existing release assets for cross-trigger deduplication
+        id: precheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ steps.target_ref.outputs.tag }}
+          VERSION: ${{ steps.target_ref.outputs.version }}
+        run: |
+          set -euo pipefail
+          skip_build="false"
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            if assets_json="$(gh release view "$TAG" --repo DecapodLabs/pincher --json assets 2>/dev/null)"; then
+              if python3 - "$assets_json" "$VERSION" <<'PY'
+          import json
+          import sys
+
+          data = json.loads(sys.argv[1])
+          version = sys.argv[2]
+          names = {str(a.get("name") or "") for a in (data.get("assets") or [])}
+          required = {"pincher", f"pincher-v{version}-darwin-arm64.sha256"}
+          sys.exit(0 if required.issubset(names) else 1)
+          PY
+              then
+                skip_build="true"
+                echo "Release ${TAG} already contains both required Apple Silicon assets; skipping duplicate build."
+              fi
+            fi
+          fi
+          echo "skip_build=${skip_build}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target_ref.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify commit SHA and Cargo.toml version parity
+        id: meta
+        env:
+          TAG: ${{ steps.target_ref.outputs.tag }}
+          VERSION: ${{ steps.target_ref.outputs.version }}
+        run: |
+          set -euo pipefail
+          commit_sha="$(git rev-parse HEAD)"
+          python3 - "$VERSION" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          expected = sys.argv[1]
+          cargo_toml = Path("Cargo.toml").read_text(encoding="utf-8")
+          m = re.search(r'(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"', cargo_toml)
+          if not m or m.group(1).strip() != expected:
+              found = m.group(1).strip() if m else "<missing>"
+              print(f"ERROR: Cargo.toml version ({found}) != tag version ({expected})", file=sys.stderr)
+              sys.exit(1)
+          PY
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=${commit_sha}" >> "$GITHUB_OUTPUT"
+          echo "Verified tag ${TAG} at commit ${commit_sha}"
+
+      - name: Install Rust toolchain
+        if: ${{ steps.precheck.outputs.skip_build != 'true' }}
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build native Apple Silicon binary and generate checksum
+        if: ${{ steps.precheck.outputs.skip_build != 'true' }}
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$(uname -m)" != "arm64" ]; then
+            echo "::error::Expected native Apple Silicon (arm64) runner, observed $(uname -m)"
+            exit 1
+          fi
+          cargo build --release --locked --bin pincher
+          ./target/release/pincher --version
+          ./target/release/pincher version --json
+
+          observed_ver="$(./target/release/pincher --version | awk '{print $2}')"
+          if [ "$observed_ver" != "$VERSION" ]; then
+            echo "::error::Built binary reports version ${observed_ver:-unknown}, expected ${VERSION}"
+            exit 1
+          fi
+
+          asset_dir="${RUNNER_TEMP}/release-assets"
+          rm -rf "$asset_dir"
+          mkdir -p "$asset_dir"
+          install -m 0755 target/release/pincher "${asset_dir}/pincher"
+          (
+            cd "$asset_dir"
+            shasum -a 256 pincher > "pincher-v${VERSION}-darwin-arm64.sha256"
+            shasum -a 256 -c "pincher-v${VERSION}-darwin-arm64.sha256"
+            cat "pincher-v${VERSION}-darwin-arm64.sha256"
+          )
+
+      - name: Upload GitHub Release assets
+        id: upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SKIP_BUILD: ${{ steps.precheck.outputs.skip_build }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          COMMIT_SHA: ${{ steps.meta.outputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$SKIP_BUILD" = "true" ]; then
+            echo "should_emit_cascade=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Pincher Release Assets (${TAG})"
+              echo ""
+              echo "- **Status:** \`dedup_already_uploaded\`"
+              echo "- **Tag:** \`${TAG}\` (\`${COMMIT_SHA}\`)"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          asset_dir="${RUNNER_TEMP}/release-assets"
+          if ! gh release view "$TAG" --repo DecapodLabs/pincher >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo DecapodLabs/pincher \
+              --target "$COMMIT_SHA" \
+              --title "$TAG" \
+              --generate-notes
+          fi
+
+          gh release upload "$TAG" \
+            "${asset_dir}/pincher" \
+            "${asset_dir}/pincher-v${VERSION}-darwin-arm64.sha256" \
+            --repo DecapodLabs/pincher \
+            --clobber
+
+          echo "should_emit_cascade=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Pincher Release Assets (${TAG})"
+            echo ""
+            echo "- **Status:** \`uploaded\`"
+            echo "- **Tag:** \`${TAG}\` (\`${COMMIT_SHA}\`)"
+            echo "- **Assets:** \`pincher\`, \`pincher-v${VERSION}-darwin-arm64.sha256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  emit-release-cascade:
+    name: Emit Release Cascade Dispatch
+    needs: [release-plz, release-assets]
+    if: ${{ always() && github.repository == 'DecapodLabs/pincher' && needs.release-assets.result == 'success' && needs.release-assets.outputs.should_emit_cascade == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Detect cross-repo cascade App credentials
+        id: creds
+        env:
+          HAS_CASCADE_APP_ID: ${{ secrets.CASCADE_APP_ID != '' }}
+          HAS_CASCADE_APP_KEY: ${{ secrets.CASCADE_APP_PRIVATE_KEY != '' }}
+          HAS_GH_APP_ID: ${{ secrets.GH_APP_ID != '' }}
+          HAS_GH_APP_KEY: ${{ secrets.GH_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_CASCADE_APP_ID" = "true" ] && [ "$HAS_CASCADE_APP_KEY" = "true" ]; then
+            echo "source=cascade_app" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_GH_APP_ID" = "true" ] && [ "$HAS_GH_APP_KEY" = "true" ]; then
+            echo "source=gh_app" >> "$GITHUB_OUTPUT"
+          else
+            echo "source=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint org GitHub App token (CASCADE_APP)
+        id: cascade_app_token
+        if: ${{ steps.creds.outputs.source == 'cascade_app' }}
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.CASCADE_APP_ID }}
+          private-key: ${{ secrets.CASCADE_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: |
+            darkmatter
+            homebrew-tap
+
+      - name: Mint org GitHub App token (GH_APP fallback)
+        id: gh_app_token
+        if: ${{ steps.creds.outputs.source == 'gh_app' }}
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.GH_APP_ID }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: |
+            darkmatter
+            homebrew-tap
+
+      - name: Emit upstream-release-published to downstream repositories
+        env:
+          CRED_SOURCE: ${{ steps.creds.outputs.source }}
+          DISPATCH_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token }}
+          RELEASE_TAG: ${{ needs.release-assets.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.release-assets.outputs.version }}
+          RELEASE_COMMIT_SHA: ${{ needs.release-assets.outputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DISPATCH_TOKEN:-}" ]; then
+            echo "::notice::Cross-repo cascade App credentials (CASCADE_APP_ID/CASCADE_APP_PRIVATE_KEY or GH_APP_ID/GH_APP_PRIVATE_KEY) are not configured; skipping repository_dispatch."
+            {
+              echo "## Emit Release Cascade"
+              echo ""
+              echo "- **Status:** \`skipped_unconfigured\`"
+              echo "- **Targets:** \`DecapodLabs/darkmatter\`, \`DecapodLabs/homebrew-tap\` (\`upstream-release-published\`)"
+              echo "- **Tag:** \`${RELEASE_TAG}\` (\`${RELEASE_VERSION}\`, \`${RELEASE_COMMIT_SHA}\`)"
+              echo "- **Diagnostic:** Neither \`CASCADE_APP_ID\`/\`CASCADE_APP_PRIVATE_KEY\` nor \`GH_APP_ID\`/\`GH_APP_PRIVATE_KEY\` is configured in this repository; downstream repositories will reconcile via their scheduled workflows."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          token = os.environ["DISPATCH_TOKEN"]
+          cred_source = os.environ.get("CRED_SOURCE", "unknown")
+          targets = [
+              "DecapodLabs/darkmatter",
+              "DecapodLabs/homebrew-tap",
+          ]
+          event_type = "upstream-release-published"
+          client_payload = {
+              "schema_version": "decapodlabs.release_cascade.v1",
+              "source_repo": "DecapodLabs/pincher",
+              "package": "pincher",
+              "tag": os.environ["RELEASE_TAG"],
+              "version": os.environ["RELEASE_VERSION"],
+              "commit_sha": os.environ["RELEASE_COMMIT_SHA"],
+          }
+          body = json.dumps(
+              {
+                  "event_type": event_type,
+                  "client_payload": client_payload,
+              }
+          ).encode("utf-8")
+
+          summary_lines = [
+              "## Emit Release Cascade",
+              "",
+              f"- **Credential Source:** `{cred_source}`",
+              f"- **Tag:** `{client_payload['tag']}` (`{client_payload['version']}`, `{client_payload['commit_sha']}`)",
+              "",
+              "| Target | Event | Result |",
+              "| --- | --- | --- |",
+          ]
+          failures = []
+          for target_repo in targets:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{target_repo}/dispatches",
+                  data=body,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {token}",
+                      "Content-Type": "application/json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "DecapodLabs-Pincher-Cascade/1.0",
+                  },
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      status = resp.status
+                  print(f"Dispatched {event_type} to {target_repo} (HTTP {status}) using {cred_source}")
+                  summary_lines.append(f"| `{target_repo}` | `{event_type}` | `dispatched` (HTTP {status}) |")
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode("utf-8", errors="replace").strip()
+                  msg = f"{target_repo} (HTTP {exc.code}): {detail}"
+                  print(f"::error::Failed to emit {event_type} to {msg}", file=sys.stderr)
+                  summary_lines.append(f"| `{target_repo}` | `{event_type}` | `failed` (HTTP {exc.code}) |")
+                  failures.append(msg)
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as handle:
+                  handle.write("\n".join(summary_lines) + "\n")
+
+          if failures:
+              sys.exit(1)
+          PY

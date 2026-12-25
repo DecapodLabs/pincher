@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "929a8d6954ff84ee4ec5106cbfb10a33d2e1f65f",
+    "accepted_commit": "57ee918c8ca48ea0c55771decab6537275c1ffba",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -125,32 +125,60 @@
     }
   },
   "change": {
-    "id": "change_01MAP16F9XH95YQBJSYZ2016ZT",
-    "base_commit": "929a8d6954ff84ee4ec5106cbfb10a33d2e1f65f",
+    "id": "change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+    "base_commit": "57ee918c8ca48ea0c55771decab6537275c1ffba",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim_decapod_02030": {
-      "statement": "decapod_kernel is pinned at =0.203.0 in Cargo.toml and Cargo.lock (keeping pincher 0.6.0), compiles with zero warnings, passes all tests and decapod validate publication_ready: true",
-      "falsifier": "Cargo.toml/Cargo.lock pin differs from =0.203.0, cargo clippy/test fails, or decapod validate is not publication_ready",
+    "claim-pincher-release-cascade": {
+      "statement": "Pincher cuts automated release-plz releases with macOS Apple Silicon binary and sha256 release assets plus cross-repo release cascade dispatch, independently upgrades its embedded decapod_kernel pin via scripts/cascade-upgrade-deps.py and cascade-upgrade.yml with zero dispatch-payload trust, and classifies immutable release-only PR diffs in decapod-validate.yml while preserving full governance on all normal PRs.",
+      "falsifier": "Any unit test in scripts/test_cascade_upgrade_deps.py fails, workflow YAML lint fails, cargo fmt/clippy/test fails, or decapod validate exits non-zero.",
+      "status": "open"
+    },
+    "claim-pincher-release-only-validate-gate": {
+      "statement": ".github/workflows/decapod-validate.yml classifies release_only strictly from immutable CHANGE_BASE..CHANGE_HEAD git diffs when PR branch matches release-plz-* or release-please--* (or release label) and every changed path is in {Cargo.toml, Cargo.lock, CHANGELOG.md}, running fmt/clippy/test unconditionally and passing CHANGE_EVENT=push + DECAPOD_VALIDATE_SKIP_FINGERPRINT_GATES=1 only for verified release_only PRs.",
+      "falsifier": "test_release_only_classifier_executes_fail_closed_against_real_git_diffs fails or permits any diff touching non-release paths or non-release branches to classify as release_only=true.",
       "status": "supported",
       "proof_refs": [
-        "tests/bounded_governed_intent_31.rs",
-        "tests/provider_and_init.rs",
-        "tests/release_liveness_54.rs",
-        "tests/runtime_mvp.rs"
+        ".github/workflows/decapod-validate.yml",
+        "scripts/test_cascade_upgrade_deps.py"
+      ]
+    },
+    "claim-pincher-release-plz-cascade": {
+      "statement": "Pincher automates release cuts via .github/release.toml and .github/workflows/release.yml (retiring publish-crates.yml), building native macOS Apple Silicon pincher + pincher-v<VERSION>-darwin-arm64.sha256 assets on macos-15 and emitting decapodlabs.release_cascade.v1 upstream-release-published dispatches to DecapodLabs/darkmatter and DecapodLabs/homebrew-tap with clean skipped_unconfigured fallback.",
+      "falsifier": "tests/release_liveness_54.rs, scripts/test_cascade_upgrade_deps.py, or ruby YAML lint fails; publish-crates.yml still exists; or release.yml lacks release-plz/macos-15/sha256/cascade-dispatch/skipped_unconfigured contracts.",
+      "status": "supported",
+      "proof_refs": [
+        ".github/release.toml",
+        ".github/workflows/release.yml",
+        "scripts/test_cascade_upgrade_deps.py",
+        "tests/release_liveness_54.rs"
+      ]
+    },
+    "claim-pincher-upstream-cascade-receiver": {
+      "statement": "scripts/cascade-upgrade-deps.py and .github/workflows/cascade-upgrade.yml independently verify crates.io and DecapodLabs/decapod GitHub Release parity with zero trust in dispatch payloads, refuse incomplete upstreams (exit 3) and downgrades (exit 4), atomically rewrite Cargo.toml preserving features and run cargo update -p decapod (rolling back on failure), gate behind fmt/clippy/test, and maintain a single idempotent cascade/deps-upgrade PR.",
+      "falsifier": "Any test in scripts/test_cascade_upgrade_deps.py fails, downgrade or skew mutates Cargo.toml, cargo update failure leaves partial edits, or workflow interpolates untrusted expressions in run blocks.",
+      "status": "supported",
+      "proof_refs": [
+        ".github/workflows/cascade-upgrade.yml",
+        "scripts/cascade-upgrade-deps.py",
+        "scripts/test_cascade_upgrade_deps.py"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp_v060_decapod_02030",
-      "summary": "chore(kernel): upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
-      "input_digest": "sha256:15277decf58e8dadbe0323dca47b09a4ec406753205e3adf524e6e029c416781"
+      "id": "cp-release-cascade-1",
+      "summary": "Implement release-plz automated release cuts, macos-15 release assets, cross-repo release cascade, and fail-closed release_only validation gate",
+      "input_digest": "sha256:f947aa6f09572772b9cedb9cd4b6babbc8c7802d241549a2df719c1e210b1b4e",
+      "proof_refs": [
+        "scripts/test_cascade_upgrade_deps.py",
+        "tests/release_liveness_54.rs"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01MAP16F9XH95YQBJSYZ2016ZT": {
+    "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -160,14 +188,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+      "id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
-      "refined_intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
+      "raw_intent": "Implement automated release cuts (release-plz) and cross-repo dependency cascade in pincher",
+      "refined_intent": "Implement automated release cuts (release-plz) and cross-repo dependency cascade in pincher",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -180,7 +208,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
+      "intent": "Implement automated release cuts (release-plz) and cross-repo dependency cascade in pincher",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -190,54 +218,70 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Upgraded embedded decapod_kernel crate pin to =0.203.0 for Pincher v0.6.0 release parity with Darkmatter's PINCHER_EMBEDDED_DECAPOD_VERSION freshness gate while keeping repository governance baseline documented at v0.201.2.",
-          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
-          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
-          "spec_material_hash": "59f6c2d35a89406d5360cb7e596d7a59540bce6d29cbf730d02919d1478121a9"
+          "reason": "Documented automated release-plz cuts, macOS Apple Silicon binary asset build/upload, cross-repo cascade dispatch to darkmatter and homebrew-tap, and Tier-2 decapod dependency cascade receiver in Deployment Topology and Risks.",
+          "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
+          "reviewed_diff_fingerprint": "895d2c3f1b62e064eb0af490e4d6eecda8512a2504dd1614ca5a307bdca8d0df",
+          "spec_material_hash": "12737630641d5b5db2d873e8df3650137358ba88208bafae2ffba6d621d87fb3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated CLI version and compiled-in decapod_kernel dependency contracts to =0.203.0 for Pincher v0.6.0.",
-          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
-          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
-          "spec_material_hash": "f36964993dd94a5761074b4cae796065f0f584298abafe23fd6f3c6c5bc8eaaa"
+          "reason": "Documented release.toml/release.yml asset and decapodlabs.release_cascade.v1 dispatch contracts, scripts/cascade-upgrade-deps.py CLI and exit codes, cascade-upgrade.yml PR contract, and decapod-validate.yml immutable release_only diff classifier.",
+          "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
+          "reviewed_diff_fingerprint": "895d2c3f1b62e064eb0af490e4d6eecda8512a2504dd1614ca5a307bdca8d0df",
+          "spec_material_hash": "00ccff46c6a0f0b720bf4eecfb5ab2b6df99cb8f099a77527d30a3c4500a1c27"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated Pincher v0.6.0 build and packaging baseline to embedded decapod =0.203.0.",
-          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
-          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
-          "spec_material_hash": "7ac8a447d648d2c0db4dc7362b581b61d38e4dbc5102c7ccff20355052b6b97d"
+          "reason": "Documented automated release-plz, macos-15 release asset builds, cascade dispatch/receiver operations, release_only CI validation handling, and updated .decapod/config.toml source_coverage.",
+          "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
+          "reviewed_diff_fingerprint": "895d2c3f1b62e064eb0af490e4d6eecda8512a2504dd1614ca5a307bdca8d0df",
+          "spec_material_hash": "771a41c7cf5a5146e5c0bab20911388c240dad5c84766633852ad2c4e9057d77"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; upgrading embedded decapod_kernel from =0.201.2 to =0.203.0 strictly preserves all verification guarantees.",
-          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
-          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
-          "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
+          "reason": "Documented zero-trust upstream verification in scripts/cascade-upgrade-deps.py, workflow env-bound expression injection safety, scoped GitHub App token fallback, and fail-closed immutable git-diff release_only classification.",
+          "reviewed_code_fingerprint": "995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14",
+          "reviewed_diff_fingerprint": "895d2c3f1b62e064eb0af490e4d6eecda8512a2504dd1614ca5a307bdca8d0df",
+          "spec_material_hash": "1a1963f2615b853607787b5cad45183a2d044d23047a0a461128455377c1cd3d"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
+      "title": "Implement automated release cuts (release-plz) and cross-repo dependency cascade in pincher",
       "todo_ids": [
-        "code_01map157dkeew5q4"
+        "feat_01maqajtzn54h1ww"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798183539Z"
+      "updated_at": "1798230598Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:2ae0acdce9a22e343ae5cc3ebe25442a0dad3ec41ade228145818404335078da",
+      "artifact_hash": "sha256:577aeac2f810c7f81cacf80d8d4041be46656ff1ed725922ecc45a3e4e9a8291",
       "checks": [
         {
-          "name": "cargo_check_all_targets_locked_02030",
+          "name": "cargo-clippy",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "python-unittest",
+          "status": "passed"
+        },
+        {
+          "name": "release-liveness-54",
+          "status": "passed"
+        },
+        {
+          "name": "yaml-lint",
           "status": "passed"
         }
       ],
@@ -246,62 +290,91 @@
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAP16FDBB7SP4X2RW95EBKAS",
+            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAP16FDBB7SP4X2RW95EBKAS": {
+          "branch_01MAQAQVQKG65W6QH80T88N915": {
             "evidence_only": true,
-            "id": "branch_01MAP16FDBB7SP4X2RW95EBKAS",
-            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+            "id": "branch_01MAQAQVQKG65W6QH80T88N915",
+            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
             "steps": [
               {
                 "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
                   "Cargo.toml",
-                  "Cargo.lock",
                   ".decapod/config.toml",
-                  "README.md",
-                  "Cargo.toml",
-                  "Cargo.lock",
-                  ".decapod/config.toml",
-                  "README.md",
+                  ".github/workflows/decapod-validate.yml",
+                  ".github/workflows/publish-crates.yml",
                   "tests/release_liveness_54.rs",
-                  "tests/provider_and_init.rs",
-                  "tests/runtime_mvp.rs",
-                  "tests/bounded_governed_intent_31.rs",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  "Upgraded decapod_kernel =0.201.2 -> =0.203.0 with zero transitive dependency changes, zero warnings under cargo check --all-targets --locked, and reconciled reviewed_sources_digest."
+                  "src/main.rs"
                 ],
-                "proof_refs": [
-                  "cargo_check_all_targets_locked_02030"
-                ],
+                "proof_refs": [],
                 "scope": [
                   "root"
                 ],
                 "sequence": 4,
+                "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:5",
+                "observations": [
+                  ".github/release.toml",
+                  ".github/workflows/release.yml",
+                  ".github/workflows/cascade-upgrade.yml",
+                  ".github/workflows/decapod-validate.yml",
+                  ".github/workflows/publish-crates.yml",
+                  "scripts/cascade-upgrade-deps.py",
+                  "scripts/test_cascade_upgrade_deps.py",
+                  "tests/release_liveness_54.rs",
+                  "tests/bounded_governed_intent_31.rs",
+                  "tests/provider_and_init.rs",
+                  "tests/runtime_mvp.rs",
+                  ".decapod/config.toml",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md"
+                ],
+                "proof_refs": [
+                  "python-unittest",
+                  "yaml-lint",
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "release-liveness-54"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
                 "validation_findings": []
               }
             ]
@@ -310,25 +383,30 @@
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "Upgraded decapod_kernel =0.201.2 -> =0.203.0 with zero transitive dependency changes, zero warnings under cargo check --all-targets --locked, and reconciled reviewed_sources_digest."
-      ],
+      "evidence": [],
       "inspected_files": [
         ".decapod/config.toml",
-        "Cargo.lock",
+        ".github/workflows/decapod-validate.yml",
+        ".github/workflows/publish-crates.yml",
         "Cargo.toml",
-        "README.md"
+        "src/main.rs",
+        "tests/release_liveness_54.rs"
       ],
-      "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+      "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
       "modified_files": [
         ".decapod/config.toml",
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
         ".decapod/managed/specs/OPERATIONS.md",
-        "Cargo.lock",
-        "Cargo.toml",
-        "README.md",
+        ".decapod/managed/specs/SECURITY.md",
+        ".github/release.toml",
+        ".github/workflows/cascade-upgrade.yml",
+        ".github/workflows/decapod-validate.yml",
+        ".github/workflows/publish-crates.yml",
+        ".github/workflows/release.yml",
+        "scripts/cascade-upgrade-deps.py",
+        "scripts/test_cascade_upgrade_deps.py",
         "tests/bounded_governed_intent_31.rs",
         "tests/provider_and_init.rs",
         "tests/release_liveness_54.rs",
@@ -340,10 +418,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAP16FDBB7SP4X2RW95EBKAS",
+      "run_id": "branch_01MAQAQVQKG65W6QH80T88N915",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01map157dkeew5q4",
+      "task_id": "feat_01maqajtzn54h1ww",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

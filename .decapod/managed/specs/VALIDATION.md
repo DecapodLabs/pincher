@@ -40,7 +40,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- CI workflows (2): `.github/workflows/decapod-validate.yml`, `.github/workflows/publish-crates.yml`
+- CI workflows (3): `.github/workflows/cascade-upgrade.yml`, `.github/workflows/decapod-validate.yml`, `.github/workflows/release.yml`
 - Integration test targets (26): `tests/active_dispatch_target_58.rs`, `tests/adapter_envelope_conformance.rs`, `tests/authority_parity.rs`, `tests/bounded_governed_intent_31.rs`, `tests/comparison_turn_30.rs`, `tests/concurrent_tool_identity_48.rs`, `tests/decision_recovery.rs`, `tests/delivery_remediation_sidecar_41.rs`, `tests/estate_routing_53.rs`, `tests/evidence_integrity_audit.rs`, `tests/evidence_progress_renewal_33.rs`, `tests/formal_benchmark_44.rs`, `tests/governed_run_contract.rs`, `tests/hosted_config_and_observation_32_33.rs`, `tests/inquisition_handoff_40.rs`, `tests/maintenance_fleet_43.rs`, (+10 more)
 <!-- decapod:codebase-contract:end -->
 
@@ -48,7 +48,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0`
-- Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (33 files), `tests/` (26 files)
+- Repository signal fingerprint: `995ac0d3af88d44d4047603012c93abf1aa4425e805b61c2c639bbe5d268bb14`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (33 files), `tests/` (26 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
