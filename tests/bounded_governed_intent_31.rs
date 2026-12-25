@@ -748,13 +748,13 @@ async fn origin_main_ahead_of_local_main_worktree_and_http_intents_succeed() {
         "updated cleanly on origin/main base\n"
     );
 
-    // 3. Native probe on this 0.201.2-initialized repository reports managed_compatible.
+    // 3. Native probe on this 0.203.0-initialized repository reports managed_compatible.
     let probe = NativeDecapodControlPlane::new(root, "pincher-origin-ahead-probe")
         .probe()
         .expect("native probe");
     assert_eq!(probe.discovery_state, "managed_compatible");
     assert!(probe.compatible);
-    assert_eq!(probe.provenance.decapod_kernel_version, "0.201.2");
+    assert_eq!(probe.provenance.decapod_kernel_version, "0.203.0");
     assert_eq!(probe.provenance.pincher_version, env!("CARGO_PKG_VERSION"));
 
     let _ = tx.send(());
