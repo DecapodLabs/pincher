@@ -511,7 +511,7 @@ async fn origin_main_ahead_of_local_main_worktree_and_http_intents_succeed() {
     assert!(
         Command::new("git")
             .current_dir(origin_bare.path())
-            .args(["init", "--bare"])
+            .args(["init", "--bare", "-b", "main"])
             .status()
             .expect("git init --bare")
             .success()
@@ -544,6 +544,8 @@ async fn origin_main_ahead_of_local_main_worktree_and_http_intents_succeed() {
         Command::new("git")
             .args([
                 "clone",
+                "-b",
+                "main",
                 origin_bare.path().to_str().unwrap(),
                 pusher.path().to_str().unwrap(),
             ])
