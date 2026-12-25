@@ -399,9 +399,9 @@ dependencies = [
 
 [[package]]
 name = "decapod"
-version = "0.199.0"
+version = "0.201.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c464e3992273d712845db33d58d7a4967fd1cda8ec81367f19224b8cf0166807"
+checksum = "60e80c1766a6515a87a1af21aae8ed9d333246d57108d87bc6d9362faed1e6d5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -411,6 +411,7 @@ dependencies = [
  "flate2",
  "fs2",
  "libc",
+ "memoria-core",
  "proc-macro2",
  "ring",
  "serde",
@@ -1180,6 +1181,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8ca58f447f06ed17d5fc4043ce1b10dd205e060fb3ce5b979b8ed8e59ff3f79"
 
 [[package]]
+name = "memoria-core"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76e322b6415aa19541a6b264bccc05a47e2fc41058f6385bb1f860351dd5ee9c"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mime"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1352,7 +1363,7 @@ checksum = "8b870d8c151b6f2fb93e84a13146138f05d02ed11c7e7c54f8826aaaf7c9f184"
 
 [[package]]
 name = "pincher"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",

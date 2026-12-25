@@ -89,7 +89,7 @@ model = "claude-sonnet-4-5"
 
 [agent.routing.tertiary]
 harness = "pincher"
-model = "meta/llama-3.3-70b-instruct"
+model = "nvidia/nemotron-3-ultra-550b-a55b"
 "#
 }
 
@@ -114,13 +114,28 @@ fn canonical_harness_lineup_accepts_four_and_rejects_bloat() {
     }
     let catalog = canonical_available_harnesses();
     assert_eq!(catalog.len(), 4);
+    for external_id in ["antigravity", "claude", "codex"] {
+        let entry = catalog
+            .iter()
+            .find(|h| h.id == external_id)
+            .expect(external_id);
+        assert_eq!(entry.models, vec!["latest".to_string()]);
+    }
     let pincher_entry = catalog.iter().find(|h| h.id == "pincher").expect("pincher");
     assert!(pincher_entry.label.contains("NVIDIA NIM"));
-    assert!(
-        pincher_entry
-            .models
-            .iter()
-            .any(|m| m.contains("llama-3.3") || m.contains("deepseek"))
+    assert_eq!(
+        pincher_entry.models,
+        vec![
+            "nvidia/nemotron-3-ultra-550b-a55b".to_string(),
+            "mistralai/mistral-large-4-1t-a52b".to_string(),
+            "qwen/qwen4-35b-a3b".to_string(),
+        ]
+    );
+    let default_resolved =
+        resolve_route_with_failover(None, None, None, "", &BTreeMap::new()).expect("default route");
+    assert_eq!(
+        default_resolved.selected,
+        HarnessRoute::new("pincher", "nvidia/nemotron-3-ultra-550b-a55b")
     );
     assert_eq!(
         CanonicalHarness::parse("codex"),
@@ -139,7 +154,7 @@ fn parses_repo_agent_routing_and_rejects_non_canonical_bloat() {
         vec![
             HarnessRoute::new("antigravity", "gemini-2.5-pro"),
             HarnessRoute::new("claude", "claude-sonnet-4-5"),
-            HarnessRoute::new("pincher", "meta/llama-3.3-70b-instruct"),
+            HarnessRoute::new("pincher", "nvidia/nemotron-3-ultra-550b-a55b"),
         ]
     );
 
@@ -202,7 +217,7 @@ fn automatic_failover_walks_primary_secondary_tertiary_and_tracks_usage_steering
             AvailableHarness {
                 id: "pincher".to_string(),
                 label: "Pincher (NVIDIA NIM / Open-Source)".to_string(),
-                models: vec!["meta/llama-3.3-70b-instruct".to_string()],
+                models: vec!["nvidia/nemotron-3-ultra-550b-a55b".to_string()],
                 available: true,
                 unavailable_reason: None,
                 quota_remaining_pct: Some(12), // critical -> wrap up & handoff awareness
@@ -235,7 +250,7 @@ fn automatic_failover_walks_primary_secondary_tertiary_and_tracks_usage_steering
 
     assert_eq!(
         resolved.selected,
-        HarnessRoute::new("pincher", "meta/llama-3.3-70b-instruct")
+        HarnessRoute::new("pincher", "nvidia/nemotron-3-ultra-550b-a55b")
     );
     assert!(resolved.failed_over);
     assert_eq!(resolved.failover_attempts.len(), 2);
@@ -282,7 +297,7 @@ fn automatic_failover_walks_primary_secondary_tertiary_and_tracks_usage_steering
         Some(75_000),
         Some(100_000),
         None,
-        Some(HarnessRoute::new("codex", "gpt-5.3-codex")),
+        Some(HarnessRoute::new("codex", "latest")),
     );
     assert_eq!(warn_posture.pressure, QuotaPressure::Warning);
     assert_eq!(
@@ -426,7 +441,7 @@ async fn http_v1_intents_supports_orchestration_envelope_failover_and_concise_li
             AvailableHarness {
                 id: "pincher".to_string(),
                 label: "Pincher (NVIDIA NIM / Open-Source)".to_string(),
-                models: vec!["meta/llama-3.3-70b-instruct".to_string()],
+                models: vec!["nvidia/nemotron-3-ultra-550b-a55b".to_string()],
                 available: true,
                 unavailable_reason: None,
                 quota_remaining_pct: Some(90),
@@ -499,7 +514,10 @@ async fn http_v1_intents_supports_orchestration_envelope_failover_and_concise_li
         source: PromptSource::Text,
         repo_id: "DecapodLabs/pincher".to_string(),
         orchestrator_policy: OrchestratorPolicy::PrimaryFirst,
-        effective_route: Some(HarnessRoute::new("pincher", "meta/llama-3.3-70b-instruct")),
+        effective_route: Some(HarnessRoute::new(
+            "pincher",
+            "nvidia/nemotron-3-ultra-550b-a55b",
+        )),
         route_source: RouteSource::LocalOverride,
         fallback_chain: loaded.fallback_chain(),
         available_harnesses: canonical_available_harnesses(),

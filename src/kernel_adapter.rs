@@ -667,12 +667,12 @@ pub trait GovernanceKernel: Send + Sync {
     fn resolve_accepted_base(&self, repo_root: &Path) -> Result<(String, String)> {
         let canonical = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
         let base_branch = workspace::resolve_base_branch(&canonical, None);
-        let base_sha = git_rev_parse_ref(&canonical, &base_branch)
+        let base_ref = resolve_accepted_base_ref(&canonical, &base_branch);
+        let base_sha = git_rev_parse_ref(&canonical, &base_ref)
+            .or_else(|_| git_rev_parse_ref(&canonical, &base_branch))
             .or_else(|_| git_rev_parse_head(&canonical))
             .with_context(|| {
-                format!(
-                    "PRECONDITION_UNVERIFIABLE: unable to resolve accepted base `{base_branch}`"
-                )
+                format!("PRECONDITION_UNVERIFIABLE: unable to resolve accepted base `{base_ref}`")
             })?;
         Ok((base_branch, base_sha))
     }
@@ -1484,11 +1484,14 @@ impl GovernanceKernel for NativeDecapodAdapter {
             path_scope.to_vec()
         };
 
-        // Ensure workbranch governance document is initialized in the isolated worktree;
-        // surface any initialization error truthfully instead of ignoring it.
+        // Ensure workbranch governance document is initialized in the isolated worktree
+        // using the exact base ref resolved by Decapod (e.g. `origin/<base_branch>` when
+        // present) so a stale local branch behind `origin/<base_branch>` never triggers
+        // `GOVERNANCE_PR_BASE_MISMATCH`.
+        let base_ref = resolve_accepted_base_ref(&wt_path, &base_branch);
         governance_document::initialize_workbranch(
             &wt_path,
-            &base_branch,
+            &base_ref,
             Some(&BranchWorkContext {
                 title: format!("Pincher governed run ({task_id})"),
                 intent: branch_hint.to_string(),
@@ -1642,10 +1645,11 @@ impl GovernanceKernel for NativeDecapodAdapter {
     ) -> Result<CheckpointValidationOutcome> {
         validate_actor_principal(&self.agent_id, agent_id)?;
         let base_branch = workspace::resolve_base_branch(repo_root, None);
-        let accepted_base_sha = git_rev_parse_ref(repo_root, &base_branch).ok();
+        let base_ref = resolve_accepted_base_ref(repo_root, &base_branch);
+        let accepted_base_sha = git_rev_parse_ref(repo_root, &base_ref).ok();
         let (candidate_sha, checkpoint_id) = stage_checkpoint_and_commit_native(
             worktree_root,
-            &base_branch,
+            &base_ref,
             task_id,
             commit_message,
             summary,
@@ -1893,10 +1897,11 @@ impl GovernanceKernel for NativeDecapodAdapter {
             | "STALE_COMMAND_CONTRACT"
             | "REVIEWED_SOURCES_DIGEST_STALE" => {
                 let base_branch = workspace::resolve_base_branch(repo_root, None);
+                let base_ref = resolve_accepted_base_ref(repo_root, &base_branch);
                 reconcile_monotonic_contract_digests(
                     repo_root,
                     worktree_root,
-                    &base_branch,
+                    &base_ref,
                     &code,
                     None,
                 )
@@ -1916,8 +1921,11 @@ impl GovernanceKernel for NativeDecapodAdapter {
                 })
             }
             "SESSION_REQUIRED" | "SESSION_MISSING" | "SESSION_EXPIRED" => {
+                // Anchor session recovery to the canonical repository root so both
+                // `repo_root` and linked worktree invocations resolve the same
+                // machine-scoped session record (`read_agent_session_with_governance_fallback`).
                 let receipt = decapod_kernel::acquire_session_library(
-                    worktree_root,
+                    repo_root,
                     agent_id,
                     self.current_session_password().as_deref(),
                     None,
@@ -3342,9 +3350,10 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             .unwrap_or(branch_name);
 
         if !path_scope.is_empty() {
+            let base_ref = resolve_accepted_base_ref(&wt_path, &base_branch);
             let _ = governance_document::initialize_workbranch(
                 &wt_path,
-                &base_branch,
+                &base_ref,
                 Some(&BranchWorkContext {
                     title: format!("Pincher governed run ({task_id})"),
                     intent: branch_hint.to_string(),
@@ -3592,7 +3601,8 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         validate_actor_principal(&self.agent_id, agent_id)?;
         self.negotiate_capabilities()?;
         let base_branch = workspace::resolve_base_branch(repo_root, None);
-        let accepted_base_sha = git_rev_parse_ref(repo_root, &base_branch).ok();
+        let base_ref = resolve_accepted_base_ref(repo_root, &base_branch);
+        let accepted_base_sha = git_rev_parse_ref(repo_root, &base_ref).ok();
         let (candidate_sha, checkpoint_id) =
             self.stage_checkpoint_and_commit_process(worktree_root, commit_message, summary)?;
         let candidate_tree_sha = git_rev_parse_tree(worktree_root).ok();
@@ -3933,13 +3943,14 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             | "STALE_COMMAND_CONTRACT"
             | "REVIEWED_SOURCES_DIGEST_STALE" => {
                 let base_branch = workspace::resolve_base_branch(repo_root, None);
+                let base_ref = resolve_accepted_base_ref(repo_root, &base_branch);
                 let review_aid = self
                     .call_rpc_typed(worktree_root, "agent.init", &AgentInitParams {})
                     .ok();
                 reconcile_monotonic_contract_digests(
                     repo_root,
                     worktree_root,
-                    &base_branch,
+                    &base_ref,
                     &code,
                     review_aid.as_ref(),
                 )
@@ -3965,8 +3976,11 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             }
             "SESSION_REQUIRED" | "SESSION_MISSING" | "SESSION_EXPIRED" => {
                 self.negotiate_capabilities()?;
+                // Anchor session recovery to the canonical repository root so both
+                // `repo_root` and linked worktree invocations resolve the same
+                // machine-scoped session record (`read_agent_session_with_governance_fallback`).
                 let out = self
-                    .base_command(worktree_root)
+                    .base_command(repo_root)
                     .args(["session", "acquire"])
                     .stdin(Stdio::null())
                     .output()
@@ -4980,15 +4994,16 @@ pub fn verify_validation_outcome_freshness(
     }
 
     let base_branch = workspace::resolve_base_branch(repo_root, None);
+    let base_ref = resolve_accepted_base_ref(repo_root, &base_branch);
     if let (Some(expected_base), Ok(live_base)) = (
         outcome.accepted_base_sha.as_deref(),
-        git_rev_parse_ref(repo_root, &base_branch),
+        git_rev_parse_ref(repo_root, &base_ref),
     ) && live_base != expected_base
     {
         return Err((
             AutonomousOutcomeState::Uncertain,
             format!(
-                "PUBLICATION_MATERIAL_BASE_CHANGED: accepted base `{base_branch}` moved from `{expected_base}` to `{live_base}`"
+                "PUBLICATION_MATERIAL_BASE_CHANGED: accepted base `{base_ref}` moved from `{expected_base}` to `{live_base}`"
             ),
         ));
     }
@@ -5486,7 +5501,8 @@ fn reconcile_canonical_authority(
     let head_sha = worktree_root.and_then(|wt| git_rev_parse_head(wt).ok());
     let candidate_tree_sha = worktree_root.and_then(|wt| git_rev_parse_tree(wt).ok());
     let base_branch = workspace::resolve_base_branch(repo_root, None);
-    let accepted_base_sha = git_rev_parse_ref(repo_root, &base_branch).ok();
+    let base_ref = resolve_accepted_base_ref(repo_root, &base_branch);
+    let accepted_base_sha = git_rev_parse_ref(repo_root, &base_ref).ok();
 
     if !repo_root.join(".decapod").exists() || !worktree_present {
         return AuthorityReconciliation {
@@ -7363,6 +7379,19 @@ pub fn git_rev_parse_ref(dir: &Path, git_ref: &str) -> Result<String> {
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Resolve the accepted base Git ref matching Decapod's `workspace::ensure_workspace`
+/// start point: prefers `origin/<base_branch>` when the remote-tracking ref exists,
+/// falling back to `<base_branch>`.
+pub fn resolve_accepted_base_ref(repo_root: &Path, base_branch: &str) -> String {
+    let trimmed = base_branch.trim();
+    let bare = trimmed
+        .strip_prefix("refs/remotes/origin/")
+        .or_else(|| trimmed.strip_prefix("origin/"))
+        .or_else(|| trimmed.strip_prefix("refs/heads/"))
+        .unwrap_or(trimmed);
+    workspace::base_ref_for_branch(repo_root, bare).unwrap_or_else(|| trimmed.to_string())
 }
 
 fn git_is_ancestor(dir: &Path, ancestor: &str, descendant: &str) -> bool {

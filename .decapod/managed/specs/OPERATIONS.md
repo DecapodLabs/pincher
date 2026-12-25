@@ -1,7 +1,7 @@
 # Operations
 
 ## Build, Packaging & Runtime Model
-- Pincher `v0.5.0` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.185.0"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`). Tagged releases (`v*`) and manual `workflow_dispatch` runs publish the locked crate to crates.io via `.github/workflows/publish-crates.yml` (`permissions: contents: read`, `CARGO_REGISTRY_TOKEN`, `cargo publish --locked`), verified by permanent release-liveness regression tests in `tests/release_liveness_54.rs`.
+- Pincher `v0.6.0` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.201.2"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`). Tagged releases (`v*`) and manual `workflow_dispatch` runs publish the locked crate to crates.io via `.github/workflows/publish-crates.yml` (`permissions: contents: read`, `CARGO_REGISTRY_TOKEN`, `cargo publish --locked`), verified by permanent release-liveness regression tests in `tests/release_liveness_54.rs`. Note: `.github/workflows/` currently contains only `decapod-validate.yml` and `publish-crates.yml` (crates.io only; no automated GitHub Release binary tarball workflow on tag push).
 - Runs strictly as a foreground CLI command or host-managed loopback server (`pincher serve`), cancelling active runs cleanly on `SIGINT`/`SIGTERM` with zero orphaned child processes.
 - CI validation (`.github/workflows/decapod-validate.yml`) parses the exact `<!-- decapod-release: X.Y.Z -->` pin from `AGENTS.md`, fetches the matching `decapod-x86_64-unknown-linux-gnu.tar.xz` and `.sha256` from `DecapodLabs/decapod` GitHub Releases, verifies checksum integrity via `sha256sum -c` and version parity via `decapod system version`, and runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and `decapod validate --refresh-specs`.
 
@@ -52,7 +52,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa`
+- Repository signal fingerprint: `3fa7c6808eb7d802ac7f5e0ea0bddc70ce29b172178700583767a5d08b2e3766`
 - Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (33 files), `tests/` (26 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

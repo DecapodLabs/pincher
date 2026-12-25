@@ -1,8 +1,10 @@
 use axum::http::StatusCode;
+use pincher::decapod::NativeDecapodControlPlane;
 use pincher::host_contract::{HostRunState, RunDetail, RunEventStore};
 use pincher::kernel_adapter::{
-    GovernanceKernel, NativeDecapodAdapter, ProcessDecapodAdapter, git_rev_parse_ref,
-    path_within_scope, validate_and_canonicalize_path_scope,
+    GovernanceKernel, NativeDecapodAdapter, ProcessDecapodAdapter, git_rev_parse_head,
+    git_rev_parse_ref, path_within_scope, resolve_accepted_base_ref,
+    validate_and_canonicalize_path_scope,
 };
 use pincher::provider::{ModelToolCall, ScriptedProvider, ScriptedTurn, SecretString};
 use pincher::runtime::{PincherRuntime, StartIntentOptions};
@@ -497,4 +499,264 @@ fn process_decapod_adapter_carries_and_verifies_bounded_scope_when_cli_available
         verified.admitted_task_scope.as_deref(),
         Some("src/allowed.txt")
     );
+}
+
+#[tokio::test]
+async fn origin_main_ahead_of_local_main_worktree_and_http_intents_succeed() {
+    let (repo, local_main_sha) = init_disposable_decapod_repo();
+    let root = repo.path();
+
+    // Provision a local bare `origin` remote and advance `origin/main` ahead of local `refs/heads/main`.
+    let origin_bare = TempDir::new().expect("origin bare dir");
+    assert!(
+        Command::new("git")
+            .current_dir(origin_bare.path())
+            .args(["init", "--bare", "-b", "main"])
+            .status()
+            .expect("git init --bare")
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(root)
+            .args([
+                "remote",
+                "add",
+                "origin",
+                origin_bare.path().to_str().unwrap()
+            ])
+            .status()
+            .expect("git remote add origin")
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(root)
+            .args(["push", "-u", "origin", "main"])
+            .status()
+            .expect("git push initial main")
+            .success()
+    );
+
+    // Advance origin/main with a newer commit from a sibling clone while keeping local `refs/heads/main` behind.
+    let pusher = TempDir::new().expect("sibling clone");
+    assert!(
+        Command::new("git")
+            .args([
+                "clone",
+                "-b",
+                "main",
+                origin_bare.path().to_str().unwrap(),
+                pusher.path().to_str().unwrap(),
+            ])
+            .status()
+            .expect("git clone")
+            .success()
+    );
+    for args in [
+        ["config", "user.name", "Origin Pusher"],
+        ["config", "user.email", "pusher@example.com"],
+    ] {
+        assert!(
+            Command::new("git")
+                .current_dir(pusher.path())
+                .args(args)
+                .status()
+                .expect("git config pusher")
+                .success()
+        );
+    }
+    fs::write(
+        pusher.path().join("src").join("ahead_on_origin.txt"),
+        "origin main is ahead of local main\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new("git")
+            .current_dir(pusher.path())
+            .args(["add", "src/ahead_on_origin.txt"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(pusher.path())
+            .args(["commit", "-m", "advance origin/main ahead of local main"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(pusher.path())
+            .args(["push", "origin", "main"])
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // Fetch into primary checkout WITHOUT fast-forwarding local `refs/heads/main`.
+    assert!(
+        Command::new("git")
+            .current_dir(root)
+            .args(["fetch", "origin", "main"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let stale_local_sha = git_rev_parse_ref(root, "refs/heads/main").unwrap();
+    let origin_main_sha = git_rev_parse_ref(root, "refs/remotes/origin/main").unwrap();
+    assert_eq!(stale_local_sha, local_main_sha);
+    assert_ne!(
+        stale_local_sha, origin_main_sha,
+        "test precondition: origin/main must be strictly ahead of local refs/heads/main"
+    );
+
+    // 1. Direct kernel adapter: ensure_isolated_worktree_with_scope MUST resolve `origin/main`
+    //    and succeed without GOVERNANCE_PR_BASE_MISMATCH.
+    let direct_kernel = NativeDecapodAdapter::new("pincher-origin-ahead-direct");
+    assert_eq!(resolve_accepted_base_ref(root, "main"), "origin/main");
+    let (resolved_branch, resolved_sha) = direct_kernel
+        .resolve_accepted_base(root)
+        .expect("resolve_accepted_base");
+    assert_eq!(resolved_branch, "main");
+    assert_eq!(resolved_sha, origin_main_sha);
+
+    let direct_task = direct_kernel
+        .create_and_claim_task_with_scope(
+            root,
+            "pincher-origin-ahead-direct",
+            "Direct worktree base ref test",
+            "Verify workbranch init uses origin/main when ahead of local main",
+            &["src/allowed.txt".to_string()],
+        )
+        .expect("create_and_claim_task_with_scope");
+    let direct_wt = direct_kernel
+        .ensure_isolated_worktree_with_scope(
+            root,
+            "pincher-origin-ahead-direct",
+            &direct_task.task_id,
+            "origin-ahead",
+            &["src/allowed.txt".to_string()],
+        )
+        .expect(
+            "ensure_isolated_worktree_with_scope must not fail with GOVERNANCE_PR_BASE_MISMATCH",
+        );
+    assert_eq!(
+        git_rev_parse_head(&direct_wt.worktree_path).unwrap(),
+        origin_main_sha
+    );
+    assert!(
+        direct_wt
+            .worktree_path
+            .join("src")
+            .join("ahead_on_origin.txt")
+            .exists(),
+        "isolated worktree must start from origin/main"
+    );
+    let gov_raw = fs::read_to_string(
+        direct_wt
+            .worktree_path
+            .join(".decapod")
+            .join("governance.json"),
+    )
+    .expect("read worktree governance.json");
+    let gov_json: serde_json::Value = serde_json::from_str(&gov_raw).unwrap();
+    assert_eq!(
+        gov_json["change"]["base_commit"].as_str(),
+        Some(origin_main_sha.as_str())
+    );
+
+    // 2. Full HTTP POST /v1/intents: MUST return 201 Created (never HTTP 500) when
+    //    origin/main is ahead of local refs/heads/main.
+    let cache = TempDir::new().unwrap();
+    let http_kernel = Arc::new(NativeDecapodAdapter::new("pincher-origin-ahead-http"));
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        ScriptedTurn::Response {
+            deltas: vec!["Applying scoped edit on origin/main worktree".to_string()],
+            tool_calls: vec![tool_call(
+                "tc_origin_ahead",
+                "write_file",
+                serde_json::json!({
+                    "path": "src/allowed.txt",
+                    "content": "updated cleanly on origin/main base\n"
+                }),
+            )],
+        },
+        ScriptedTurn::Response {
+            deltas: vec!["Done on origin/main.".to_string()],
+            tool_calls: vec![],
+        },
+    ]));
+    let runtime = PincherRuntime::new(
+        Arc::clone(&http_kernel) as Arc<dyn GovernanceKernel>,
+        provider,
+        RunEventStore::new(cache.path()),
+        "pincher-origin-ahead-http",
+    );
+    let token = "pincher-origin-ahead-token-987654";
+    let state = ServerState::new(
+        runtime,
+        None,
+        SecretString::new(token),
+        vec![root.to_path_buf()],
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (tx, rx) = oneshot::channel::<()>();
+    let srv = tokio::spawn(async move {
+        serve_on_listener(listener, state, async move {
+            let _ = rx.await;
+        })
+        .await
+        .unwrap();
+    });
+
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("http://{addr}/v1/intents"))
+        .header("Authorization", format!("Bearer {token}"))
+        .json(&serde_json::json!({
+            "repo": root.to_string_lossy(),
+            "intent": "Edit src/allowed.txt with origin/main ahead of local main",
+            "synchronous": true,
+            "run_project_tests": false,
+            "expected_base": origin_main_sha,
+            "path_scope": ["src/allowed.txt"],
+            "intent_confirmed": true
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status();
+    let body = resp.text().await.unwrap();
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "POST /v1/intents must succeed (not HTTP 500 GOVERNANCE_PR_BASE_MISMATCH): {body}"
+    );
+    let detail: RunDetail = serde_json::from_str(&body).unwrap();
+    assert_eq!(detail.summary.boundary_verified, Some(true));
+    assert_eq!(
+        detail.summary.accepted_base_sha.as_deref(),
+        Some(origin_main_sha.as_str())
+    );
+    let wt_path = Path::new(detail.summary.worktree_path.as_deref().unwrap());
+    assert_eq!(
+        fs::read_to_string(wt_path.join("src").join("allowed.txt")).unwrap(),
+        "updated cleanly on origin/main base\n"
+    );
+
+    // 3. Native probe on this 0.201.2-initialized repository reports managed_compatible.
+    let probe = NativeDecapodControlPlane::new(root, "pincher-origin-ahead-probe")
+        .probe()
+        .expect("native probe");
+    assert_eq!(probe.discovery_state, "managed_compatible");
+    assert!(probe.compatible);
+    assert_eq!(probe.provenance.decapod_kernel_version, "0.201.2");
+    assert_eq!(probe.provenance.pincher_version, env!("CARGO_PKG_VERSION"));
+
+    let _ = tx.send(());
+    let _ = srv.await;
 }

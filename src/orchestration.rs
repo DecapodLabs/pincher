@@ -72,13 +72,13 @@ impl CanonicalHarness {
 
     pub const fn default_models(self) -> &'static [&'static str] {
         match self {
-            Self::Antigravity => &["gemini-2.5-pro", "gemini-2.5-flash"],
-            Self::Claude => &["claude-sonnet-4-5", "claude-opus-4-1"],
-            Self::Codex => &["gpt-5.3-codex", "o4-mini"],
+            Self::Antigravity => &["latest"],
+            Self::Claude => &["latest"],
+            Self::Codex => &["latest"],
             Self::Pincher => &[
-                "meta/llama-3.3-70b-instruct",
-                "deepseek-ai/deepseek-r1",
-                "qwen/qwen2.5-coder-32b-instruct",
+                "nvidia/nemotron-3-ultra-550b-a55b",
+                "mistralai/mistral-large-4-1t-a52b",
+                "qwen/qwen4-35b-a3b",
             ],
         }
     }
@@ -901,7 +901,7 @@ pub fn resolve_route_with_failover(
                 let trimmed = provider_fallback_model.trim();
                 (!trimmed.is_empty()).then_some(trimmed)
             })
-            .unwrap_or("meta/llama-3.3-70b-instruct");
+            .unwrap_or("nvidia/nemotron-3-ultra-550b-a55b");
         push_candidate(
             &mut candidates,
             &mut seen,
