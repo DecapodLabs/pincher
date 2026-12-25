@@ -131,9 +131,16 @@
   },
   "claims": {
     "claim-pincher-release-cascade": {
-      "statement": "Pincher cuts automated release-plz releases with macOS Apple Silicon binary and sha256 release assets plus cross-repo release cascade dispatch, independently upgrades its embedded decapod_kernel pin via scripts/cascade-upgrade-deps.py and cascade-upgrade.yml with zero dispatch-payload trust, and classifies immutable release-only PR diffs in decapod-validate.yml while preserving full governance on all normal PRs.",
-      "falsifier": "Any unit test in scripts/test_cascade_upgrade_deps.py fails, workflow YAML lint fails, cargo fmt/clippy/test fails, or decapod validate exits non-zero.",
-      "status": "open"
+      "statement": "Pincher automates release-plz crates.io and macOS Apple Silicon binary releases with cross-repo release cascade dispatch to darkmatter and homebrew-tap, independently verifies and upgrades embedded decapod_kernel via scripts/cascade-upgrade-deps.py and cascade-upgrade.yml, and safely classifies immutable release-only PR diffs in decapod-validate.yml without weakening normal PR governance.",
+      "falsifier": "python3 -m unittest discover -s scripts -p 'test_*.py' -v, ruby -ryaml workflow lint, cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test --locked, or decapod validate fails, or release_only admits any non-{Cargo.toml,Cargo.lock,CHANGELOG.md} path.",
+      "status": "supported",
+      "proof_refs": [
+        ".github/workflows/cascade-upgrade.yml",
+        ".github/workflows/decapod-validate.yml",
+        ".github/workflows/release.yml",
+        "scripts/test_cascade_upgrade_deps.py",
+        "tests/release_liveness_54.rs"
+      ]
     },
     "claim-pincher-release-only-validate-gate": {
       "statement": ".github/workflows/decapod-validate.yml classifies release_only strictly from immutable CHANGE_BASE..CHANGE_HEAD git diffs when PR branch matches release-plz-* or release-please--* (or release label) and every changed path is in {Cargo.toml, Cargo.lock, CHANGELOG.md}, running fmt/clippy/test unconditionally and passing CHANGE_EVENT=push + DECAPOD_VALIDATE_SKIP_FINGERPRINT_GATES=1 only for verified release_only PRs.",
@@ -174,6 +181,14 @@
       "proof_refs": [
         "scripts/test_cascade_upgrade_deps.py",
         "tests/release_liveness_54.rs"
+      ]
+    },
+    {
+      "id": "chk_release_cascade_digests",
+      "summary": "Reconcile reviewed_sources_digest and reviewed_commands_digest for release.yml and cascade-upgrade.yml",
+      "input_digest": "sha256:be0b9179045fc59cc60175d803543f74bcbdd331c6ac652c1de95c62dca748a9",
+      "proof_refs": [
+        ".decapod/config.toml"
       ]
     }
   ],
@@ -262,7 +277,7 @@
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:577aeac2f810c7f81cacf80d8d4041be46656ff1ed725922ecc45a3e4e9a8291",
+      "artifact_hash": "sha256:5494eefef4edbb98dd03232be78d4edd797c07db985ffae16815caaa498dee1a",
       "checks": [
         {
           "name": "cargo-clippy",
@@ -313,10 +328,17 @@
             "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
             "kind": "trajectory_step_recorded",
             "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 6,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MAQAQVQKG65W6QH80T88N915": {
@@ -375,6 +397,39 @@
                   "root"
                 ],
                 "sequence": 5,
+                "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:6",
+                "observations": [
+                  ".github/release.toml",
+                  ".github/workflows/release.yml",
+                  ".github/workflows/cascade-upgrade.yml",
+                  ".github/workflows/decapod-validate.yml",
+                  "scripts/cascade-upgrade-deps.py",
+                  "scripts/test_cascade_upgrade_deps.py",
+                  "tests/release_liveness_54.rs",
+                  "tests/bounded_governed_intent_31.rs",
+                  "tests/provider_and_init.rs",
+                  "tests/runtime_mvp.rs",
+                  ".decapod/config.toml",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md"
+                ],
+                "proof_refs": [
+                  "python-unittest",
+                  "yaml-lint",
+                  "cargo-fmt",
+                  "cargo-clippy"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 6,
                 "validation_findings": []
               }
             ]
