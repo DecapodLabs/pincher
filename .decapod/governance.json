@@ -216,6 +216,15 @@
         "scripts/test_cascade_upgrade_deps.py",
         "tests/release_liveness_54.rs"
       ]
+    },
+    {
+      "id": "chk_post_merge_spec_reviews",
+      "summary": "Bind all 4 canonical spec reviews to post-merge origin/main (371b1d9) diff fingerprint",
+      "input_digest": "sha256:78274b01e7e17b6cb7da78ab29c5f50e808923970c083e624faf48e431bd1099",
+      "proof_refs": [
+        "scripts/test_cascade_upgrade_deps.py",
+        "tests/release_liveness_54.rs"
+      ]
     }
   ],
   "intents": {
@@ -259,33 +268,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Re-reviewed after merging origin/main (PR #66): preserves PR #66 CLI presentation docs alongside release-plz cuts, macos-15 release assets, cross-repo cascade dispatch, and Tier-2 decapod cascade receiver.",
+          "reason": "Post-merge spec review against origin/main (371b1d9): Deployment Topology and Risks accurately document release-plz cuts, macos-15 release assets, cross-repo cascade dispatch, and Tier-2 decapod cascade receiver alongside PR #66 CLI docs.",
           "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
-          "reviewed_diff_fingerprint": "149b2c518e1158d0008621e4d9999cf821f232e8602d5a4419ac3419360e4bbb",
+          "reviewed_diff_fingerprint": "1d9831ea942680fb7d7d47c0885ccf8c66ef87daea88a9347292c2f4153404a6",
           "spec_material_hash": "1acdf263a67fd6f28eac0c5fcf4b515de6d4ffc7d722c4f869568c7dfeb56c1f"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Re-reviewed after merging origin/main (PR #66): preserves PR #66 CLI human surface contract alongside release.yml/decapodlabs.release_cascade.v1, scripts/cascade-upgrade-deps.py, and decapod-validate.yml release_only classifier.",
+          "reason": "Post-merge spec review against origin/main (371b1d9): Release/Cascade, scripts/cascade-upgrade-deps.py CLI, and decapod-validate.yml release_only classifier match final diff alongside PR #66 CLI human surface contract.",
           "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
-          "reviewed_diff_fingerprint": "149b2c518e1158d0008621e4d9999cf821f232e8602d5a4419ac3419360e4bbb",
+          "reviewed_diff_fingerprint": "1d9831ea942680fb7d7d47c0885ccf8c66ef87daea88a9347292c2f4153404a6",
           "spec_material_hash": "a73d54981bdc81caed7a3330aa45407f68f6480c43588ebd21a78f82fd3cec74"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Re-reviewed after merging origin/main (PR #66): reflects regenerated codebase attestation and release/cascade/CI operational contracts.",
+          "reason": "Post-merge spec review against origin/main (371b1d9): Build, release-plz, macos-15 assets, cascade-upgrade, CI validation, and source_coverage operations match final diff.",
           "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
-          "reviewed_diff_fingerprint": "149b2c518e1158d0008621e4d9999cf821f232e8602d5a4419ac3419360e4bbb",
+          "reviewed_diff_fingerprint": "1d9831ea942680fb7d7d47c0885ccf8c66ef87daea88a9347292c2f4153404a6",
           "spec_material_hash": "771a41c7cf5a5146e5c0bab20911388c240dad5c84766633852ad2c4e9057d77"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Re-reviewed after merging origin/main (PR #66): reflects regenerated codebase attestation and zero-trust cascade, env-bound workflow safety, and immutable release_only diff classification.",
+          "reason": "Post-merge spec review against origin/main (371b1d9): zero-trust upstream verification, workflow env-binding injection safety, scoped App tokens, and immutable release_only diff classification match final diff.",
           "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
-          "reviewed_diff_fingerprint": "149b2c518e1158d0008621e4d9999cf821f232e8602d5a4419ac3419360e4bbb",
+          "reviewed_diff_fingerprint": "1d9831ea942680fb7d7d47c0885ccf8c66ef87daea88a9347292c2f4153404a6",
           "spec_material_hash": "1a1963f2615b853607787b5cad45183a2d044d23047a0a461128455377c1cd3d"
         }
       ],
@@ -297,7 +306,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798238820Z"
+      "updated_at": "1798238936Z"
     },
     "trajectory": {
       "active_boundaries": [
