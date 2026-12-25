@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "f9cddd0fa7e8ee5fba6795c5f85c1c778953e69e",
+    "accepted_commit": "929a8d6954ff84ee4ec5106cbfb10a33d2e1f65f",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -125,69 +125,32 @@
     }
   },
   "change": {
-    "id": "change_01MAN7W149TTNEZQCQR8XE94VZ",
-    "base_commit": "f9cddd0fa7e8ee5fba6795c5f85c1c778953e69e",
+    "id": "change_01MAP16F9XH95YQBJSYZ2016ZT",
+    "base_commit": "929a8d6954ff84ee4ec5106cbfb10a33d2e1f65f",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim_base_ref_fix": {
-      "statement": "ensure_isolated_worktree_with_scope and POST /v1/intents succeed without GOVERNANCE_PR_BASE_MISMATCH when origin/main is ahead of local refs/heads/main",
-      "falsifier": "Regression test with local main behind origin/main fails with GOVERNANCE_PR_BASE_MISMATCH or HTTP 500",
+    "claim_decapod_02030": {
+      "statement": "decapod_kernel is pinned at =0.203.0 in Cargo.toml and Cargo.lock (keeping pincher 0.6.0), compiles with zero warnings, passes all tests and decapod validate publication_ready: true",
+      "falsifier": "Cargo.toml/Cargo.lock pin differs from =0.203.0, cargo clippy/test fails, or decapod validate is not publication_ready",
       "status": "supported",
       "proof_refs": [
-        "tests/bounded_governed_intent_31.rs::origin_main_ahead_of_local_main_worktree_and_http_intents_succeed"
-      ]
-    },
-    "claim_decapod_02012": {
-      "statement": "decapod_kernel is pinned at =0.201.2 in Cargo.toml and Cargo.lock, compiles cleanly with zero clippy warnings, and pincher probe reports managed_compatible on 0.201.2 repos",
-      "falsifier": "cargo clippy/test fails or pincher probe reports stale_or_incompatible on a 0.201.2 repo",
-      "status": "supported",
-      "proof_refs": [
-        "tests/bounded_governed_intent_31.rs::origin_main_ahead_of_local_main_worktree_and_http_intents_succeed",
-        "tests/release_liveness_54.rs"
-      ]
-    },
-    "claim_model_catalog_refresh": {
-      "statement": "CanonicalHarness::default_models and default fallback in src/orchestration.rs use latest for external harnesses and current NVIDIA NIM models for Pincher",
-      "falsifier": "Any dead 2025 model string remains in src/orchestration.rs defaults or orchestration tests fail",
-      "status": "supported",
-      "proof_refs": [
-        "tests/orchestration_routing_51.rs"
-      ]
-    },
-    "claim_v060_release_prep": {
-      "statement": "pincher package version is bumped to 0.6.0 in Cargo.toml and Cargo.lock with release-liveness tests and living specs aligned",
-      "falsifier": "Cargo.toml/Cargo.lock version mismatch, release_liveness_54 fails, or decapod validate is not publication_ready",
-      "status": "supported",
-      "proof_refs": [
-        "tests/release_liveness_54.rs"
+        "tests/bounded_governed_intent_31.rs",
+        "tests/provider_and_init.rs",
+        "tests/release_liveness_54.rs",
+        "tests/runtime_mvp.rs"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp_v060_kernel_fixes",
-      "summary": "fix(kernel,orchestration,release): resolve remote base ref, upgrade decapod_kernel 0.201.2, refresh model catalog, prep v0.6.0",
-      "input_digest": "sha256:a592ce3960564d1dcaea29d1cf2ed55a7c3d5de633a2f10f387b539c75b5bcf1"
-    },
-    {
-      "id": "cp_v060_session_recovery_fix",
-      "summary": "fix(kernel): anchor SESSION_REQUIRED recovery to repo_root for Decapod 0.201.2 session scoping",
-      "input_digest": "sha256:90c5e51598bf6a3c3ab9f4569de3e5918d17b232001a02e516a4f60e06fdaded"
-    },
-    {
-      "id": "cp_v060_cargo_test_timeout",
-      "summary": "chore(proof): monotonically raise cargo-test timeout_seconds from 1800 to 3600 for 26-target Decapod 0.201.2 suite",
-      "input_digest": "sha256:8b8b3b57701ee1de6d32f0aec251762a991900fb39ea7a2dd2b7b55a911740bc"
-    },
-    {
-      "id": "cp_v060_ci_bare_branch_fix",
-      "summary": "test(bounded_intent): pin -b main on bare origin init and clone for Ubuntu CI parity",
-      "input_digest": "sha256:ae61ca873e03a3efb045bb5ddfe0f8a8788da61b0967211465206a4c1da2b5e9"
+      "id": "cp_v060_decapod_02030",
+      "summary": "chore(kernel): upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
+      "input_digest": "sha256:15277decf58e8dadbe0323dca47b09a4ec406753205e3adf524e6e029c416781"
     }
   ],
   "intents": {
-    "intent:change_01MAN7W149TTNEZQCQR8XE94VZ": {
+    "intent:change_01MAP16F9XH95YQBJSYZ2016ZT": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -197,14 +160,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
+      "id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Fix GOVERNANCE_PR_BASE_MISMATCH worktree base ref, upgrade decapod_kernel to 0.201.2, refresh model catalog, and prep v0.6.0 release",
-      "refined_intent": "Fix GOVERNANCE_PR_BASE_MISMATCH worktree base ref, upgrade decapod_kernel to 0.201.2, refresh model catalog, and prep v0.6.0 release",
+      "raw_intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
+      "refined_intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -217,7 +180,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Fix GOVERNANCE_PR_BASE_MISMATCH worktree base ref, upgrade decapod_kernel to 0.201.2, refresh model catalog, and prep v0.6.0 release",
+      "intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -227,74 +190,54 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented resolve_accepted_base_ref remote-tracking worktree base-ref alignment, repo_root-anchored session recovery for Decapod 0.201.2, embedded decapod 0.201.2 kernel upgrade, v0.6.0 release baseline, and crates.io-only publish workflow.",
-          "reviewed_code_fingerprint": "3fa7c6808eb7d802ac7f5e0ea0bddc70ce29b172178700583767a5d08b2e3766",
-          "reviewed_diff_fingerprint": "0106dff542c746ab598d91e230a9dfc0a9a3f0ae40aa4c55097f555d97d1cbfb",
-          "spec_material_hash": "16aca8750ec71361d31f848291a0c9e0fa10444c4ef1dbb7f6d4c41c877fc1f3"
+          "reason": "Upgraded embedded decapod_kernel crate pin to =0.203.0 for Pincher v0.6.0 release parity with Darkmatter's PINCHER_EMBEDDED_DECAPOD_VERSION freshness gate while keeping repository governance baseline documented at v0.201.2.",
+          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
+          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
+          "spec_material_hash": "59f6c2d35a89406d5360cb7e596d7a59540bce6d29cbf730d02919d1478121a9"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated CLI version and decapod_kernel =0.201.2 contracts, documented resolve_accepted_base_ref on bounded intent adapters, and recorded refreshed CanonicalHarness::default_models catalog.",
-          "reviewed_code_fingerprint": "3fa7c6808eb7d802ac7f5e0ea0bddc70ce29b172178700583767a5d08b2e3766",
-          "reviewed_diff_fingerprint": "0106dff542c746ab598d91e230a9dfc0a9a3f0ae40aa4c55097f555d97d1cbfb",
-          "spec_material_hash": "ba5a82014fb893d33012b4e18d6ee5f97b956cb6cee3661bb819f5858981c073"
+          "reason": "Updated CLI version and compiled-in decapod_kernel dependency contracts to =0.203.0 for Pincher v0.6.0.",
+          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
+          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
+          "spec_material_hash": "f36964993dd94a5761074b4cae796065f0f584298abafe23fd6f3c6c5bc8eaaa"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated v0.6.0 build/packaging baseline with decapod =0.201.2 and clarified that .github/workflows/publish-crates.yml publishes to crates.io without GitHub Release binary tarballs.",
-          "reviewed_code_fingerprint": "3fa7c6808eb7d802ac7f5e0ea0bddc70ce29b172178700583767a5d08b2e3766",
-          "reviewed_diff_fingerprint": "0106dff542c746ab598d91e230a9dfc0a9a3f0ae40aa4c55097f555d97d1cbfb",
-          "spec_material_hash": "5ed17572646c11f0fbf33517976996eefdfc9b6482818f9e6ad63c5d00699186"
+          "reason": "Updated Pincher v0.6.0 build and packaging baseline to embedded decapod =0.203.0.",
+          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
+          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
+          "spec_material_hash": "7ac8a447d648d2c0db4dc7362b581b61d38e4dbc5102c7ccff20355052b6b97d"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; bare-repo branch pin in bounded_governed_intent_31 test ensures deterministic Linux/macOS CI execution.",
-          "reviewed_code_fingerprint": "3fa7c6808eb7d802ac7f5e0ea0bddc70ce29b172178700583767a5d08b2e3766",
-          "reviewed_diff_fingerprint": "0106dff542c746ab598d91e230a9dfc0a9a3f0ae40aa4c55097f555d97d1cbfb",
+          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; upgrading embedded decapod_kernel from =0.201.2 to =0.203.0 strictly preserves all verification guarantees.",
+          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
+          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
           "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Fix GOVERNANCE_PR_BASE_MISMATCH worktree base ref, upgrade decapod_kernel to 0.201.2, refresh model catalog, and prep v0.6.0 release",
+      "title": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
       "todo_ids": [
-        "bugs_01man7txx7sp4tj5"
+        "code_01map157dkeew5q4"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798168350Z"
+      "updated_at": "1798183539Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:a8f084393af98e3e241ae90b78c41082a0c410de720401113f0653225031b491",
+      "artifact_hash": "sha256:2ae0acdce9a22e343ae5cc3ebe25442a0dad3ec41ade228145818404335078da",
       "checks": [
         {
-          "name": "bounded_governed_intent_31",
-          "status": "passed"
-        },
-        {
-          "name": "decision_recovery::ordinary_blocker_recovery_without_human_intervention_native_and_process",
-          "status": "passed"
-        },
-        {
-          "name": "orchestration_routing_51",
-          "status": "passed"
-        },
-        {
-          "name": "origin_main_ahead_of_local_main_worktree_and_http_intents_succeed",
-          "status": "passed"
-        },
-        {
-          "name": "pincher_probe_native_02012",
-          "status": "passed"
-        },
-        {
-          "name": "release_liveness_54",
+          "name": "cargo_check_all_targets_locked_02030",
           "status": "passed"
         }
       ],
@@ -303,117 +246,62 @@
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
+            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
+            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAN7W17ZBMJK19674RYRDYG9",
+            "detail": "trajectory:branch_01MAP16FDBB7SP4X2RW95EBKAS",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
+            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
             "kind": "trajectory_step_recorded",
             "sequence": 4
-          },
-          {
-            "detail": "trajectory:branch_01MAN7W17ZBMJK19674RYRDYG9",
-            "event_id": "event:5",
-            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
-            "kind": "trajectory_step_recorded",
-            "sequence": 5
-          },
-          {
-            "detail": "trajectory:branch_01MAN7W17ZBMJK19674RYRDYG9",
-            "event_id": "event:6",
-            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
-            "kind": "trajectory_step_recorded",
-            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 6,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAN7W17ZBMJK19674RYRDYG9": {
+          "branch_01MAP16FDBB7SP4X2RW95EBKAS": {
             "evidence_only": true,
-            "id": "branch_01MAN7W17ZBMJK19674RYRDYG9",
-            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
+            "id": "branch_01MAP16FDBB7SP4X2RW95EBKAS",
+            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
             "steps": [
               {
                 "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
                   "Cargo.toml",
-                  "src/kernel_adapter.rs",
-                  "src/orchestration.rs",
-                  ".github/workflows/publish-crates.yml",
-                  ".github/workflows/decapod-validate.yml",
+                  "Cargo.lock",
                   ".decapod/config.toml",
+                  "README.md",
                   "Cargo.toml",
                   "Cargo.lock",
-                  "src/kernel_adapter.rs",
-                  "src/orchestration.rs",
-                  "tests/bounded_governed_intent_31.rs",
-                  "tests/orchestration_routing_51.rs",
+                  ".decapod/config.toml",
+                  "README.md",
                   "tests/release_liveness_54.rs",
                   "tests/provider_and_init.rs",
                   "tests/runtime_mvp.rs",
-                  "README.md",
-                  ".decapod/config.toml",
+                  "tests/bounded_governed_intent_31.rs",
                   ".decapod/managed/specs/INTENT.md",
                   ".decapod/managed/specs/ARCHITECTURE.md",
                   ".decapod/managed/specs/INTERFACES.md",
                   ".decapod/managed/specs/OPERATIONS.md",
-                  "pincher probe reports discovery_state=managed_compatible, compatible=true, decapod_kernel_version=0.201.2, pincher_version=0.6.0; origin_main_ahead_of_local_main_worktree_and_http_intents_succeed passed (HTTP 201 Created, base_commit=origin/main)."
+                  "Upgraded decapod_kernel =0.201.2 -> =0.203.0 with zero transitive dependency changes, zero warnings under cargo check --all-targets --locked, and reconciled reviewed_sources_digest."
                 ],
                 "proof_refs": [
-                  "origin_main_ahead_of_local_main_worktree_and_http_intents_succeed",
-                  "orchestration_routing_51",
-                  "release_liveness_54",
-                  "pincher_probe_native_02012"
+                  "cargo_check_all_targets_locked_02030"
                 ],
                 "scope": [
                   "root"
                 ],
                 "sequence": 4,
-                "validation_findings": []
-              },
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:5",
-                "observations": [
-                  "src/kernel_adapter.rs",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  "Anchored SESSION_REQUIRED recovery in NativeDecapodAdapter and ProcessDecapodAdapter to canonical repo_root so Decapod 0.201.2 machine-scoped session verification succeeds consistently across repo_root and worktree_root."
-                ],
-                "proof_refs": [
-                  "decision_recovery::ordinary_blocker_recovery_without_human_intervention_native_and_process"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 5,
-                "validation_findings": []
-              },
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:6",
-                "observations": [
-                  "tests/bounded_governed_intent_31.rs",
-                  "Pinned git init --bare -b main and git clone -b main in origin_main_ahead_of_local_main_worktree_and_http_intents_succeed so Ubuntu CI does not default bare HEAD to refs/heads/master."
-                ],
-                "proof_refs": [
-                  "bounded_governed_intent_31"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 6,
                 "validation_findings": []
               }
             ]
@@ -423,19 +311,15 @@
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [
-        "Anchored SESSION_REQUIRED recovery in NativeDecapodAdapter and ProcessDecapodAdapter to canonical repo_root so Decapod 0.201.2 machine-scoped session verification succeeds consistently across repo_root and worktree_root.",
-        "Pinned git init --bare -b main and git clone -b main in origin_main_ahead_of_local_main_worktree_and_http_intents_succeed so Ubuntu CI does not default bare HEAD to refs/heads/master.",
-        "pincher probe reports discovery_state=managed_compatible, compatible=true, decapod_kernel_version=0.201.2, pincher_version=0.6.0; origin_main_ahead_of_local_main_worktree_and_http_intents_succeed passed (HTTP 201 Created, base_commit=origin/main)."
+        "Upgraded decapod_kernel =0.201.2 -> =0.203.0 with zero transitive dependency changes, zero warnings under cargo check --all-targets --locked, and reconciled reviewed_sources_digest."
       ],
       "inspected_files": [
         ".decapod/config.toml",
-        ".github/workflows/decapod-validate.yml",
-        ".github/workflows/publish-crates.yml",
+        "Cargo.lock",
         "Cargo.toml",
-        "src/kernel_adapter.rs",
-        "src/orchestration.rs"
+        "README.md"
       ],
-      "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
+      "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
       "modified_files": [
         ".decapod/config.toml",
         ".decapod/managed/specs/ARCHITECTURE.md",
@@ -445,10 +329,7 @@
         "Cargo.lock",
         "Cargo.toml",
         "README.md",
-        "src/kernel_adapter.rs",
-        "src/orchestration.rs",
         "tests/bounded_governed_intent_31.rs",
-        "tests/orchestration_routing_51.rs",
         "tests/provider_and_init.rs",
         "tests/release_liveness_54.rs",
         "tests/runtime_mvp.rs"
@@ -459,10 +340,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAN7W17ZBMJK19674RYRDYG9",
+      "run_id": "branch_01MAP16FDBB7SP4X2RW95EBKAS",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "bugs_01man7txx7sp4tj5",
+      "task_id": "code_01map157dkeew5q4",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
