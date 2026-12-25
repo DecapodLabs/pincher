@@ -1921,8 +1921,11 @@ impl GovernanceKernel for NativeDecapodAdapter {
                 })
             }
             "SESSION_REQUIRED" | "SESSION_MISSING" | "SESSION_EXPIRED" => {
+                // Anchor session recovery to the canonical repository root so both
+                // `repo_root` and linked worktree invocations resolve the same
+                // machine-scoped session record (`read_agent_session_with_governance_fallback`).
                 let receipt = decapod_kernel::acquire_session_library(
-                    worktree_root,
+                    repo_root,
                     agent_id,
                     self.current_session_password().as_deref(),
                     None,
@@ -3973,8 +3976,11 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             }
             "SESSION_REQUIRED" | "SESSION_MISSING" | "SESSION_EXPIRED" => {
                 self.negotiate_capabilities()?;
+                // Anchor session recovery to the canonical repository root so both
+                // `repo_root` and linked worktree invocations resolve the same
+                // machine-scoped session record (`read_agent_session_with_governance_fallback`).
                 let out = self
-                    .base_command(worktree_root)
+                    .base_command(repo_root)
                     .args(["session", "acquire"])
                     .stdin(Stdio::null())
                     .output()

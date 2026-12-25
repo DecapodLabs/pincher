@@ -169,6 +169,11 @@
       "id": "cp_v060_kernel_fixes",
       "summary": "fix(kernel,orchestration,release): resolve remote base ref, upgrade decapod_kernel 0.201.2, refresh model catalog, prep v0.6.0",
       "input_digest": "sha256:a592ce3960564d1dcaea29d1cf2ed55a7c3d5de633a2f10f387b539c75b5bcf1"
+    },
+    {
+      "id": "cp_v060_session_recovery_fix",
+      "summary": "fix(kernel): anchor SESSION_REQUIRED recovery to repo_root for Decapod 0.201.2 session scoping",
+      "input_digest": "sha256:90c5e51598bf6a3c3ab9f4569de3e5918d17b232001a02e516a4f60e06fdaded"
     }
   ],
   "intents": {
@@ -212,33 +217,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented resolve_accepted_base_ref remote-tracking worktree base-ref alignment, embedded decapod 0.201.2 kernel upgrade, v0.6.0 release baseline, and crates.io-only publish workflow.",
-          "reviewed_code_fingerprint": "09e0d3954391701a5673529ac12330ebd99284332c1b6707417b0087eef730a6",
-          "reviewed_diff_fingerprint": "86430708868e135a70cba445c699aa427bba5a4423b48822228efd2c6b9d9f09",
-          "spec_material_hash": "5f3db6ee9ad39c7d69d85fb9bffb33fa2cfe10a823fa9dbe72137d886c3fe455"
+          "reason": "Documented resolve_accepted_base_ref remote-tracking worktree base-ref alignment, repo_root-anchored session recovery for Decapod 0.201.2, embedded decapod 0.201.2 kernel upgrade, v0.6.0 release baseline, and crates.io-only publish workflow.",
+          "reviewed_code_fingerprint": "e92c99897d72d09d776cb49241b263077b3dc1cfd3362d643f82145db55e9af6",
+          "reviewed_diff_fingerprint": "dd03a0e0f8d98f7350a2189ab6be23d623f04c0af61a09661b4c2d9c9ac7bdf1",
+          "spec_material_hash": "16aca8750ec71361d31f848291a0c9e0fa10444c4ef1dbb7f6d4c41c877fc1f3"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Updated CLI version and decapod_kernel =0.201.2 contracts, documented resolve_accepted_base_ref on bounded intent adapters, and recorded refreshed CanonicalHarness::default_models catalog.",
-          "reviewed_code_fingerprint": "09e0d3954391701a5673529ac12330ebd99284332c1b6707417b0087eef730a6",
-          "reviewed_diff_fingerprint": "86430708868e135a70cba445c699aa427bba5a4423b48822228efd2c6b9d9f09",
+          "reviewed_code_fingerprint": "e92c99897d72d09d776cb49241b263077b3dc1cfd3362d643f82145db55e9af6",
+          "reviewed_diff_fingerprint": "dd03a0e0f8d98f7350a2189ab6be23d623f04c0af61a09661b4c2d9c9ac7bdf1",
           "spec_material_hash": "ba5a82014fb893d33012b4e18d6ee5f97b956cb6cee3661bb819f5858981c073"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Updated v0.6.0 build/packaging baseline with decapod =0.201.2 and clarified that .github/workflows/publish-crates.yml publishes to crates.io without GitHub Release binary tarballs.",
-          "reviewed_code_fingerprint": "09e0d3954391701a5673529ac12330ebd99284332c1b6707417b0087eef730a6",
-          "reviewed_diff_fingerprint": "86430708868e135a70cba445c699aa427bba5a4423b48822228efd2c6b9d9f09",
+          "reviewed_code_fingerprint": "e92c99897d72d09d776cb49241b263077b3dc1cfd3362d643f82145db55e9af6",
+          "reviewed_diff_fingerprint": "dd03a0e0f8d98f7350a2189ab6be23d623f04c0af61a09661b4c2d9c9ac7bdf1",
           "spec_material_hash": "5ed17572646c11f0fbf33517976996eefdfc9b6482818f9e6ad63c5d00699186"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; worktree base-ref resolution strictly aligns with Decapod workspace::base_ref_for_branch without relaxing verification.",
-          "reviewed_code_fingerprint": "09e0d3954391701a5673529ac12330ebd99284332c1b6707417b0087eef730a6",
-          "reviewed_diff_fingerprint": "86430708868e135a70cba445c699aa427bba5a4423b48822228efd2c6b9d9f09",
+          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; worktree base-ref resolution and repo_root session anchoring align strictly with Decapod 0.201.2 without relaxing verification.",
+          "reviewed_code_fingerprint": "e92c99897d72d09d776cb49241b263077b3dc1cfd3362d643f82145db55e9af6",
+          "reviewed_diff_fingerprint": "dd03a0e0f8d98f7350a2189ab6be23d623f04c0af61a09661b4c2d9c9ac7bdf1",
           "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
         }
       ],
@@ -250,14 +255,18 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798157714Z"
+      "updated_at": "1798162593Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:e0365c3403c3fc0e2b59f6780b4d59c9f12cff0c743b2b1e6b75a801539a1f9d",
+      "artifact_hash": "sha256:c25e8bf437c3600bb2e08ac0bc6ef208eb65fb4f44db83af0b18f9f29ed13f20",
       "checks": [
+        {
+          "name": "decision_recovery::ordinary_blocker_recovery_without_human_intervention_native_and_process",
+          "status": "passed"
+        },
         {
           "name": "orchestration_routing_51",
           "status": "passed"
@@ -296,10 +305,17 @@
             "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MAN7W17ZBMJK19674RYRDYG9",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MAN7W17ZBMJK19674RYRDYG9": {
@@ -345,6 +361,23 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  "Anchored SESSION_REQUIRED recovery in NativeDecapodAdapter and ProcessDecapodAdapter to canonical repo_root so Decapod 0.201.2 machine-scoped session verification succeeds consistently across repo_root and worktree_root."
+                ],
+                "proof_refs": [
+                  "decision_recovery::ordinary_blocker_recovery_without_human_intervention_native_and_process"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
@@ -353,6 +386,7 @@
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [
+        "Anchored SESSION_REQUIRED recovery in NativeDecapodAdapter and ProcessDecapodAdapter to canonical repo_root so Decapod 0.201.2 machine-scoped session verification succeeds consistently across repo_root and worktree_root.",
         "pincher probe reports discovery_state=managed_compatible, compatible=true, decapod_kernel_version=0.201.2, pincher_version=0.6.0; origin_main_ahead_of_local_main_worktree_and_http_intents_succeed passed (HTTP 201 Created, base_commit=origin/main)."
       ],
       "inspected_files": [
