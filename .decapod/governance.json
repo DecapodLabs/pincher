@@ -174,6 +174,11 @@
       "id": "cp_v060_session_recovery_fix",
       "summary": "fix(kernel): anchor SESSION_REQUIRED recovery to repo_root for Decapod 0.201.2 session scoping",
       "input_digest": "sha256:90c5e51598bf6a3c3ab9f4569de3e5918d17b232001a02e516a4f60e06fdaded"
+    },
+    {
+      "id": "cp_v060_cargo_test_timeout",
+      "summary": "chore(proof): monotonically raise cargo-test timeout_seconds from 1800 to 3600 for 26-target Decapod 0.201.2 suite",
+      "input_digest": "sha256:8b8b3b57701ee1de6d32f0aec251762a991900fb39ea7a2dd2b7b55a911740bc"
     }
   ],
   "intents": {
@@ -219,7 +224,7 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Documented resolve_accepted_base_ref remote-tracking worktree base-ref alignment, repo_root-anchored session recovery for Decapod 0.201.2, embedded decapod 0.201.2 kernel upgrade, v0.6.0 release baseline, and crates.io-only publish workflow.",
           "reviewed_code_fingerprint": "e92c99897d72d09d776cb49241b263077b3dc1cfd3362d643f82145db55e9af6",
-          "reviewed_diff_fingerprint": "dd03a0e0f8d98f7350a2189ab6be23d623f04c0af61a09661b4c2d9c9ac7bdf1",
+          "reviewed_diff_fingerprint": "29ec16226ed1d9877ba7063a248510fa0880116e0674e0a4efea5fe23110ccfb",
           "spec_material_hash": "16aca8750ec71361d31f848291a0c9e0fa10444c4ef1dbb7f6d4c41c877fc1f3"
         },
         {
@@ -227,7 +232,7 @@
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Updated CLI version and decapod_kernel =0.201.2 contracts, documented resolve_accepted_base_ref on bounded intent adapters, and recorded refreshed CanonicalHarness::default_models catalog.",
           "reviewed_code_fingerprint": "e92c99897d72d09d776cb49241b263077b3dc1cfd3362d643f82145db55e9af6",
-          "reviewed_diff_fingerprint": "dd03a0e0f8d98f7350a2189ab6be23d623f04c0af61a09661b4c2d9c9ac7bdf1",
+          "reviewed_diff_fingerprint": "29ec16226ed1d9877ba7063a248510fa0880116e0674e0a4efea5fe23110ccfb",
           "spec_material_hash": "ba5a82014fb893d33012b4e18d6ee5f97b956cb6cee3661bb819f5858981c073"
         },
         {
@@ -235,15 +240,15 @@
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Updated v0.6.0 build/packaging baseline with decapod =0.201.2 and clarified that .github/workflows/publish-crates.yml publishes to crates.io without GitHub Release binary tarballs.",
           "reviewed_code_fingerprint": "e92c99897d72d09d776cb49241b263077b3dc1cfd3362d643f82145db55e9af6",
-          "reviewed_diff_fingerprint": "dd03a0e0f8d98f7350a2189ab6be23d623f04c0af61a09661b4c2d9c9ac7bdf1",
+          "reviewed_diff_fingerprint": "29ec16226ed1d9877ba7063a248510fa0880116e0674e0a4efea5fe23110ccfb",
           "spec_material_hash": "5ed17572646c11f0fbf33517976996eefdfc9b6482818f9e6ad63c5d00699186"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; worktree base-ref resolution and repo_root session anchoring align strictly with Decapod 0.201.2 without relaxing verification.",
+          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; worktree base-ref resolution, repo_root session anchoring, and monotonic cargo-test timeout increase (1800->3600s) preserve all verification requirements.",
           "reviewed_code_fingerprint": "e92c99897d72d09d776cb49241b263077b3dc1cfd3362d643f82145db55e9af6",
-          "reviewed_diff_fingerprint": "dd03a0e0f8d98f7350a2189ab6be23d623f04c0af61a09661b4c2d9c9ac7bdf1",
+          "reviewed_diff_fingerprint": "29ec16226ed1d9877ba7063a248510fa0880116e0674e0a4efea5fe23110ccfb",
           "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
         }
       ],
@@ -255,7 +260,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798162593Z"
+      "updated_at": "1798165084Z"
     },
     "trajectory": {
       "active_boundaries": [
