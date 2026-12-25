@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "929a8d6954ff84ee4ec5106cbfb10a33d2e1f65f",
+    "accepted_commit": "57ee918c8ca48ea0c55771decab6537275c1ffba",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -125,32 +125,54 @@
     }
   },
   "change": {
-    "id": "change_01MAP16F9XH95YQBJSYZ2016ZT",
-    "base_commit": "929a8d6954ff84ee4ec5106cbfb10a33d2e1f65f",
+    "id": "change_01MAQBH741JSA9AMPYVS5T1APR",
+    "base_commit": "57ee918c8ca48ea0c55771decab6537275c1ffba",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim_decapod_02030": {
-      "statement": "decapod_kernel is pinned at =0.203.0 in Cargo.toml and Cargo.lock (keeping pincher 0.6.0), compiles with zero warnings, passes all tests and decapod validate publication_ready: true",
-      "falsifier": "Cargo.toml/Cargo.lock pin differs from =0.203.0, cargo clippy/test fails, or decapod validate is not publication_ready",
+    "claim-pincher-human-cli-celestial-atelier": {
+      "statement": "Pincher presents curated clap help and TTY/NO_COLOR-aware Celestial Atelier human terminal output for version, runs, serve startup readiness on stderr, and clean pincher: error diagnostics without altering any JSON, JSONL, HTTP/SSE, CLI flag, or exit-code machine contract.",
+      "falsifier": "Any existing test in tests/*.rs fails, any JSON/JSONL stdout output changes schema or emits ANSI bytes, non-TTY or NO_COLOR=1 output contains ANSI escapes, serve prints bearer token material, or decapod validate fails.",
       "status": "supported",
       "proof_refs": [
-        "tests/bounded_governed_intent_31.rs",
-        "tests/provider_and_init.rs",
-        "tests/release_liveness_54.rs",
-        "tests/runtime_mvp.rs"
+        "src/cli_fmt.rs",
+        "src/main.rs",
+        "tests/cli_human_surface.rs"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp_v060_decapod_02030",
-      "summary": "chore(kernel): upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
-      "input_digest": "sha256:15277decf58e8dadbe0323dca47b09a4ec406753205e3adf524e6e029c416781"
+      "id": "chk-pincher-cli-celestial-atelier",
+      "summary": "Elevate Pincher direct human-facing CLI with Celestial Atelier / Molecular Continuity presentation (src/cli_fmt.rs, src/main.rs, tests/cli_human_surface.rs, living specs) while preserving 100% of machine contracts.",
+      "input_digest": "sha256:8dfa3160509168e6d67baf5905b744eefa15f388c72609f7fd503b18efd16c8c",
+      "proof_refs": [
+        "src/cli_fmt.rs",
+        "src/main.rs",
+        "tests/cli_human_surface.rs"
+      ]
+    },
+    {
+      "id": "chk-pincher-cli-celestial-atelier-v2",
+      "summary": "Elevate Pincher direct human-facing CLI with Celestial Atelier / Molecular Continuity presentation (src/cli_fmt.rs, src/main.rs, tests/cli_human_surface.rs, living specs) while preserving 100% of machine contracts.",
+      "input_digest": "sha256:53756d237823cadec3e00925b3c540fee8d94978d1cab569db86ff765a43428d",
+      "proof_refs": [
+        "src/cli_fmt.rs",
+        "src/main.rs",
+        "tests/cli_human_surface.rs"
+      ]
+    },
+    {
+      "id": "chk-pincher-cli-serve-test-path-fix",
+      "summary": "Harden cli_human_surface serve test for restricted CI PATH via POSIX sh kill builtin and RAII ChildGuard.",
+      "input_digest": "sha256:9f4ee826cd466e062319855f437839faf1f492283b38d4bb3d94fa84fdcc1a10",
+      "proof_refs": [
+        "tests/cli_human_surface.rs"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01MAP16F9XH95YQBJSYZ2016ZT": {
+    "intent:change_01MAQBH741JSA9AMPYVS5T1APR": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -160,14 +182,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+      "id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
-      "refined_intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
+      "raw_intent": "Elevate Pincher direct human-facing CLI aesthetic and ergonomics (Celestial Atelier)",
+      "refined_intent": "Elevate Pincher direct human-facing CLI aesthetic and ergonomics (Celestial Atelier)",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -176,13 +198,20 @@
     "plan": {
       "constraints": {
         "file_touch_budget": null,
-        "forbidden_paths": []
+        "forbidden_paths": [
+          ".github/workflows/",
+          "Cargo.toml",
+          "Cargo.lock"
+        ]
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
+      "intent": "Elevate Pincher's direct human-facing CLI help, version, runs, serve startup card, and error diagnostics with an ultra-refined TTY/NO_COLOR-aware Celestial Atelier presentation module (src/cli_fmt.rs + src/main.rs), while preserving 100% of machine JSON/JSONL/HTTP/SSE contracts, CLI flags, and exit codes.",
       "phases": [],
       "proof_hooks": [
+        "cargo fmt --check",
+        "cargo clippy --all-targets -- -D warnings",
+        "cargo test",
         "decapod validate"
       ],
       "schema_version": "1.1.0",
@@ -190,118 +219,177 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Upgraded embedded decapod_kernel crate pin to =0.203.0 for Pincher v0.6.0 release parity with Darkmatter's PINCHER_EMBEDDED_DECAPOD_VERSION freshness gate while keeping repository governance baseline documented at v0.201.2.",
-          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
-          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
-          "spec_material_hash": "59f6c2d35a89406d5360cb7e596d7a59540bce6d29cbf730d02919d1478121a9"
+          "reason": "Refreshed fingerprint after hardening tests/cli_human_surface.rs to send SIGTERM via POSIX sh builtin with RAII ChildGuard reaping under restricted CI PATH.",
+          "reviewed_code_fingerprint": "c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53",
+          "reviewed_diff_fingerprint": "fb37b905a1524d9950bddd8af63f77b81c91d39a9affe447987c090f373d875b",
+          "spec_material_hash": "c77b1b979ed2e6febd732ac494b503964f4d21b3b36ed8bde864b188a3ebb883"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated CLI version and compiled-in decapod_kernel dependency contracts to =0.203.0 for Pincher v0.6.0.",
-          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
-          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
-          "spec_material_hash": "f36964993dd94a5761074b4cae796065f0f584298abafe23fd6f3c6c5bc8eaaa"
+          "reason": "Refreshed fingerprint after hardening tests/cli_human_surface.rs; CLI contracts unchanged.",
+          "reviewed_code_fingerprint": "c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53",
+          "reviewed_diff_fingerprint": "fb37b905a1524d9950bddd8af63f77b81c91d39a9affe447987c090f373d875b",
+          "spec_material_hash": "fa941a4d6eb0b8b5b89c938790f8218f4de78785e131f94db0278e9cdf6d742c"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated Pincher v0.6.0 build and packaging baseline to embedded decapod =0.203.0.",
-          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
-          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
+          "reason": "Only generated codebase attestation fingerprint refreshed after test harness hardening.",
+          "reviewed_code_fingerprint": "c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53",
+          "reviewed_diff_fingerprint": "fb37b905a1524d9950bddd8af63f77b81c91d39a9affe447987c090f373d875b",
           "spec_material_hash": "7ac8a447d648d2c0db4dc7362b581b61d38e4dbc5102c7ccff20355052b6b97d"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; upgrading embedded decapod_kernel from =0.201.2 to =0.203.0 strictly preserves all verification guarantees.",
-          "reviewed_code_fingerprint": "dac6df57e240de14aa9f3327c86198ea4274e9869998883efb7dd4f7c3b083d0",
-          "reviewed_diff_fingerprint": "c6a818dbc6d4a6c2d8263da5188034201756d45ece057563c9194507cd5f1c69",
+          "reason": "Only generated codebase attestation fingerprint refreshed after test harness hardening.",
+          "reviewed_code_fingerprint": "c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53",
+          "reviewed_diff_fingerprint": "fb37b905a1524d9950bddd8af63f77b81c91d39a9affe447987c090f373d875b",
           "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Upgrade embedded decapod_kernel to =0.203.0 for Pincher v0.6.0 release",
+      "title": "Elevate Pincher direct human-facing CLI aesthetic and ergonomics (Celestial Atelier)",
       "todo_ids": [
-        "code_01map157dkeew5q4"
+        "cicd_01maqbd0sk1mkp3h"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798183539Z"
+      "updated_at": "1798233191Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:2ae0acdce9a22e343ae5cc3ebe25442a0dad3ec41ade228145818404335078da",
+      "artifact_hash": "sha256:a1695dc7a51c692d60452c2fc19ad46232f443b2a0a5431e999991df77b2bd46",
       "checks": [
         {
-          "name": "cargo_check_all_targets_locked_02030",
+          "name": "cargo-clippy",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "cli-unit-and-integration",
           "status": "passed"
         }
       ],
-      "current_phase": "intent",
+      "current_phase": "verify",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+            "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+            "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAP16FDBB7SP4X2RW95EBKAS",
+            "detail": "trajectory:branch_01MAQBH7CXKQDXKKCC1RXXCQZ4",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+            "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MAQBH7CXKQDXKKCC1RXXCQZ4",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MAQBH7CXKQDXKKCC1RXXCQZ4",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 6,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAP16FDBB7SP4X2RW95EBKAS": {
+          "branch_01MAQBH7CXKQDXKKCC1RXXCQZ4": {
             "evidence_only": true,
-            "id": "branch_01MAP16FDBB7SP4X2RW95EBKAS",
-            "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+            "id": "branch_01MAQBH7CXKQDXKKCC1RXXCQZ4",
+            "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
             "steps": [
               {
-                "action": "trajectory.record",
+                "action": "design",
                 "custody_event_id": "event:4",
                 "observations": [
-                  "Cargo.toml",
-                  "Cargo.lock",
-                  ".decapod/config.toml",
-                  "README.md",
-                  "Cargo.toml",
-                  "Cargo.lock",
-                  ".decapod/config.toml",
-                  "README.md",
-                  "tests/release_liveness_54.rs",
-                  "tests/provider_and_init.rs",
+                  "src/main.rs",
+                  "src/host_contract.rs",
+                  "src/server.rs",
                   "tests/runtime_mvp.rs",
-                  "tests/bounded_governed_intent_31.rs",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  "Upgraded decapod_kernel =0.201.2 -> =0.203.0 with zero transitive dependency changes, zero warnings under cargo check --all-targets --locked, and reconciled reviewed_sources_digest."
+                  "tests/native_decapod_control_plane_12.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "tests/active_dispatch_target_58.rs",
+                  "tests/release_liveness_54.rs"
                 ],
-                "proof_refs": [
-                  "cargo_check_all_targets_locked_02030"
-                ],
+                "proof_refs": [],
                 "scope": [
                   "root"
                 ],
                 "sequence": 4,
+                "validation_findings": []
+              },
+              {
+                "action": "verify",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "src/cli_fmt.rs",
+                  "src/main.rs",
+                  "tests/cli_human_surface.rs",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/VALIDATION.md",
+                  "src/cli_fmt.rs (6/6 unit tests passed), tests/cli_human_surface.rs (5/5 integration tests passed), cargo fmt --check passed, cargo clippy --all-targets -- -D warnings passed with 0 warnings"
+                ],
+                "proof_refs": [
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "cli-unit-and-integration"
+                ],
+                "scope": [
+                  ".decapod/managed/specs/",
+                  "root",
+                  "src/cli_fmt.rs",
+                  "src/main.rs",
+                  "tests/cli_human_surface.rs"
+                ],
+                "sequence": 5,
+                "validation_findings": []
+              },
+              {
+                "action": "verify",
+                "custody_event_id": "event:6",
+                "observations": [
+                  "tests/cli_human_surface.rs",
+                  "Fixed tests/cli_human_surface.rs to use POSIX sh builtin kill instead of external kill binary missing on restricted cargo-test PATH, plus RAII ChildGuard reaping."
+                ],
+                "proof_refs": [
+                  "cargo-fmt"
+                ],
+                "scope": [
+                  ".decapod/managed/specs/",
+                  "root",
+                  "src/cli_fmt.rs",
+                  "src/main.rs",
+                  "tests/cli_human_surface.rs"
+                ],
+                "sequence": 6,
                 "validation_findings": []
               }
             ]
@@ -311,39 +399,45 @@
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [
-        "Upgraded decapod_kernel =0.201.2 -> =0.203.0 with zero transitive dependency changes, zero warnings under cargo check --all-targets --locked, and reconciled reviewed_sources_digest."
+        "Fixed tests/cli_human_surface.rs to use POSIX sh builtin kill instead of external kill binary missing on restricted cargo-test PATH, plus RAII ChildGuard reaping.",
+        "src/cli_fmt.rs (6/6 unit tests passed), tests/cli_human_surface.rs (5/5 integration tests passed), cargo fmt --check passed, cargo clippy --all-targets -- -D warnings passed with 0 warnings"
       ],
       "inspected_files": [
-        ".decapod/config.toml",
-        "Cargo.lock",
-        "Cargo.toml",
-        "README.md"
+        "src/host_contract.rs",
+        "src/main.rs",
+        "src/server.rs",
+        "tests/active_dispatch_target_58.rs",
+        "tests/native_decapod_control_plane_12.rs",
+        "tests/release_liveness_54.rs",
+        "tests/runtime_mvp.rs",
+        "tests/todo_id_binding_37.rs"
       ],
-      "intent_id": "intent:change_01MAP16F9XH95YQBJSYZ2016ZT",
+      "intent_id": "intent:change_01MAQBH741JSA9AMPYVS5T1APR",
       "modified_files": [
-        ".decapod/config.toml",
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/OPERATIONS.md",
-        "Cargo.lock",
-        "Cargo.toml",
-        "README.md",
-        "tests/bounded_governed_intent_31.rs",
-        "tests/provider_and_init.rs",
-        "tests/release_liveness_54.rs",
-        "tests/runtime_mvp.rs"
+        ".decapod/managed/specs/VALIDATION.md",
+        "src/cli_fmt.rs",
+        "src/main.rs",
+        "tests/cli_human_surface.rs"
       ],
       "next_transitions": [
+        "Checkpoint, commit candidate, run full decapod validate until publication_ready=true, push branch and open non-draft PR",
+        "Implement src/cli_fmt.rs, elevate src/main.rs, add tests/cli_human_surface.rs, update living specs, verify and validate",
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
-        "root"
+        ".decapod/managed/specs/",
+        "root",
+        "src/cli_fmt.rs",
+        "src/main.rs",
+        "tests/cli_human_surface.rs"
       ],
-      "run_id": "branch_01MAP16FDBB7SP4X2RW95EBKAS",
+      "run_id": "branch_01MAQBH7CXKQDXKKCC1RXXCQZ4",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01map157dkeew5q4",
+      "task_id": "cicd_01maqbd0sk1mkp3h",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
