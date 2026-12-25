@@ -1,11 +1,19 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "e32c93701e5d2838c0a6581404e8757caf3b73d8",
+    "accepted_commit": "f9cddd0fa7e8ee5fba6795c5f85c1c778953e69e",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
         "statement": "Pincher parses [agent.routing] from .decapod/config.toml with canonical 4-harness lineup (antigravity/claude/codex/pincher), accepts darkmatter.orchestration_envelope.v1 on /v1/intents without keyword heuristics, fails over primary->secondary->tertiary, surfaces usage/budget steering posture, and returns concise ack/question/result lifecycle responses",
+        "status": "open"
+      },
+      "claim:claim-pincher-readme-accuracy-63": {
+        "falsifier": "README.md claims Rust library linkage enforces OS/host confinement, leaves the v0.201.0 badge vs =0.199.0 crate pin unexplained, omits Quick Start build/install instructions, or decapod validate fails.",
+        "proof_refs": [
+          "README.md"
+        ],
+        "statement": "README.md accurately scopes Pincher mediation vs host/Decapod-policy OS/container confinement, explicitly reconciles the Cargo.toml decapod = '=0.199.0' crate pin against the v0.201.0 repository governance badge, and includes cargo build --release / cargo install --path . before pincher version --json.",
         "status": "open"
       },
       "claim:claim_issue58_dispatch_target": {
@@ -117,29 +125,54 @@
     }
   },
   "change": {
-    "id": "change_01MAKJMY1R4YT18NM3ER1W3SGH",
-    "base_commit": "e32c93701e5d2838c0a6581404e8757caf3b73d8",
+    "id": "change_01MAN7W149TTNEZQCQR8XE94VZ",
+    "base_commit": "f9cddd0fa7e8ee5fba6795c5f85c1c778953e69e",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-pincher-readme-accuracy-63": {
-      "statement": "README.md accurately scopes Pincher mediation vs host/Decapod-policy OS/container confinement, explicitly reconciles the Cargo.toml decapod = '=0.199.0' crate pin against the v0.201.0 repository governance badge, and includes cargo build --release / cargo install --path . before pincher version --json.",
-      "falsifier": "README.md claims Rust library linkage enforces OS/host confinement, leaves the v0.201.0 badge vs =0.199.0 crate pin unexplained, omits Quick Start build/install instructions, or decapod validate fails.",
-      "status": "open",
+    "claim_base_ref_fix": {
+      "statement": "ensure_isolated_worktree_with_scope and POST /v1/intents succeed without GOVERNANCE_PR_BASE_MISMATCH when origin/main is ahead of local refs/heads/main",
+      "falsifier": "Regression test with local main behind origin/main fails with GOVERNANCE_PR_BASE_MISMATCH or HTTP 500",
+      "status": "supported",
       "proof_refs": [
-        "README.md"
+        "tests/bounded_governed_intent_31.rs::origin_main_ahead_of_local_main_worktree_and_http_intents_succeed"
+      ]
+    },
+    "claim_decapod_02012": {
+      "statement": "decapod_kernel is pinned at =0.201.2 in Cargo.toml and Cargo.lock, compiles cleanly with zero clippy warnings, and pincher probe reports managed_compatible on 0.201.2 repos",
+      "falsifier": "cargo clippy/test fails or pincher probe reports stale_or_incompatible on a 0.201.2 repo",
+      "status": "supported",
+      "proof_refs": [
+        "tests/bounded_governed_intent_31.rs::origin_main_ahead_of_local_main_worktree_and_http_intents_succeed",
+        "tests/release_liveness_54.rs"
+      ]
+    },
+    "claim_model_catalog_refresh": {
+      "statement": "CanonicalHarness::default_models and default fallback in src/orchestration.rs use latest for external harnesses and current NVIDIA NIM models for Pincher",
+      "falsifier": "Any dead 2025 model string remains in src/orchestration.rs defaults or orchestration tests fail",
+      "status": "supported",
+      "proof_refs": [
+        "tests/orchestration_routing_51.rs"
+      ]
+    },
+    "claim_v060_release_prep": {
+      "statement": "pincher package version is bumped to 0.6.0 in Cargo.toml and Cargo.lock with release-liveness tests and living specs aligned",
+      "falsifier": "Cargo.toml/Cargo.lock version mismatch, release_liveness_54 fails, or decapod validate is not publication_ready",
+      "status": "supported",
+      "proof_refs": [
+        "tests/release_liveness_54.rs"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "chk-pincher-63-1",
-      "summary": "Refine README.md confinement honesty, crate pin vs repo governance reconciliation, and Quick Start build/install snippet with matching living specs",
-      "input_digest": "sha256:596f92da0bfbf8b91efae67bee9572540d4f26696ea31659e05f5f8d330f61ad"
+      "id": "cp_v060_kernel_fixes",
+      "summary": "fix(kernel,orchestration,release): resolve remote base ref, upgrade decapod_kernel 0.201.2, refresh model catalog, prep v0.6.0",
+      "input_digest": "sha256:a592ce3960564d1dcaea29d1cf2ed55a7c3d5de633a2f10f387b539c75b5bcf1"
     }
   ],
   "intents": {
-    "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH": {
+    "intent:change_01MAN7W149TTNEZQCQR8XE94VZ": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -149,14 +182,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
+      "id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Refine pincher README confinement accuracy, crate pin vs repo governance version clarity, and Quick Start build/install step",
-      "refined_intent": "Refine pincher README confinement accuracy, crate pin vs repo governance version clarity, and Quick Start build/install step",
+      "raw_intent": "Fix GOVERNANCE_PR_BASE_MISMATCH worktree base ref, upgrade decapod_kernel to 0.201.2, refresh model catalog, and prep v0.6.0 release",
+      "refined_intent": "Fix GOVERNANCE_PR_BASE_MISMATCH worktree base ref, upgrade decapod_kernel to 0.201.2, refresh model catalog, and prep v0.6.0 release",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -169,7 +202,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Refine pincher README confinement accuracy, crate pin vs repo governance version clarity, and Quick Start build/install step",
+      "intent": "Fix GOVERNANCE_PR_BASE_MISMATCH worktree base ref, upgrade decapod_kernel to 0.201.2, refresh model catalog, and prep v0.6.0 release",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -179,54 +212,66 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Updated Deployment Topology in ARCHITECTURE.md to match refined README.md confinement scoping (host and Decapod security policy enforce OS/container confinement), Quick Start build/install snippet, and explicit reconciliation of Cargo.toml decapod = '=0.199.0' vs v0.201.0 repo governance.",
-          "reviewed_code_fingerprint": "823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa",
-          "reviewed_diff_fingerprint": "a5b65092d189353dcbf3956d23191cee9ad1c6fc973245d369d3ca648497f25c",
-          "spec_material_hash": "80c2916e91034899d7032bc3112848c074203bede1f1750cf2042968dee088a7"
+          "reason": "Documented resolve_accepted_base_ref remote-tracking worktree base-ref alignment, embedded decapod 0.201.2 kernel upgrade, v0.6.0 release baseline, and crates.io-only publish workflow.",
+          "reviewed_code_fingerprint": "09e0d3954391701a5673529ac12330ebd99284332c1b6707417b0087eef730a6",
+          "reviewed_diff_fingerprint": "86430708868e135a70cba445c699aa427bba5a4423b48822228efd2c6b9d9f09",
+          "spec_material_hash": "5f3db6ee9ad39c7d69d85fb9bffb33fa2cfe10a823fa9dbe72137d886c3fe455"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated Release, Packaging & Governance Projection Baseline in INTERFACES.md to document the refined README.md Quick Start build/install commands, honest confinement boundary wording, and explicit crate-pin vs repo-governance version clarity.",
-          "reviewed_code_fingerprint": "823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa",
-          "reviewed_diff_fingerprint": "a5b65092d189353dcbf3956d23191cee9ad1c6fc973245d369d3ca648497f25c",
-          "spec_material_hash": "8b412183270b7ad8967bdf18f9b093bb691bd7354964eec34c20bbfed19f3006"
+          "reason": "Updated CLI version and decapod_kernel =0.201.2 contracts, documented resolve_accepted_base_ref on bounded intent adapters, and recorded refreshed CanonicalHarness::default_models catalog.",
+          "reviewed_code_fingerprint": "09e0d3954391701a5673529ac12330ebd99284332c1b6707417b0087eef730a6",
+          "reviewed_diff_fingerprint": "86430708868e135a70cba445c699aa427bba5a4423b48822228efd2c6b9d9f09",
+          "spec_material_hash": "ba5a82014fb893d33012b4e18d6ee5f97b956cb6cee3661bb819f5858981c073"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed OPERATIONS.md against final candidate diff: only README.md and living-spec documentation prose changed; operational runbooks, deployment checks, and maintenance procedures in OPERATIONS.md remain accurate and unchanged.",
-          "reviewed_code_fingerprint": "823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa",
-          "reviewed_diff_fingerprint": "a5b65092d189353dcbf3956d23191cee9ad1c6fc973245d369d3ca648497f25c",
-          "spec_material_hash": "e7587d86962b2088a49aa7a62826b524655a579d3420fa156096485846c1241e"
+          "reason": "Updated v0.6.0 build/packaging baseline with decapod =0.201.2 and clarified that .github/workflows/publish-crates.yml publishes to crates.io without GitHub Release binary tarballs.",
+          "reviewed_code_fingerprint": "09e0d3954391701a5673529ac12330ebd99284332c1b6707417b0087eef730a6",
+          "reviewed_diff_fingerprint": "86430708868e135a70cba445c699aa427bba5a4423b48822228efd2c6b9d9f09",
+          "spec_material_hash": "5ed17572646c11f0fbf33517976996eefdfc9b6482818f9e6ad63c5d00699186"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed SECURITY.md against final candidate diff: clarifying in README.md that OS/container confinement is enforced by host and Decapod security policy aligns documentation with existing SECURITY.md boundaries without changing any runtime security controls.",
-          "reviewed_code_fingerprint": "823088fd04bab9fcbcb08b3a06a5729120f27085fc6a6a61046fcacb03b0bcfa",
-          "reviewed_diff_fingerprint": "a5b65092d189353dcbf3956d23191cee9ad1c6fc973245d369d3ca648497f25c",
+          "reason": "No security policy, confinement boundary, secret-redaction, or trust-model invariants changed; worktree base-ref resolution strictly aligns with Decapod workspace::base_ref_for_branch without relaxing verification.",
+          "reviewed_code_fingerprint": "09e0d3954391701a5673529ac12330ebd99284332c1b6707417b0087eef730a6",
+          "reviewed_diff_fingerprint": "86430708868e135a70cba445c699aa427bba5a4423b48822228efd2c6b9d9f09",
           "spec_material_hash": "4fb56b37e02d1963a0b02d40765759fc8edf3310c353e80a22cc0ab24ef20b67"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Refine pincher README confinement accuracy, crate pin vs repo governance version clarity, and Quick Start build/install step",
+      "title": "Fix GOVERNANCE_PR_BASE_MISMATCH worktree base ref, upgrade decapod_kernel to 0.201.2, refresh model catalog, and prep v0.6.0 release",
       "todo_ids": [
-        "docs_01makjkp1gehsf1c"
+        "bugs_01man7txx7sp4tj5"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798101006Z"
+      "updated_at": "1798157714Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:a81df3e0a15e6f4053eff6114c25f97a61ca2eb18d11b9ba50e7a46cc0b1ed37",
+      "artifact_hash": "sha256:e0365c3403c3fc0e2b59f6780b4d59c9f12cff0c743b2b1e6b75a801539a1f9d",
       "checks": [
         {
-          "name": "readme_accuracy_and_confinement_honesty",
+          "name": "orchestration_routing_51",
+          "status": "passed"
+        },
+        {
+          "name": "origin_main_ahead_of_local_main_worktree_and_http_intents_succeed",
+          "status": "passed"
+        },
+        {
+          "name": "pincher_probe_native_02012",
+          "status": "passed"
+        },
+        {
+          "name": "release_liveness_54",
           "status": "passed"
         }
       ],
@@ -235,20 +280,20 @@
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
+            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
+            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAKJMY7QHQBAD68BMKE3QJAE",
+            "detail": "trajectory:branch_01MAN7W17ZBMJK19674RYRDYG9",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
+            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           }
@@ -257,26 +302,43 @@
         "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAKJMY7QHQBAD68BMKE3QJAE": {
+          "branch_01MAN7W17ZBMJK19674RYRDYG9": {
             "evidence_only": true,
-            "id": "branch_01MAKJMY7QHQBAD68BMKE3QJAE",
-            "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
+            "id": "branch_01MAN7W17ZBMJK19674RYRDYG9",
+            "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
             "steps": [
               {
                 "action": "trajectory.record",
-                "command": "decapod rpc --op specs.refresh",
                 "custody_event_id": "event:4",
                 "observations": [
-                  "README.md",
                   "Cargo.toml",
+                  "src/kernel_adapter.rs",
+                  "src/orchestration.rs",
+                  ".github/workflows/publish-crates.yml",
+                  ".github/workflows/decapod-validate.yml",
+                  ".decapod/config.toml",
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  "src/kernel_adapter.rs",
+                  "src/orchestration.rs",
+                  "tests/bounded_governed_intent_31.rs",
+                  "tests/orchestration_routing_51.rs",
+                  "tests/release_liveness_54.rs",
+                  "tests/provider_and_init.rs",
+                  "tests/runtime_mvp.rs",
                   "README.md",
+                  ".decapod/config.toml",
                   ".decapod/managed/specs/INTENT.md",
                   ".decapod/managed/specs/ARCHITECTURE.md",
                   ".decapod/managed/specs/INTERFACES.md",
-                  "Softened line 7 host-bypass overclaim, explicitly reconciled Cargo.toml decapod = '=0.199.0' crate pin vs v0.201.0 repo governance badge, and added cargo build --release / cargo install --path . before pincher version --json"
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  "pincher probe reports discovery_state=managed_compatible, compatible=true, decapod_kernel_version=0.201.2, pincher_version=0.6.0; origin_main_ahead_of_local_main_worktree_and_http_intents_succeed passed (HTTP 201 Created, base_commit=origin/main)."
                 ],
                 "proof_refs": [
-                  "readme_accuracy_and_confinement_honesty"
+                  "origin_main_ahead_of_local_main_worktree_and_http_intents_succeed",
+                  "orchestration_routing_51",
+                  "release_liveness_54",
+                  "pincher_probe_native_02012"
                 ],
                 "scope": [
                   "root"
@@ -288,24 +350,36 @@
           }
         }
       },
-      "declared_commands": [
-        "decapod rpc --op specs.refresh",
-        "decapod validate --format json"
-      ],
+      "declared_commands": [],
       "destination": "pull request",
       "evidence": [
-        "Softened line 7 host-bypass overclaim, explicitly reconciled Cargo.toml decapod = '=0.199.0' crate pin vs v0.201.0 repo governance badge, and added cargo build --release / cargo install --path . before pincher version --json"
+        "pincher probe reports discovery_state=managed_compatible, compatible=true, decapod_kernel_version=0.201.2, pincher_version=0.6.0; origin_main_ahead_of_local_main_worktree_and_http_intents_succeed passed (HTTP 201 Created, base_commit=origin/main)."
       ],
       "inspected_files": [
+        ".decapod/config.toml",
+        ".github/workflows/decapod-validate.yml",
+        ".github/workflows/publish-crates.yml",
         "Cargo.toml",
-        "README.md"
+        "src/kernel_adapter.rs",
+        "src/orchestration.rs"
       ],
-      "intent_id": "intent:change_01MAKJMY1R4YT18NM3ER1W3SGH",
+      "intent_id": "intent:change_01MAN7W149TTNEZQCQR8XE94VZ",
       "modified_files": [
+        ".decapod/config.toml",
         ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
-        "README.md"
+        ".decapod/managed/specs/OPERATIONS.md",
+        "Cargo.lock",
+        "Cargo.toml",
+        "README.md",
+        "src/kernel_adapter.rs",
+        "src/orchestration.rs",
+        "tests/bounded_governed_intent_31.rs",
+        "tests/orchestration_routing_51.rs",
+        "tests/provider_and_init.rs",
+        "tests/release_liveness_54.rs",
+        "tests/runtime_mvp.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -313,10 +387,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAKJMY7QHQBAD68BMKE3QJAE",
+      "run_id": "branch_01MAN7W17ZBMJK19674RYRDYG9",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "docs_01makjkp1gehsf1c",
+      "task_id": "bugs_01man7txx7sp4tj5",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
