@@ -192,7 +192,7 @@ jobs:
     needs: [release-plz]
     if: ${{ always() && github.repository == 'DecapodLabs/pincher' && (needs.release-plz.result == 'skipped' || needs.release-plz.result == 'success') && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'release' || (needs.release-plz.result == 'success' && needs.release-plz.outputs.releases_created == 'true') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
     concurrency:
@@ -289,6 +289,12 @@ jobs:
       - name: Install Rust toolchain
         if: ${{ steps.precheck.outputs.skip_build != 'true' }}
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        if: ${{ steps.precheck.outputs.skip_build != 'true' }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "pincher-release-darwin-arm64"
 
       - name: Build native Apple Silicon binary and generate checksum
         if: ${{ steps.precheck.outputs.skip_build != 'true' }}
