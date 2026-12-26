@@ -22,6 +22,7 @@ fn repo_root() -> PathBuf {
 ///    upstream `decapod` upgrades gated behind fmt/clippy/test.
 /// 6. `.decapod/config.toml` declares `source_coverage` for `decapod-validate.yml`, `release.yml`,
 ///    and `cascade-upgrade.yml`.
+/// 7. `.gitignore` does not ignore tracked `Cargo.lock` (required by `release-plz`).
 #[test]
 fn release_liveness_and_publish_workflow_contract_are_intact() {
     let root = repo_root();
@@ -60,6 +61,17 @@ fn release_liveness_and_publish_workflow_contract_are_intact() {
     assert!(
         cargo_lock_raw.contains(&expected_decapod_lock),
         "Cargo.lock decapod version drifted from linked decapod_kernel ({linked_decapod})"
+    );
+
+    let gitignore = fs::read_to_string(root.join(".gitignore")).expect("read .gitignore");
+    let ignores_cargo_lock = gitignore.lines().map(str::trim).any(|line| {
+        !line.is_empty()
+            && !line.starts_with('#')
+            && matches!(line, "Cargo.lock" | "/Cargo.lock" | "**/Cargo.lock")
+    });
+    assert!(
+        !ignores_cargo_lock,
+        ".gitignore must not list committed Cargo.lock (release-plz rejects ignored tracked Cargo.lock)"
     );
 
     assert!(

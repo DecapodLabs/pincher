@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "57ee918c8ca48ea0c55771decab6537275c1ffba",
+    "accepted_commit": "34a931452f4f5b3ad01842ab3f1b12d0d160f1e6",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -125,119 +125,34 @@
     }
   },
   "change": {
-    "id": "change_01MAQAQVGWZDEJXJJEKJP3QSAY",
-    "base_commit": "57ee918c8ca48ea0c55771decab6537275c1ffba",
+    "id": "change_01MAR9Q2JTAX80T3VK2M9AX8ER",
+    "base_commit": "34a931452f4f5b3ad01842ab3f1b12d0d160f1e6",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-pincher-release-cascade": {
-      "statement": "Pincher automates release-plz crates.io and macOS Apple Silicon binary releases with cross-repo release cascade dispatch to darkmatter and homebrew-tap, independently verifies and upgrades embedded decapod_kernel via scripts/cascade-upgrade-deps.py and cascade-upgrade.yml, and safely classifies immutable release-only PR diffs in decapod-validate.yml without weakening normal PR governance.",
-      "falsifier": "python3 -m unittest discover -s scripts -p 'test_*.py' -v, ruby -ryaml workflow lint, cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test --locked, or decapod validate fails, or release_only admits any non-{Cargo.toml,Cargo.lock,CHANGELOG.md} path.",
+    "claim-pincher-gitignore-cargo-lock": {
+      "statement": "Removing Cargo.lock from .gitignore resolves release-plz tracked-lockfile rejection (run 51895860275) while tests/release_liveness_54.rs permanently guards against re-ignoring Cargo.lock.",
+      "falsifier": "git check-ignore Cargo.lock exits 0, tests/release_liveness_54.rs fails, or decapod validate fails.",
       "status": "supported",
       "proof_refs": [
-        ".github/workflows/cascade-upgrade.yml",
-        ".github/workflows/decapod-validate.yml",
-        ".github/workflows/release.yml",
-        "scripts/test_cascade_upgrade_deps.py",
+        ".gitignore",
         "tests/release_liveness_54.rs"
-      ]
-    },
-    "claim-pincher-release-only-validate-gate": {
-      "statement": ".github/workflows/decapod-validate.yml classifies release_only strictly from immutable CHANGE_BASE..CHANGE_HEAD git diffs when PR branch matches release-plz-* or release-please--* (or release label) and every changed path is in {Cargo.toml, Cargo.lock, CHANGELOG.md}, running fmt/clippy/test unconditionally and passing CHANGE_EVENT=push + DECAPOD_VALIDATE_SKIP_FINGERPRINT_GATES=1 only for verified release_only PRs.",
-      "falsifier": "test_release_only_classifier_executes_fail_closed_against_real_git_diffs fails or permits any diff touching non-release paths or non-release branches to classify as release_only=true.",
-      "status": "supported",
-      "proof_refs": [
-        ".github/workflows/decapod-validate.yml",
-        "scripts/test_cascade_upgrade_deps.py"
-      ]
-    },
-    "claim-pincher-release-plz-cascade": {
-      "statement": "Pincher automates release cuts via .github/release.toml and .github/workflows/release.yml (retiring publish-crates.yml), building native macOS Apple Silicon pincher + pincher-v<VERSION>-darwin-arm64.sha256 assets on macos-15 and emitting decapodlabs.release_cascade.v1 upstream-release-published dispatches to DecapodLabs/darkmatter and DecapodLabs/homebrew-tap with clean skipped_unconfigured fallback.",
-      "falsifier": "tests/release_liveness_54.rs, scripts/test_cascade_upgrade_deps.py, or ruby YAML lint fails; publish-crates.yml still exists; or release.yml lacks release-plz/macos-15/sha256/cascade-dispatch/skipped_unconfigured contracts.",
-      "status": "supported",
-      "proof_refs": [
-        ".github/release.toml",
-        ".github/workflows/release.yml",
-        "scripts/test_cascade_upgrade_deps.py",
-        "tests/release_liveness_54.rs"
-      ]
-    },
-    "claim-pincher-upstream-cascade-receiver": {
-      "statement": "scripts/cascade-upgrade-deps.py and .github/workflows/cascade-upgrade.yml independently verify crates.io and DecapodLabs/decapod GitHub Release parity with zero trust in dispatch payloads, refuse incomplete upstreams (exit 3) and downgrades (exit 4), atomically rewrite Cargo.toml preserving features and run cargo update -p decapod (rolling back on failure), gate behind fmt/clippy/test, and maintain a single idempotent cascade/deps-upgrade PR.",
-      "falsifier": "Any test in scripts/test_cascade_upgrade_deps.py fails, downgrade or skew mutates Cargo.toml, cargo update failure leaves partial edits, or workflow interpolates untrusted expressions in run blocks.",
-      "status": "supported",
-      "proof_refs": [
-        ".github/workflows/cascade-upgrade.yml",
-        "scripts/cascade-upgrade-deps.py",
-        "scripts/test_cascade_upgrade_deps.py"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp-release-cascade-1",
-      "summary": "Implement release-plz automated release cuts, macos-15 release assets, cross-repo release cascade, and fail-closed release_only validation gate",
-      "input_digest": "sha256:f947aa6f09572772b9cedb9cd4b6babbc8c7802d241549a2df719c1e210b1b4e",
+      "id": "chk_gitignore_cargo_lock",
+      "summary": "Remove Cargo.lock from .gitignore for release-plz compatibility and add release_liveness_54 regression check",
+      "input_digest": "sha256:faa28ea8490bd6231829d7c9d515161481080cf244fbb2187dba07278546dff7",
       "proof_refs": [
-        "scripts/test_cascade_upgrade_deps.py",
+        ".gitignore",
         "tests/release_liveness_54.rs"
-      ]
-    },
-    {
-      "id": "chk_release_cascade_digests",
-      "summary": "Reconcile reviewed_sources_digest and reviewed_commands_digest for release.yml and cascade-upgrade.yml",
-      "input_digest": "sha256:be0b9179045fc59cc60175d803543f74bcbdd331c6ac652c1de95c62dca748a9",
-      "proof_refs": [
-        ".decapod/config.toml"
-      ]
-    },
-    {
-      "id": "chk_release_cascade_manifest",
-      "summary": "Refresh .decapod/managed/.manifest.json config_input_hash after digest reconciliation",
-      "input_digest": "sha256:1b9c2941a2e1abfc4370d78ad38b71861588495c6ef751ac66b861918c1d3f28",
-      "proof_refs": [
-        ".decapod/managed/.manifest.json"
-      ]
-    },
-    {
-      "id": "chk_release_cascade_final",
-      "summary": "Re-record all 4 spec reviews and trajectory proof for final release-cascade diff",
-      "input_digest": "sha256:4a47e4b742f719f3d5a71329c71e386638a7cc47458b93fef0bd4e89218affdb",
-      "proof_refs": [
-        "scripts/test_cascade_upgrade_deps.py",
-        "tests/release_liveness_54.rs"
-      ]
-    },
-    {
-      "id": "chk_merge_origin_main_371b1d9",
-      "summary": "Merge origin/main (PR #66) and reconcile living specs, manifest, governance, and 4 canonical spec reviews",
-      "input_digest": "sha256:4e71b5c850f9450f3a5fecbb348b57a6bafac6e787d0a562be0a8be302c3c638",
-      "proof_refs": [
-        "scripts/test_cascade_upgrade_deps.py",
-        "tests/release_liveness_54.rs"
-      ]
-    },
-    {
-      "id": "chk_post_merge_spec_reviews",
-      "summary": "Bind all 4 canonical spec reviews to post-merge origin/main (371b1d9) diff fingerprint",
-      "input_digest": "sha256:78274b01e7e17b6cb7da78ab29c5f50e808923970c083e624faf48e431bd1099",
-      "proof_refs": [
-        "scripts/test_cascade_upgrade_deps.py",
-        "tests/release_liveness_54.rs"
-      ]
-    },
-    {
-      "id": "chk_sigterm_pre_banner",
-      "summary": "Register Unix SIGTERM handler before printing serve readiness banner to eliminate shutdown race",
-      "input_digest": "sha256:746f62c17452fff278e09eb89c0331ec80fa6163caaa11cf13dfea3e85691694",
-      "proof_refs": [
-        "src/main.rs",
-        "tests/cli_human_surface.rs"
       ]
     }
   ],
   "intents": {
-    "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY": {
+    "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -247,14 +162,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+      "id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Implement automated release cuts (release-plz) and cross-repo dependency cascade in pincher",
-      "refined_intent": "Implement automated release cuts (release-plz) and cross-repo dependency cascade in pincher",
+      "raw_intent": "Remove Cargo.lock from .gitignore for release-plz compatibility and add regression check",
+      "refined_intent": "Remove Cargo.lock from .gitignore for release-plz compatibility and add regression check",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -267,7 +182,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Implement automated release cuts (release-plz) and cross-repo dependency cascade in pincher",
+      "intent": "Remove Cargo.lock from .gitignore for release-plz compatibility and add regression check",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -275,53 +190,53 @@
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Verified Deployment Topology and Risks/Mitigations remain current across release-plz cuts, macOS asset publication, cascade dispatch/receiver, and pre-banner SIGTERM registration in src/main.rs.",
-          "reviewed_code_fingerprint": "b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a",
-          "reviewed_diff_fingerprint": "d50767a115b6471d1ee024352d9cba2d483c7cffc75793d16e8e8ac847a3b553",
+          "reason": "No architecture, module topology, or workflow structure changed; only removed Cargo.lock from .gitignore and added a regression assertion in tests/release_liveness_54.rs.",
+          "reviewed_code_fingerprint": "0eaabbe4ba2ae4a2bcf7e61753615930bef5f2215cdd12ecbd92ad9ab98e41c6",
+          "reviewed_diff_fingerprint": "379d4342325dc5949a2cacc8b2db706143b362dc39b18af2a9026df14561f952",
           "spec_material_hash": "1acdf263a67fd6f28eac0c5fcf4b515de6d4ffc7d722c4f869568c7dfeb56c1f"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Verified release/cascade workflow contracts, scripts/cascade-upgrade-deps.py CLI, and decapod-validate.yml release_only classifier remain current with src/main.rs SIGTERM fix.",
-          "reviewed_code_fingerprint": "b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a",
-          "reviewed_diff_fingerprint": "d50767a115b6471d1ee024352d9cba2d483c7cffc75793d16e8e8ac847a3b553",
+          "reason": "No CLI, HTTP/SSE, script, or workflow interfaces changed; only removed Cargo.lock from .gitignore and added a regression assertion in tests/release_liveness_54.rs.",
+          "reviewed_code_fingerprint": "0eaabbe4ba2ae4a2bcf7e61753615930bef5f2215cdd12ecbd92ad9ab98e41c6",
+          "reviewed_diff_fingerprint": "379d4342325dc5949a2cacc8b2db706143b362dc39b18af2a9026df14561f952",
           "spec_material_hash": "a73d54981bdc81caed7a3330aa45407f68f6480c43588ebd21a78f82fd3cec74"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated runtime model to document pre-banner Unix SIGTERM registration in src/main.rs alongside release-plz, macOS asset builds, cascade receiver, and release_only CI validation.",
-          "reviewed_code_fingerprint": "b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a",
-          "reviewed_diff_fingerprint": "d50767a115b6471d1ee024352d9cba2d483c7cffc75793d16e8e8ac847a3b553",
-          "spec_material_hash": "5ccc5b36a18ce98a786eaebfc45c563eb26dd0934d18c5ad4a37ad9016f920b0"
+          "reason": "Updated Build, Packaging & Runtime Model to document that .gitignore never lists tracked Cargo.lock for release-plz compatibility, guarded by tests/release_liveness_54.rs.",
+          "reviewed_code_fingerprint": "0eaabbe4ba2ae4a2bcf7e61753615930bef5f2215cdd12ecbd92ad9ab98e41c6",
+          "reviewed_diff_fingerprint": "379d4342325dc5949a2cacc8b2db706143b362dc39b18af2a9026df14561f952",
+          "spec_material_hash": "67623ced18bcb5a7f4abe6376b89b5ae9617271ebe6a05a1cc8b19cb2125b952"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Verified release/cascade workflow security boundaries, env-only expression binding, zero-trust upstream parity checks, and immutable release_only diff classification remain current.",
-          "reviewed_code_fingerprint": "b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a",
-          "reviewed_diff_fingerprint": "d50767a115b6471d1ee024352d9cba2d483c7cffc75793d16e8e8ac847a3b553",
+          "reason": "No security boundaries, permissions, or threat mitigations changed; only removed Cargo.lock from .gitignore and added a regression assertion in tests/release_liveness_54.rs.",
+          "reviewed_code_fingerprint": "0eaabbe4ba2ae4a2bcf7e61753615930bef5f2215cdd12ecbd92ad9ab98e41c6",
+          "reviewed_diff_fingerprint": "379d4342325dc5949a2cacc8b2db706143b362dc39b18af2a9026df14561f952",
           "spec_material_hash": "1a1963f2615b853607787b5cad45183a2d044d23047a0a461128455377c1cd3d"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Implement automated release cuts (release-plz) and cross-repo dependency cascade in pincher",
+      "title": "Remove Cargo.lock from .gitignore for release-plz compatibility and add regression check",
       "todo_ids": [
-        "feat_01maqajtzn54h1ww"
+        "feat_01mar9nhkaqer2xs"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798251708Z"
+      "updated_at": "1798259560Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:33328bbac0e35a20db6e33dffd199095bb55c8accb27829eb0ac2826855d9ea7",
+      "artifact_hash": "sha256:69f25ab53bd5b8ed63943d7232c9ebf2e220d7b434f008205ece98ce45fceb93",
       "checks": [
         {
           "name": "cargo-clippy",
@@ -332,23 +247,7 @@
           "status": "passed"
         },
         {
-          "name": "cargo-test-locked",
-          "status": "passed"
-        },
-        {
-          "name": "cli-human-surface-sigterm-10x",
-          "status": "passed"
-        },
-        {
-          "name": "python-unittest",
-          "status": "passed"
-        },
-        {
           "name": "release-liveness-54",
-          "status": "passed"
-        },
-        {
-          "name": "yaml-lint",
           "status": "passed"
         }
       ],
@@ -357,104 +256,45 @@
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
+            "detail": "trajectory:branch_01MAR9Q2QMBTGPGEMPQ1JM346Z",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
             "kind": "trajectory_step_recorded",
             "sequence": 4
-          },
-          {
-            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
-            "event_id": "event:5",
-            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
-            "kind": "trajectory_step_recorded",
-            "sequence": 5
-          },
-          {
-            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
-            "event_id": "event:6",
-            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
-            "kind": "trajectory_step_recorded",
-            "sequence": 6
-          },
-          {
-            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
-            "event_id": "event:7",
-            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
-            "kind": "trajectory_step_recorded",
-            "sequence": 7
-          },
-          {
-            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
-            "event_id": "event:8",
-            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
-            "kind": "trajectory_step_recorded",
-            "sequence": 8
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 8,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAQAQVQKG65W6QH80T88N915": {
+          "branch_01MAR9Q2QMBTGPGEMPQ1JM346Z": {
             "evidence_only": true,
-            "id": "branch_01MAQAQVQKG65W6QH80T88N915",
-            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+            "id": "branch_01MAR9Q2QMBTGPGEMPQ1JM346Z",
+            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
             "steps": [
               {
                 "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
-                  "Cargo.toml",
-                  ".decapod/config.toml",
-                  ".github/workflows/decapod-validate.yml",
-                  ".github/workflows/publish-crates.yml",
+                  ".gitignore",
                   "tests/release_liveness_54.rs",
-                  "src/main.rs"
-                ],
-                "proof_refs": [],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              },
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:5",
-                "observations": [
-                  ".github/release.toml",
-                  ".github/workflows/release.yml",
-                  ".github/workflows/cascade-upgrade.yml",
-                  ".github/workflows/decapod-validate.yml",
-                  ".github/workflows/publish-crates.yml",
-                  "scripts/cascade-upgrade-deps.py",
-                  "scripts/test_cascade_upgrade_deps.py",
+                  ".gitignore",
                   "tests/release_liveness_54.rs",
-                  "tests/bounded_governed_intent_31.rs",
-                  "tests/provider_and_init.rs",
-                  "tests/runtime_mvp.rs",
-                  ".decapod/config.toml",
                   ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/SECURITY.md"
+                  ".decapod/managed/specs/OPERATIONS.md"
                 ],
                 "proof_refs": [
-                  "python-unittest",
-                  "yaml-lint",
                   "cargo-fmt",
                   "cargo-clippy",
                   "release-liveness-54"
@@ -462,71 +302,7 @@
                 "scope": [
                   "root"
                 ],
-                "sequence": 5,
-                "validation_findings": []
-              },
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:6",
-                "observations": [
-                  ".github/release.toml",
-                  ".github/workflows/release.yml",
-                  ".github/workflows/cascade-upgrade.yml",
-                  ".github/workflows/decapod-validate.yml",
-                  "scripts/cascade-upgrade-deps.py",
-                  "scripts/test_cascade_upgrade_deps.py",
-                  "tests/release_liveness_54.rs",
-                  "tests/bounded_governed_intent_31.rs",
-                  "tests/provider_and_init.rs",
-                  "tests/runtime_mvp.rs",
-                  ".decapod/config.toml",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/SECURITY.md"
-                ],
-                "proof_refs": [
-                  "python-unittest",
-                  "yaml-lint",
-                  "cargo-fmt",
-                  "cargo-clippy"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 6,
-                "validation_findings": []
-              },
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:7",
-                "observations": [
-                  "cargo test --locked passed 181 tests (0 failed, 4 ignored across 29 suites); python3 unittest passed 13/13; ruby YAML lint passed on all 3 workflows."
-                ],
-                "proof_refs": [
-                  "cargo-test-locked"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 7,
-                "validation_findings": []
-              },
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:8",
-                "observations": [
-                  "src/main.rs",
-                  ".decapod/managed/specs/OPERATIONS.md"
-                ],
-                "proof_refs": [
-                  "cli-human-surface-sigterm-10x"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 8,
+                "sequence": 4,
                 "validation_findings": []
               }
             ]
@@ -535,37 +311,17 @@
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "cargo test --locked passed 181 tests (0 failed, 4 ignored across 29 suites); python3 unittest passed 13/13; ruby YAML lint passed on all 3 workflows."
-      ],
+      "evidence": [],
       "inspected_files": [
-        ".decapod/config.toml",
-        ".github/workflows/decapod-validate.yml",
-        ".github/workflows/publish-crates.yml",
-        "Cargo.toml",
-        "src/main.rs",
+        ".gitignore",
         "tests/release_liveness_54.rs"
       ],
-      "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+      "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
       "modified_files": [
-        ".decapod/config.toml",
-        ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
         ".decapod/managed/specs/OPERATIONS.md",
-        ".decapod/managed/specs/SECURITY.md",
-        ".github/release.toml",
-        ".github/workflows/cascade-upgrade.yml",
-        ".github/workflows/decapod-validate.yml",
-        ".github/workflows/publish-crates.yml",
-        ".github/workflows/release.yml",
-        "scripts/cascade-upgrade-deps.py",
-        "scripts/test_cascade_upgrade_deps.py",
-        "src/main.rs",
-        "tests/bounded_governed_intent_31.rs",
-        "tests/provider_and_init.rs",
-        "tests/release_liveness_54.rs",
-        "tests/runtime_mvp.rs"
+        ".gitignore",
+        "tests/release_liveness_54.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -573,10 +329,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAQAQVQKG65W6QH80T88N915",
+      "run_id": "branch_01MAR9Q2QMBTGPGEMPQ1JM346Z",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "feat_01maqajtzn54h1ww",
+      "task_id": "feat_01mar9nhkaqer2xs",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
