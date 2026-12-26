@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "34a931452f4f5b3ad01842ab3f1b12d0d160f1e6",
+    "accepted_commit": "ac588c0d205d7624325db6c4efb93e29047c44b8",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -125,53 +125,49 @@
     }
   },
   "change": {
-    "id": "change_01MAR9Q2JTAX80T3VK2M9AX8ER",
-    "base_commit": "34a931452f4f5b3ad01842ab3f1b12d0d160f1e6",
+    "id": "change_01MARQFJ0CK60FGKX6S2Z37V7D",
+    "base_commit": "ac588c0d205d7624325db6c4efb93e29047c44b8",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-pincher-gitignore-cargo-lock": {
-      "statement": "Removing Cargo.lock from .gitignore resolves release-plz tracked-lockfile rejection (run 51895860275) while tests/release_liveness_54.rs permanently guards against re-ignoring Cargo.lock.",
-      "falsifier": "git check-ignore Cargo.lock exits 0, tests/release_liveness_54.rs fails, or decapod validate fails.",
+    "claim-cascade-deps-classify": {
+      "statement": "classify_release in .github/workflows/decapod-validate.yml classifies cascade/deps-upgrade PRs as release_only=true strictly when the non-empty immutable CHANGE_BASE..CHANGE_HEAD raw diff contains only 100644 M edits to Cargo.toml/Cargo.lock while unconditionally keeping cargo fmt, clippy, cargo test, and .decapod/+entrypoint immutability checks enforced.",
+      "falsifier": "Any cascade/deps-upgrade PR touching CHANGELOG.md, src/, mode bits, deletions, empty diff, or push events returning release_only=true, or a valid {Cargo.toml, Cargo.lock} 100644 M cascade/deps-upgrade PR returning release_only=false.",
       "status": "supported",
       "proof_refs": [
-        ".gitignore",
-        "tests/release_liveness_54.rs"
+        "scripts/test_cascade_upgrade_deps.py::TestWorkflowContractsAndSecurity::test_release_only_classifier_executes_fail_closed_against_real_git_diffs"
       ]
     },
-    "claim-pincher-release-only-ci-context": {
-      "statement": "decapod-validate.yml keeps CHANGE_EVENT equal to github.event_name without spoofing push on pull_request, gates decapod validate behind classify_release.outputs.release_only != 'true', verifies .decapod/ and agent entrypoints remain untouched on release_only PRs, and keeps cargo fmt/clippy/test mandatory on all PRs.",
-      "falsifier": "python3 -m unittest discover -s scripts -p 'test_*.py' -v, ruby -ryaml lint, or decapod validate fails, or decapod-validate.yml spoofs CHANGE_EVENT=push on pull_request.",
+    "claim-pincher-release-assets-cache": {
+      "statement": "Raising release-assets timeout-minutes to 60 and adding Swatinem/rust-cache@v2 (shared-key pincher-release-darwin-arm64) on macos-15 prevents 30-minute cold-compile cancellations while preserving all release asset and cascade contracts.",
+      "falsifier": "python3 -m unittest discover -s scripts -p 'test_*.py' -v, ruby -ryaml workflow lint, or decapod validate fails, or release.yml omits timeout-minutes: 60 or Swatinem/rust-cache@v2.",
       "status": "supported",
       "proof_refs": [
-        ".github/workflows/decapod-validate.yml",
+        ".decapod/config.toml",
+        ".github/workflows/release.yml",
         "scripts/test_cascade_upgrade_deps.py"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "chk_gitignore_cargo_lock",
-      "summary": "Remove Cargo.lock from .gitignore for release-plz compatibility and add release_liveness_54 regression check",
-      "input_digest": "sha256:faa28ea8490bd6231829d7c9d515161481080cf244fbb2187dba07278546dff7",
+      "id": "chk_release_assets_timeout_cache",
+      "summary": "Raise macos-15 release-assets timeout to 60m, add Swatinem/rust-cache@v2, update tests/specs, and reconcile reviewed_sources_digest",
+      "input_digest": "sha256:465f0cf17c4e0b7c1c3e250719bed59fe5adadc954e1373addc8389688a4e659",
       "proof_refs": [
-        ".gitignore",
-        "tests/release_liveness_54.rs"
+        ".decapod/config.toml",
+        ".github/workflows/release.yml",
+        "scripts/test_cascade_upgrade_deps.py"
       ]
     },
     {
-      "id": "chk_release_only_no_event_spoof",
-      "summary": "Gate decapod validate cleanly on classify_release without CHANGE_EVENT=push spoof, verify .decapod and entrypoint immutability on release-only PRs, and reconcile reviewed_sources_digest",
-      "input_digest": "sha256:eaaa1cd17aea4402643dbb85238beeb7e7b7063e8308d9771eff99f2c34e0520",
-      "proof_refs": [
-        ".decapod/config.toml",
-        ".github/workflows/decapod-validate.yml",
-        "scripts/test_cascade_upgrade_deps.py"
-      ]
+      "id": "chk_cascade_deps_pin_classify",
+      "summary": "Classify cascade/deps-upgrade strict 100644 M {Cargo.toml, Cargo.lock} diffs as release_only=true with unit tests and refreshed specs/config digest",
+      "input_digest": "sha256:0a6aa4329bfdbe46d9a7822f980006c597a018c3ead80072d74485c78e390103"
     }
   ],
   "intents": {
-    "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER": {
+    "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -181,14 +177,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
+      "id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Remove Cargo.lock from .gitignore for release-plz compatibility and add regression check",
-      "refined_intent": "Remove Cargo.lock from .gitignore for release-plz compatibility and add regression check",
+      "raw_intent": "Raise release-assets timeout to 60m and add Swatinem/rust-cache@v2 on macos-15",
+      "refined_intent": "Raise release-assets timeout to 60m and add Swatinem/rust-cache@v2 on macos-15",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -201,7 +197,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Remove Cargo.lock from .gitignore for release-plz compatibility and add regression check",
+      "intent": "Raise release-assets timeout to 60m and add Swatinem/rust-cache@v2 on macos-15",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -211,66 +207,54 @@
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "No architecture or module topology changed; removed Cargo.lock from .gitignore, updated decapod-validate.yml release_only gating without CHANGE_EVENT spoofing, and reconciled reviewed_sources_digest.",
-          "reviewed_code_fingerprint": "e3c3a38b9f00748b62f1e4dbeeabd2542a6e20de92e053c9a4a4a5ef0cf67329",
-          "reviewed_diff_fingerprint": "bd2db74f9f6da9cf484382ba7f00f17a5d5acf351a0e2db91350b7dde2388e05",
+          "reason": "CI workflow timeout/cache and cascade/deps-upgrade diff classification changes do not alter Pincher runtime or governance kernel architecture; only generated attestation refreshed.",
+          "reviewed_code_fingerprint": "47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645",
+          "reviewed_diff_fingerprint": "640b62a20f3cd7282ba5e850bc9026c29b86d7f4035177b106ed2448fbc7ca61",
           "spec_material_hash": "1acdf263a67fd6f28eac0c5fcf4b515de6d4ffc7d722c4f869568c7dfeb56c1f"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Updated CI Release-Only Diff Classification Contract to reflect classify_release step gating decapod validate with honest CHANGE_EVENT and verifying .decapod/ + agent entrypoint immutability on release-only PRs.",
-          "reviewed_code_fingerprint": "e3c3a38b9f00748b62f1e4dbeeabd2542a6e20de92e053c9a4a4a5ef0cf67329",
-          "reviewed_diff_fingerprint": "bd2db74f9f6da9cf484382ba7f00f17a5d5acf351a0e2db91350b7dde2388e05",
-          "spec_material_hash": "a3d3a9422b8f22c64d2338cb409e9fa23f4d7f1629dc84553bc5c5b2d4e5b17d"
+          "reason": "Documented macOS release-assets 60m timeout, Swatinem/rust-cache@v2 shared-key, and strict 100644 M {Cargo.toml, Cargo.lock} classify_release rules for cascade/deps-upgrade PRs.",
+          "reviewed_code_fingerprint": "47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645",
+          "reviewed_diff_fingerprint": "640b62a20f3cd7282ba5e850bc9026c29b86d7f4035177b106ed2448fbc7ca61",
+          "spec_material_hash": "b86f0210286f1bf56ce50c24ac5b73085c70430dfe92f551fdf09a8fb12322ce"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated Build/Packaging/Runtime Model and CI validation section for .gitignore Cargo.lock hygiene and honest CHANGE_EVENT gating with release-only immutability verification.",
-          "reviewed_code_fingerprint": "e3c3a38b9f00748b62f1e4dbeeabd2542a6e20de92e053c9a4a4a5ef0cf67329",
-          "reviewed_diff_fingerprint": "bd2db74f9f6da9cf484382ba7f00f17a5d5acf351a0e2db91350b7dde2388e05",
-          "spec_material_hash": "21675260a87aec99014f4fc127b4ccbdbe322ad8b704f97c142b77e3013998a2"
+          "reason": "Documented macOS release-assets 60m timeout, Swatinem/rust-cache@v2 caching, and cascade/deps-upgrade immutable raw-diff classification alongside mandatory cargo fmt/clippy/test and entrypoint immutability checks.",
+          "reviewed_code_fingerprint": "47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645",
+          "reviewed_diff_fingerprint": "640b62a20f3cd7282ba5e850bc9026c29b86d7f4035177b106ed2448fbc7ca61",
+          "spec_material_hash": "e885d6fb86de74d30b931349150722a1ceca9963fd5d43191dae9205200604a6"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Updated Release & Cross-Repo Cascade Workflow Security to document classify_release immutability checks on .decapod/ and agent entrypoints without CHANGE_EVENT provider spoofing.",
-          "reviewed_code_fingerprint": "e3c3a38b9f00748b62f1e4dbeeabd2542a6e20de92e053c9a4a4a5ef0cf67329",
-          "reviewed_diff_fingerprint": "bd2db74f9f6da9cf484382ba7f00f17a5d5acf351a0e2db91350b7dde2388e05",
+          "reason": "Fail-closed immutable raw-diff enforcement (100644 M strictly on Cargo.toml/Cargo.lock plus .decapod/ and agent entrypoint immutability check) preserves all security boundaries without changing threat model or confinement policy.",
+          "reviewed_code_fingerprint": "47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645",
+          "reviewed_diff_fingerprint": "640b62a20f3cd7282ba5e850bc9026c29b86d7f4035177b106ed2448fbc7ca61",
           "spec_material_hash": "e42c96e03a10721a5350353f663246466dff8a9d187e3cb7b6c3efa722835cdd"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Remove Cargo.lock from .gitignore for release-plz compatibility and add regression check",
+      "title": "Raise release-assets timeout to 60m and add Swatinem/rust-cache@v2 on macos-15",
       "todo_ids": [
-        "feat_01mar9nhkaqer2xs"
+        "feat_01marqekdxrqfafa"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798261187Z"
+      "updated_at": "1798274737Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:ed193e972ae9b0b012e42f104009db2c4da1edd536c8ea6b044d87fd07f8b7fd",
+      "artifact_hash": "sha256:80f1910de5796f74e2a718973b43c8f316e9d3d9ff589d32e60a9e43647f79e2",
       "checks": [
         {
-          "name": "cargo-clippy",
-          "status": "passed"
-        },
-        {
-          "name": "cargo-fmt",
-          "status": "passed"
-        },
-        {
           "name": "python-unittest",
-          "status": "passed"
-        },
-        {
-          "name": "release-liveness-54",
           "status": "passed"
         },
         {
@@ -283,27 +267,27 @@
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
+            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
+            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAR9Q2QMBTGPGEMPQ1JM346Z",
+            "detail": "trajectory:branch_01MARQFJ42SWHAT7DFB51BKB8K",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
+            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           },
           {
-            "detail": "trajectory:branch_01MAR9Q2QMBTGPGEMPQ1JM346Z",
+            "detail": "trajectory:branch_01MARQFJ42SWHAT7DFB51BKB8K",
             "event_id": "event:5",
-            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
+            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
             "kind": "trajectory_step_recorded",
             "sequence": 5
           }
@@ -312,26 +296,26 @@
         "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAR9Q2QMBTGPGEMPQ1JM346Z": {
+          "branch_01MARQFJ42SWHAT7DFB51BKB8K": {
             "evidence_only": true,
-            "id": "branch_01MAR9Q2QMBTGPGEMPQ1JM346Z",
-            "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
+            "id": "branch_01MARQFJ42SWHAT7DFB51BKB8K",
+            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
             "steps": [
               {
                 "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
-                  ".gitignore",
-                  "tests/release_liveness_54.rs",
-                  ".gitignore",
-                  "tests/release_liveness_54.rs",
-                  ".decapod/managed/specs/INTENT.md",
+                  ".github/workflows/release.yml",
+                  "scripts/test_cascade_upgrade_deps.py",
+                  ".github/workflows/release.yml",
+                  "scripts/test_cascade_upgrade_deps.py",
+                  ".decapod/config.toml",
+                  ".decapod/managed/specs/INTERFACES.md",
                   ".decapod/managed/specs/OPERATIONS.md"
                 ],
                 "proof_refs": [
-                  "cargo-fmt",
-                  "cargo-clippy",
-                  "release-liveness-54"
+                  "python-unittest",
+                  "yaml-lint"
                 ],
                 "scope": [
                   "root"
@@ -349,7 +333,12 @@
                   ".decapod/managed/specs/INTENT.md",
                   ".decapod/managed/specs/INTERFACES.md",
                   ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/SECURITY.md"
+                  ".github/workflows/decapod-validate.yml",
+                  "scripts/test_cascade_upgrade_deps.py",
+                  ".decapod/config.toml",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md"
                 ],
                 "proof_refs": [
                   "python-unittest",
@@ -369,20 +358,23 @@
       "destination": "pull request",
       "evidence": [],
       "inspected_files": [
-        ".gitignore",
-        "tests/release_liveness_54.rs"
+        ".decapod/config.toml",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        ".github/workflows/decapod-validate.yml",
+        ".github/workflows/release.yml",
+        "scripts/test_cascade_upgrade_deps.py"
       ],
-      "intent_id": "intent:change_01MAR9Q2JTAX80T3VK2M9AX8ER",
+      "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
       "modified_files": [
         ".decapod/config.toml",
         ".decapod/managed/specs/INTENT.md",
         ".decapod/managed/specs/INTERFACES.md",
         ".decapod/managed/specs/OPERATIONS.md",
-        ".decapod/managed/specs/SECURITY.md",
         ".github/workflows/decapod-validate.yml",
-        ".gitignore",
-        "scripts/test_cascade_upgrade_deps.py",
-        "tests/release_liveness_54.rs"
+        ".github/workflows/release.yml",
+        "scripts/test_cascade_upgrade_deps.py"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -390,10 +382,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAR9Q2QMBTGPGEMPQ1JM346Z",
+      "run_id": "branch_01MARQFJ42SWHAT7DFB51BKB8K",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "feat_01mar9nhkaqer2xs",
+      "task_id": "feat_01marqekdxrqfafa",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
