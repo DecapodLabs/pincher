@@ -1,5 +1,9 @@
 # Operations
 
+## Design-bound dispatch (#74)
+
+An interrupted acknowledgement can be checked by repeating the exact submitted design and key against the same receipt store. Do not infer a successful task, attempt, check or release from acknowledgement. A missing or unreadable receipt requires reconciliation before another submission. This change does not provide distributed admission locking.
+
 ## Build, Packaging & Runtime Model
 - Pincher `v0.6.0` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.203.0"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`).
 - Automated release cuts and cross-repo cascades are orchestrated by `.github/release.toml`, `.github/workflows/release.yml`, `.github/workflows/cascade-upgrade.yml`, and `scripts/cascade-upgrade-deps.py` (retiring bare `.github/workflows/publish-crates.yml`):
@@ -58,7 +62,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645`
+- Repository signal fingerprint: `657257038c2dae7d9fc501f002a5a861cb9e221c4ea9489a35b30aa49915061f`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

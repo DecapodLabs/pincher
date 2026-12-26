@@ -9,9 +9,9 @@
 
 use crate::governed_run::{CrossRepoPrecondition, ResourceBudgetCap};
 use crate::host_contract::{
-    ComparisonContext, CompositionTargetBinding, DispatchReceipt, DispatchTargetIdentity,
-    EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt, ModelCatalogSnapshot,
-    RequestMode, SelectionContext, TargetBindingMismatch, redact_secrets,
+    ComparisonContext, CompositionTargetBinding, DesignDispatch, DesignReferences, DispatchReceipt,
+    DispatchTargetIdentity, EgressScope, HOST_CONTRACT_SCHEMA_VERSION, HostEvent, InitRepoReceipt,
+    ModelCatalogSnapshot, RequestMode, SelectionContext, TargetBindingMismatch, redact_secrets,
 };
 use crate::kernel_adapter::{CloudDecisionEvidence, validate_decapod_todo_id};
 use crate::orchestration::{
@@ -55,8 +55,32 @@ use tokio::net::TcpListener;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
+// Keep the receipt check and acceptance of a given key indivisible within
+// a host. A slow run never stalls admission of an unrelated design.
+#[derive(Default)]
+struct AdmissionKeys {
+    keys: Mutex<BTreeMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+}
+
+impl AdmissionKeys {
+    async fn acquire(&self, key: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+            keys.retain(|_, value| value.strong_count() != 0);
+            let entry = keys.entry(key.to_owned()).or_default();
+            entry.upgrade().unwrap_or_else(|| {
+                let lock = Arc::new(tokio::sync::Mutex::new(()));
+                *entry = Arc::downgrade(&lock);
+                lock
+            })
+        };
+        lock.lock_owned().await
+    }
+}
+
 #[derive(Clone)]
 pub struct ServerState {
+    admission: Arc<AdmissionKeys>,
     runtime: PincherRuntime,
     live_provider: Option<Arc<OpenAiCompatibleProvider>>,
     auth_token: SecretString,
@@ -81,6 +105,7 @@ impl ServerState {
             live_provider,
             auth_token,
             allowed_repos: canonical_allowed,
+            admission: Arc::default(),
             estate_idempotency: Arc::new(Mutex::new(EstateDispatchIdempotencyCache::default())),
             session_observations: Arc::new(Mutex::new(
                 SessionObservationReconciler::with_default_limits(),
@@ -402,6 +427,8 @@ struct EventsQuery {
 
 #[derive(Debug, Deserialize)]
 struct SubmitIntentBody {
+    #[serde(default)]
+    design: Option<DesignReferences>,
     #[serde(default)]
     repo: Option<String>,
     #[serde(default, alias = "prompt")]
@@ -885,6 +912,30 @@ async fn handle_get_run(
     Ok(Json(serde_json::to_value(detail).unwrap_or_default()))
 }
 
+fn check_replay(
+    receipt: &DispatchReceipt,
+    repo: &Path,
+    design: Option<&DesignDispatch>,
+    correlation_id: &str,
+    key: &str,
+) -> Result<(), ApiError> {
+    if !receipt.verify_integrity()
+        || receipt.idempotency_key != key
+        || receipt.target.canonical_repo_path.as_deref().map(Path::new) != Some(repo)
+        || receipt.design.as_ref() != design
+        || (design.is_some() && receipt.correlation_id != correlation_id)
+    {
+        return Err(ApiError {
+            status: StatusCode::CONFLICT,
+            code: Some("DISPATCH_SCOPE_MISMATCH".into()),
+            message: "The replay key does not identify this authorized repository and request."
+                .into(),
+            extra: None,
+        });
+    }
+    Ok(())
+}
+
 async fn handle_submit_intent(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
@@ -918,6 +969,37 @@ async fn handle_submit_intent(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+
+    let design = if let Some(refs) = body.design {
+        let invalid = || {
+            ApiError::bad_request_with_code(
+                "INVALID_DESIGN_BINDING",
+                "Design work requires a selected initialized repository, explicit key, base, scope and immutable requirements.",
+            )
+        };
+        if preselected_repo.is_none()
+            || body.auto_init_local
+            || body.request_mode != RequestMode::GovernedChange
+            || body
+                .idempotency_key
+                .as_deref()
+                .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(invalid());
+        }
+        Some(
+            DesignDispatch::bind(
+                refs,
+                body.expected_base.as_deref().unwrap_or_default(),
+                &body.path_scope,
+                &effective_intent,
+                validated_todo_id.clone(),
+            )
+            .ok_or_else(invalid)?,
+        )
+    } else {
+        None
+    };
 
     let provider_model = state.runtime.provider().status().model;
     let mut effective_request_mode = body.request_mode;
@@ -1101,6 +1183,11 @@ async fn handle_submit_intent(
         (canonical_repo, resolved_route, corr, idem)
     };
 
+    let _reservation = if body.idempotency_key.is_some() {
+        Some(state.admission.acquire(&idempotency_key).await)
+    } else {
+        None
+    };
     // Idempotent replay check: retries, failover, agent replacement, or cold
     // resume after an interrupted acknowledgement with an explicit
     // idempotency_key return the exact previously accepted result & receipt with
@@ -1109,17 +1196,25 @@ async fn handle_submit_intent(
         if let Ok(guard) = state.estate_idempotency.lock()
             && let Some(existing) = guard.get(&idempotency_key)
         {
-            if let Some(ref binding) = body.composition_binding
-                && let Ok(Some(persisted_receipt)) = state
-                    .runtime
-                    .event_store()
-                    .load_dispatch_receipt(&idempotency_key)
-            {
+            let cached: DispatchReceipt = serde_json::from_value(
+                existing.payload["dispatch_receipt"].clone(),
+            )
+            .map_err(|_| {
+                ApiError::service_unavailable_with_code(
+                    "RECEIPT_UNAVAILABLE",
+                    "Cached receipt is unavailable.",
+                )
+            })?;
+            check_replay(
+                &cached,
+                &repo,
+                design.as_ref(),
+                &correlation_id,
+                &idempotency_key,
+            )?;
+            if let Some(ref binding) = body.composition_binding {
                 binding
-                    .verify_against(
-                        &persisted_receipt.target,
-                        persisted_receipt.fallback_applied,
-                    )
+                    .verify_against(&cached.target, cached.fallback_applied)
                     .map_err(ApiError::from_target_mismatch)?;
             }
             let mut replayed = existing.payload.clone();
@@ -1132,11 +1227,24 @@ async fn handle_submit_intent(
             return Ok((StatusCode::OK, Json(replayed)));
         }
         // Cold-resume persisted DispatchReceipt reconciliation (#58).
-        if let Ok(Some(mut persisted_receipt)) = state
+        if let Some(mut persisted_receipt) = state
             .runtime
             .event_store()
             .load_dispatch_receipt(&idempotency_key)
+            .map_err(|_| {
+                ApiError::service_unavailable_with_code(
+                    "RECEIPT_UNAVAILABLE",
+                    "Previous receipt cannot be verified.",
+                )
+            })?
         {
+            check_replay(
+                &persisted_receipt,
+                &repo,
+                design.as_ref(),
+                &correlation_id,
+                &idempotency_key,
+            )?;
             if let Some(ref binding) = body.composition_binding {
                 binding
                     .verify_against(
@@ -1290,7 +1398,7 @@ async fn handle_submit_intent(
             .or(detail.orchestration_route.as_ref()),
     );
     detail.summary.active_target = Some(active_target.clone());
-    let dispatch_receipt = DispatchReceipt::new_verified(
+    let mut dispatch_receipt = DispatchReceipt::new_verified(
         correlation_id.clone(),
         idempotency_key.clone(),
         draft_id_for_receipt,
@@ -1302,6 +1410,10 @@ async fn handle_submit_intent(
         fallback_applied,
     );
 
+    if design.is_some() {
+        dispatch_receipt.design = design;
+        dispatch_receipt.receipt_sha256 = dispatch_receipt.compute_receipt_sha256();
+    }
     let final_payload = if has_orchestration_envelope || estate_decision_opt.is_some() {
         let mut resp = serde_json::json!({
             "schema_version": lifecycle.schema_version,

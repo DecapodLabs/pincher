@@ -1,5 +1,9 @@
 # Architecture
 
+## Design-bound dispatch (#74)
+
+Carry optional DesignReferences into the existing DispatchReceipt after routing a selected repository through StartIntentOptions. Store only digests for proposal, requirements and admitted text alongside the requested scope, task and base. An asynchronous per-key lock covers lookup through acceptance on one host. Other keys remain independent. The embedded Decapod 0.204.0 library understands local sidecar state.
+
 ## Direction
 Pincher (`v0.6.0`, Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod = "=0.203.0"`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` and `ProcessDecapodControlPlane` against external `decapod` binaries for strict CLI/RPC transport parity (`#7`, `#12`, `#18`, `#56`), session-native autonomous engineering without mandatory human approvals (`#28`), bounded intents, remote-tracking workbranch base-ref alignment (`resolve_accepted_base_ref`), hosted/local classification, paired comparison turns, evidence-directed progress/renewal, and todo binding (`#30`, `#31`, `#32`, `#33`, `#37`), Inquisition capsules, SDLC freshness, cross-repo preconditions, zero-transcript handoffs, exact-integer metering, and egress/PII guards (`#40`, `#42`), governed delivery/remediation/sidecar, autonomous maintenance fleet, and formal CEGIS/benchmarking (`#41`, `#43`, `#44`), concurrent tool action identity (`#48`), intelligence-first `[agent.routing]` failover and concise lifecycle (`#51`), estate-level intent routing and existing-work steering without preselected repositories (`#53`), fail-fast release-liveness verification (`#54`), unmistakable active dispatch target identity (`#58`), and portable bounded session observation (`#60`), governed under the repository's Decapod `v0.201.2` baseline.
 
@@ -127,7 +131,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645`
+- Repository signal fingerprint: `657257038c2dae7d9fc501f002a5a861cb9e221c4ea9489a35b30aa49915061f`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

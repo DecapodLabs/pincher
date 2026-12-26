@@ -1011,3 +1011,138 @@ fn all_target_states_are_distinct_and_estate_router_disambiguates_identical_repo
         "pincher.dispatch_receipt.v1"
     );
 }
+
+#[tokio::test]
+async fn design_replay_requires_identical_authorized_work_even_after_restart() {
+    use pincher::host_contract::{DesignDispatch, DesignReferences};
+    use serde_json::json;
+    let workspace = TempDir::new().unwrap();
+    let a = workspace.path().join("a");
+    let b = workspace.path().join("b");
+    for path in [&a, &b] {
+        init_git_repo_at(path, "sample", primary_secondary_routing_toml());
+    }
+    let store_dir = TempDir::new().unwrap();
+    let store = RunEventStore::new(store_dir.path());
+    let refs = DesignReferences {
+        proposal_sha256: "a".repeat(64),
+        requirements_sha256: vec!["b".repeat(64)],
+    };
+    let paths = vec!["src".to_owned()];
+    let base = "c".repeat(40);
+    let intent = "Export inventory";
+    let mut receipt = DispatchReceipt::new_verified(
+        "review".into(),
+        "replay".into(),
+        None,
+        "run_example".into(),
+        None,
+        DispatchTargetIdentity::selected(
+            &a,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            RequestMode::GovernedChange,
+            paths.clone(),
+        ),
+        true,
+        false,
+        false,
+    );
+    receipt.design = DesignDispatch::bind(refs.clone(), &base, &paths, intent, None);
+    assert!(!receipt.verify_integrity());
+    receipt.receipt_sha256 = receipt.compute_receipt_sha256();
+    assert!(receipt.verify_integrity());
+    store.save_dispatch_receipt(&receipt).unwrap();
+    let provider = Arc::new(ScriptedProvider::new(vec![]));
+    let (url, token, shutdown) = start_test_server_with_store(
+        provider.clone(),
+        store.clone(),
+        vec![a.clone(), b.clone()],
+        "replacement",
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let body = json!({"repo": a, "intent": intent, "request_mode": "governed_change", "auto_init_local": false,
+        "design": refs, "expected_base":base, "path_scope":paths,"idempotency_key":"replay","correlation_id":"review"});
+    let send = |payload| {
+        client
+            .post(format!("{url}/v1/intents"))
+            .bearer_auth(&token)
+            .json(&payload)
+            .send()
+    };
+    let response = send(body.clone()).await.unwrap();
+    assert_eq!(response.status(), 200);
+    let result: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(result["idempotent_replay"], true);
+    assert_eq!(
+        result["dispatch_receipt"]["design"]["references"],
+        json!(refs)
+    );
+    assert!(!result.to_string().contains(intent));
+    for (field, value) in [
+        ("repo", json!(b)),
+        ("expected_base", json!("d".repeat(40))),
+        ("path_scope", json!(["tests"])),
+        ("intent", json!("replaced")),
+        ("design", json!(null)),
+        ("correlation_id", json!("different")),
+        (
+            "design",
+            json!({"proposal_sha256":"a".repeat(64),"requirements_sha256":["c".repeat(64)]}),
+        ),
+    ] {
+        let mut changed = body.clone();
+        changed[field] = value;
+        assert_eq!(send(changed).await.unwrap().status(), 409, "{field}");
+    }
+    for (field, value) in [
+        ("auto_init_local", json!(true)),
+        ("expected_base", json!("missing")),
+        ("path_scope", json!([])),
+    ] {
+        let mut changed = body.clone();
+        changed[field] = value;
+        assert_eq!(send(changed).await.unwrap().status(), 400, "{field}");
+    }
+    receipt.design.as_mut().unwrap().expected_base = "d".repeat(40);
+    store.save_dispatch_receipt(&receipt).unwrap();
+    assert_eq!(send(body).await.unwrap().status(), 409);
+    assert_eq!(provider.call_count(), 0);
+    let _ = shutdown.send(());
+}
+
+#[tokio::test]
+async fn concurrent_identical_submissions_share_one_receipt() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().join("deduplication");
+    init_git_repo_at(&repo, "concurrent", primary_secondary_routing_toml());
+    let provider = Arc::new(ScriptedProvider::new(vec![ScriptedTurn::Response {
+        deltas: vec!["once".to_owned()],
+        tool_calls: vec![],
+    }]));
+    let store = RunEventStore::new(dir.path().join("events"));
+    let (url, token, shutdown) =
+        start_test_server_with_store(provider.clone(), store, vec![repo.clone()], "agent").await;
+    let client = reqwest::Client::new();
+    let request = || {
+        client.post(format!("{url}/v1/intents")).bearer_auth(&token).json(&serde_json::json!({
+        "repo": repo,"intent":"inspect inventory","request_mode":"read_only","synchronous":true,"run_project_tests":false,"idempotency_key":"one-key"
+    })).send()
+    };
+    let (a, b) = tokio::join!(request(), request());
+    let a: serde_json::Value = a.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let b: serde_json::Value = b.unwrap().error_for_status().unwrap().json().await.unwrap();
+    assert!(a["run_id"].is_string());
+    assert_eq!(a["run_id"], b["run_id"]);
+    assert_eq!(a["dispatch_receipt"], b["dispatch_receipt"]);
+    assert_ne!(a["idempotent_replay"], b["idempotent_replay"]);
+    assert_eq!(provider.call_count(), 1);
+    let _ = shutdown.send(());
+}

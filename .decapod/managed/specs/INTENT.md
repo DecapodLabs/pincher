@@ -1,5 +1,9 @@
 # Intent
 
+## Design-bound dispatch (#74)
+
+A host can identify which reviewed requirements a governed request submitted and safely retry the same selection. Existing local run admission, not a design reference, grants execution authority.
+
 ## Project Purpose
 Pincher (`v0.6.0`, preparing the release integrating `#58` unmistakable active dispatch target identity, `#60` portable bounded session observation, truthful resource receipts, and opt-in GenAI OTLP adapter, `#63` README accuracy alignment, `#64` `resolve_accepted_base_ref` remote-tracking workbranch governance alignment eliminating `GOVERNANCE_PR_BASE_MISMATCH` when `origin/<base>` is ahead of local `<base>`, refreshed canonical harness model defaults in `src/orchestration.rs`, and embedded `decapod = "=0.203.0"` parity aligning with Darkmatter's `PINCHER_EMBEDDED_DECAPOD_VERSION == DECAPOD_VERSION` freshness gate on top of `#53`/`#54` estate routing and release-liveness verification, `#51` `[agent.routing]` failover and concise lifecycle, `#48` concurrent tool action identity, `#41`/`#43`/`#44` governed delivery/remediation/sidecars/maintenance/CEGIS, `#40`/`#42` Inquisition capsules, exact metering, and egress/PII guards, `#30`/`#31`/`#32`/`#33`/`#37` bounded intents, hosted/local parity, comparison turns, progress/renewal, and todo binding, `#28` session-native autonomous engineering, `#12` compiled-in Native and Process `DecapodControlPlane` parity, and `#7` concrete Decapod adapter envelopes, validated under the repository's Decapod `v0.201.2` governance baseline) is the intrinsically governed Rust agent runtime bridging human intent (from Amnion or Darkmatter) and model providers (NVIDIA NIM, OpenAI, OpenRouter, or custom OpenAI-compatible endpoints) with the frozen crates.io Decapod governance kernel (`decapod = "=0.203.0"`) compiled directly into the binary.
 
@@ -96,7 +100,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645`
+- Repository signal fingerprint: `657257038c2dae7d9fc501f002a5a861cb9e221c4ea9489a35b30aa49915061f`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

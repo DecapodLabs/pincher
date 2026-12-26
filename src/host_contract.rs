@@ -6823,6 +6823,61 @@ impl CompositionSessionState {
     }
 }
 
+/// Only immutable references to the selected design cross the replay boundary.
+/// A receipt identifies submitted work. It does not attest that a check passed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesignReferences {
+    pub proposal_sha256: String,
+    pub requirements_sha256: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignDispatch {
+    pub references: DesignReferences,
+    pub expected_base: String,
+    pub path_scope: Vec<String>,
+    pub intent_sha256: String,
+    pub requested_todo_id: Option<String>,
+}
+
+impl DesignDispatch {
+    pub fn bind(
+        references: DesignReferences,
+        expected_base: &str,
+        paths: &[String],
+        intent: &str,
+        todo: Option<String>,
+    ) -> Option<Self> {
+        fn digest(s: &str) -> bool {
+            s.len() == 64
+                && s.bytes()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        }
+        let checks = &references.requirements_sha256;
+        if !digest(&references.proposal_sha256)
+            || checks.is_empty()
+            || checks.len() > 64
+            || checks.iter().any(|v| !digest(v))
+            || checks.iter().collect::<BTreeSet<_>>().len() != checks.len()
+            || !(expected_base.len() == 40 || expected_base.len() == 64)
+            || !expected_base.bytes().all(|c| c.is_ascii_hexdigit())
+            || paths.is_empty()
+            || paths.len() > 128
+            || paths.iter().any(|p| p.trim().is_empty() || p.len() > 1024)
+        {
+            return None;
+        }
+        Some(Self {
+            references,
+            expected_base: expected_base.to_owned(),
+            path_scope: paths.to_vec(),
+            intent_sha256: format!("{:x}", Sha256::digest(intent.as_bytes())),
+            requested_todo_id: todo,
+        })
+    }
+}
+
 /// Independent persisted dispatch receipt proving which exact target received a
 /// prompt dispatch (`pincher.dispatch_receipt.v1`, `#58`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -6841,6 +6896,8 @@ pub struct DispatchReceipt {
     pub acknowledged: bool,
     pub replayed: bool,
     pub fallback_applied: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design: Option<DesignDispatch>,
     pub receipt_sha256: String,
 }
 
@@ -6871,6 +6928,7 @@ impl DispatchReceipt {
             acknowledged,
             replayed,
             fallback_applied,
+            design: None,
             receipt_sha256: String::new(),
         };
         receipt.receipt_sha256 = receipt.compute_receipt_sha256();
@@ -6898,6 +6956,10 @@ impl DispatchReceipt {
         ] {
             hasher.update(field.as_bytes());
             hasher.update(b"|");
+        }
+        if let Some(design) = &self.design {
+            hasher.update(b"design.v1|");
+            hasher.update(serde_json::to_vec(design).expect("serializable design fields"));
         }
         format!("{:x}", hasher.finalize())
     }

@@ -1,5 +1,9 @@
 # Security
 
+## Design-bound dispatch (#74)
+
+Verify the currently allowed repository before consulting a warm or persisted receipt. The receipt integrity check and equality of the requested design cover the baseline, approved scope, requested task, intent digest and requirement references. No raw text is added to the receipt. An omitted binding cannot replay a design dispatch. Reusing a key cannot select another authorized repository.
+
 ## Threat Model
 - **Prompt Injection:** Evaluated via `decapod_kernel::evaluate_prompt_library` before inference; blocked prompts never reach the provider or tools.
 - **Workspace Escape & Protected State Mutation:** `src/tools.rs` canonicalizes every path inside the isolated Decapod worktree, denying `..`, symlink escapes, and direct writes to machine-owned `.decapod/` state. For explicitly bounded governed intents (`#31`), `validate_and_canonicalize_path_scope` and `verify_admitted_boundary` (`src/kernel_adapter.rs`, `src/runtime.rs`) additionally reject absolute paths, `..` traversal, `.git`/`.decapod` targets, symlink escapes, stale base commits (`BASE_MISMATCH`), and unconfirmed intents (`INTENT_CONFIRMATION_REQUIRED`) before task admission or inference, and deny out-of-scope writes (`SCOPE_ESCAPE`) during execution. `verify_effective_backend_parity` (`#32`) prevents silent local fallback on hosted repositories across initialization, governed runs, linked worktrees, and resumed sessions. For caller-supplied `todo_id` binding (`#37`), `validate_decapod_todo_id` rejects flag-like (`-...`), whitespace, control-character, and path-traversal IDs fail-closed (`INVALID_TODO_ID`) prior to any CLI/kernel lookup, `verify_existing_task`/`bind_existing_task` enforce elected backend parity and refuse closed (`TODO_NOT_OPEN`) or foreign-claimed (`TODO_ALREADY_CLAIMED`) tasks without creating duplicate todos or touching local SQLite on remote-configured repositories, and `RequestMode::ReadOnly` runs with a bound `todo_id` still forbid silent escalation to `RequestMode::GovernedChange` (`READ_ONLY_ESCALATION_DENIED`) when no isolated worktree custody exists.
@@ -51,7 +55,7 @@ Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, 
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645`
+- Repository signal fingerprint: `657257038c2dae7d9fc501f002a5a861cb9e221c4ea9489a35b30aa49915061f`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
