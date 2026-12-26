@@ -25,28 +25,50 @@ jobs:
         run: |
           set -euo pipefail
           release_only="false"
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            eligible_ref="false"
-            case "$HEAD_REF" in
-              release-plz-*|release-please--*) eligible_ref="true" ;;
-            esac
-            if [ "$HAS_RELEASE_LABEL" = "true" ]; then
-              eligible_ref="true"
-            fi
-            if [ "$eligible_ref" = "true" ] && [ -n "$CHANGE_BASE" ] && [ -n "$CHANGE_HEAD" ]; then
-              if git cat-file -e "${CHANGE_BASE}^{commit}" 2>/dev/null && git cat-file -e "${CHANGE_HEAD}^{commit}" 2>/dev/null; then
-                changed_files="$(git diff --name-only "${CHANGE_BASE}..${CHANGE_HEAD}")"
-                if [ -n "$changed_files" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$CHANGE_BASE" ] && [ -n "$CHANGE_HEAD" ]; then
+            if git cat-file -e "${CHANGE_BASE}^{commit}" 2>/dev/null && git cat-file -e "${CHANGE_HEAD}^{commit}" 2>/dev/null; then
+              if [ "$HEAD_REF" = "cascade/deps-upgrade" ]; then
+                raw_diff="$(git diff --raw --no-renames "${CHANGE_BASE}..${CHANGE_HEAD}")"
+                if [ -n "$raw_diff" ]; then
                   all_allowed="true"
-                  while IFS= read -r path; do
-                    [ -z "$path" ] && continue
+                  while IFS=$'\t' read -r meta path; do
+                    [ -z "$meta" ] && continue
+                    read -r src_mode dst_mode _src_sha _dst_sha status <<< "$meta"
+                    if [ "$src_mode" != ":100644" ] || [ "$dst_mode" != "100644" ] || [ "$status" != "M" ]; then
+                      all_allowed="false"
+                      break
+                    fi
                     case "$path" in
-                      Cargo.toml|Cargo.lock|CHANGELOG.md) ;;
+                      Cargo.toml|Cargo.lock) ;;
                       *) all_allowed="false"; break ;;
                     esac
-                  done <<< "$changed_files"
+                  done <<< "$raw_diff"
                   if [ "$all_allowed" = "true" ]; then
                     release_only="true"
+                  fi
+                fi
+              else
+                eligible_ref="false"
+                case "$HEAD_REF" in
+                  release-plz-*|release-please--*) eligible_ref="true" ;;
+                esac
+                if [ "$HAS_RELEASE_LABEL" = "true" ]; then
+                  eligible_ref="true"
+                fi
+                if [ "$eligible_ref" = "true" ]; then
+                  changed_files="$(git diff --name-only "${CHANGE_BASE}..${CHANGE_HEAD}")"
+                  if [ -n "$changed_files" ]; then
+                    all_allowed="true"
+                    while IFS= read -r path; do
+                      [ -z "$path" ] && continue
+                      case "$path" in
+                        Cargo.toml|Cargo.lock|CHANGELOG.md) ;;
+                        *) all_allowed="false"; break ;;
+                      esac
+                    done <<< "$changed_files"
+                    if [ "$all_allowed" = "true" ]; then
+                      release_only="true"
+                    fi
                   fi
                 fi
               fi

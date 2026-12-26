@@ -569,6 +569,10 @@ class TestWorkflowContractsAndSecurity(unittest.TestCase):
         wf_text = DECAPOD_VALIDATE_WORKFLOW.read_text(encoding="utf-8")
         for needle in (
             "id: classify_release",
+            "cascade/deps-upgrade",
+            'git diff --raw --no-renames "${CHANGE_BASE}..${CHANGE_HEAD}"',
+            ":100644",
+            "Cargo.toml|Cargo.lock",
             "release-plz-*|release-please--*",
             "Cargo.toml|Cargo.lock|CHANGELOG.md",
             'git diff --name-only "${CHANGE_BASE}..${CHANGE_HEAD}"',
@@ -633,6 +637,13 @@ class TestWorkflowContractsAndSecurity(unittest.TestCase):
             subprocess.run(["git", "commit", "-m", "base"], cwd=repo, check=True, env=env_git, capture_output=True)
             base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
 
+            # Commit A0: strict dependency-pin-only diff ({Cargo.toml, Cargo.lock} 100644 M).
+            (repo / "Cargo.toml").write_text('[package]\nname = "pincher"\nversion = "0.6.0"\n[dependencies]\ndecapod_kernel = "=0.203.5"\n', encoding="utf-8")
+            (repo / "Cargo.lock").write_text('name = "pincher"\nversion = "0.6.0"\ndecapod = "0.203.5"\n', encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True, env=env_git, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "fix(deps): upgrade embedded decapod_kernel to =0.203.5"], cwd=repo, check=True, env=env_git, capture_output=True)
+            deps_pin_only_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
             # Commit A: strict release-only diff ({Cargo.toml, Cargo.lock, CHANGELOG.md}).
             (repo / "Cargo.toml").write_text('[package]\nname = "pincher"\nversion = "0.6.1"\n', encoding="utf-8")
             (repo / "Cargo.lock").write_text('name = "pincher"\nversion = "0.6.1"\n', encoding="utf-8")
@@ -646,6 +657,21 @@ class TestWorkflowContractsAndSecurity(unittest.TestCase):
             subprocess.run(["git", "add", "."], cwd=repo, check=True, env=env_git, capture_output=True)
             subprocess.run(["git", "commit", "-m", "feat: code change"], cwd=repo, check=True, env=env_git, capture_output=True)
             mixed_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+            # Commit C: mode change on Cargo.toml (100644 -> 100755) -> must fail closed for cascade/deps-upgrade.
+            subprocess.run(["git", "checkout", "-q", base_sha], cwd=repo, check=True, env=env_git, capture_output=True)
+            (repo / "Cargo.toml").write_text('[package]\nname = "pincher"\nversion = "0.6.0"\n# mode\n', encoding="utf-8")
+            (repo / "Cargo.toml").chmod(0o755)
+            subprocess.run(["git", "add", "Cargo.toml"], cwd=repo, check=True, env=env_git, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "chore: chmod Cargo.toml"], cwd=repo, check=True, env=env_git, capture_output=True)
+            mode_change_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+            # Commit D: deleting Cargo.lock (status D, dst_mode 000000) -> must fail closed for cascade/deps-upgrade.
+            subprocess.run(["git", "checkout", "-q", base_sha], cwd=repo, check=True, env=env_git, capture_output=True)
+            (repo / "Cargo.lock").unlink()
+            subprocess.run(["git", "add", "-u"], cwd=repo, check=True, env=env_git, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "chore: remove Cargo.lock"], cwd=repo, check=True, env=env_git, capture_output=True)
+            delete_lock_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
 
             def run_classify(event: str, head_ref: str, has_label: str, head_sha: str) -> str:
                 gh_out = Path(tmp) / "gh_output.txt"
@@ -678,9 +704,20 @@ class TestWorkflowContractsAndSecurity(unittest.TestCase):
             self.assertEqual(run_classify("pull_request", "release-plz-2026-12-25", "false", release_only_sha), "true")
             self.assertEqual(run_classify("pull_request", "release-please--branches--main", "false", release_only_sha), "true")
             self.assertEqual(run_classify("pull_request", "chore/cut-release", "true", release_only_sha), "true")
-            # Negative controls:
+            # Positive cascade/deps-upgrade case (strictly 100644 M on Cargo.toml + Cargo.lock):
+            self.assertEqual(run_classify("pull_request", "cascade/deps-upgrade", "false", deps_pin_only_sha), "true")
+            # Negative controls for cascade/deps-upgrade:
+            self.assertEqual(run_classify("pull_request", "cascade/deps-upgrade", "false", release_only_sha), "false")
+            self.assertEqual(run_classify("pull_request", "cascade/deps-upgrade", "true", release_only_sha), "false")
+            self.assertEqual(run_classify("pull_request", "cascade/deps-upgrade", "false", mixed_sha), "false")
+            self.assertEqual(run_classify("pull_request", "cascade/deps-upgrade", "false", mode_change_sha), "false")
+            self.assertEqual(run_classify("pull_request", "cascade/deps-upgrade", "false", delete_lock_sha), "false")
+            self.assertEqual(run_classify("pull_request", "cascade/deps-upgrade", "false", base_sha), "false")
+            self.assertEqual(run_classify("push", "cascade/deps-upgrade", "false", deps_pin_only_sha), "false")
+            # Negative controls for release-plz / normal branches:
             self.assertEqual(run_classify("pull_request", "release-plz-2026-12-25", "true", mixed_sha), "false")
             self.assertEqual(run_classify("pull_request", "agent/feature-branch", "false", release_only_sha), "false")
+            self.assertEqual(run_classify("pull_request", "agent/feature-branch", "false", deps_pin_only_sha), "false")
             self.assertEqual(run_classify("push", "main", "false", release_only_sha), "false")
             self.assertEqual(run_classify("pull_request", "release-plz-2026-12-25", "true", base_sha), "false")
 
