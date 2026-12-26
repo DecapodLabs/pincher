@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.6.0](https://github.com/DecapodLabs/pincher/compare/v0.5.0...v0.6.0) - 2026-12-26
+
+### Added
+
+- *(cli)* elevate direct human-facing CLI with Celestial Atelier presentation
+- *(release,ci)* automate release-plz cuts, macOS assets, and cross-repo dependency cascade
+- *(observation,metering)* portable bounded session observation, truthful resource receipts, and opt-in GenAI OTLP adapter ([#60](https://github.com/DecapodLabs/pincher/pull/60))
+- *(ui,kernel)* unmistakable active dispatch target ([#58](https://github.com/DecapodLabs/pincher/pull/58)) and decapod 0.199.0 upgrade ([#56](https://github.com/DecapodLabs/pincher/pull/56)) ([#59](https://github.com/DecapodLabs/pincher/pull/59))
+
+### Fixed
+
+- *(ci)* gate release-only PRs cleanly without CHANGE_EVENT push spoof
+- *(release)* remove tracked Cargo.lock from .gitignore for release-plz
+- *(serve)* install SIGTERM handler before emitting readiness banner
+- *(test)* send SIGTERM via sh builtin and reap serve child via RAII guard
+- *(kernel)* anchor SESSION_REQUIRED recovery to repo_root for Decapod 0.201.2
+- *(kernel,orchestration,release)* resolve remote base ref, upgrade decapod_kernel 0.201.2, refresh model catalog, prep v0.6.0
+- *(clippy)* resolve clippy -D warnings in session observation and metering ([#60](https://github.com/DecapodLabs/pincher/pull/60))
+
+### Other
+
+- *(governance)* bind post-merge spec reviews to 371b1d9 diff fingerprint
+- *(merge)* reconcile with origin/main (PR #66) and refresh release-cascade governance
+- *(governance)* bind final spec reviews and test proof to reconciled diff
+- *(specs)* refresh managed manifest after proof contract digest reconciliation
+- *(governance)* reconcile proof contract digests for release and cascade workflows
+- *(kernel)* upgrade embedded decapod_kernel to =0.203.0 for v0.6.0 release
+- *(bounded_intent)* pin -b main on bare origin init and clone for Linux CI
+- *(proof)* monotonically raise cargo-test timeout_seconds to 3600 for Decapod 0.201.2 suite
+- *(readme)* soften confinement wording, reconcile crate pin vs repo governance version, and add Quick Start build step
+- Rewrite Pincher README front door, fix adapter status, and sync v0.201.0 badge
+- *(validate)* pin Decapod release install from AGENTS.md with sha256 verification ([#60](https://github.com/DecapodLabs/pincher/pull/60))
