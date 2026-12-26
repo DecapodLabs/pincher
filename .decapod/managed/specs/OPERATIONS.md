@@ -1,9 +1,15 @@
 # Operations
 
 ## Build, Packaging & Runtime Model
-- Pincher `v0.6.0` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.203.0"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`). Tagged releases (`v*`) and manual `workflow_dispatch` runs publish the locked crate to crates.io via `.github/workflows/publish-crates.yml` (`permissions: contents: read`, `CARGO_REGISTRY_TOKEN`, `cargo publish --locked`), verified by permanent release-liveness regression tests in `tests/release_liveness_54.rs`. Note: `.github/workflows/` currently contains only `decapod-validate.yml` and `publish-crates.yml` (crates.io only; no automated GitHub Release binary tarball workflow on tag push).
-- Runs strictly as a foreground CLI command or host-managed loopback server (`pincher serve`), cancelling active runs cleanly on `SIGINT`/`SIGTERM` with zero orphaned child processes.
-- CI validation (`.github/workflows/decapod-validate.yml`) parses the exact `<!-- decapod-release: X.Y.Z -->` pin from `AGENTS.md`, fetches the matching `decapod-x86_64-unknown-linux-gnu.tar.xz` and `.sha256` from `DecapodLabs/decapod` GitHub Releases, verifies checksum integrity via `sha256sum -c` and version parity via `decapod system version`, and runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and `decapod validate --refresh-specs`.
+- Pincher `v0.6.0` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.203.0"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`).
+- Automated release cuts and cross-repo cascades are orchestrated by `.github/release.toml`, `.github/workflows/release.yml`, `.github/workflows/cascade-upgrade.yml`, and `scripts/cascade-upgrade-deps.py` (retiring bare `.github/workflows/publish-crates.yml`):
+  - On `push` to `main` (and `workflow_dispatch`), `release-plz` runs `release-plz/action@v0.5` with `CASCADE_APP_* -> GH_APP_* -> github.token` auth fallback and `CARGO_REGISTRY_TOKEN` to maintain `CHANGELOG.md`, open/update `release-plz-*` PRs labeled `release`, publish crates.io releases, and create `vX.Y.Z` tags/GitHub Releases.
+  - On `v*` tag pushes, `release: published` webhooks, `release-plz` release creation, or manual `workflow_dispatch` with `tag`, `release-assets` runs on `macos-15` (serialized via tag-scoped job concurrency), builds `cargo build --release --locked --bin pincher`, verifies `./target/release/pincher --version` and `version --json`, computes `pincher-v${VERSION}-darwin-arm64.sha256` with `shasum -a 256`, and uploads both assets via `gh release upload --clobber` (creating the release first if missing).
+  - After `release-assets` uploads assets, `emit-release-cascade` mints an org GitHub App token (`CASCADE_APP_* -> GH_APP_*`, cleanly reporting `skipped_unconfigured` without failing the release when neither secret pair is set) and dispatches `upstream-release-published` (`decapodlabs.release_cascade.v1`) to `DecapodLabs/darkmatter` and `DecapodLabs/homebrew-tap`.
+  - Upstream `DecapodLabs/decapod` upgrades are received by `.github/workflows/cascade-upgrade.yml` (`repository_dispatch: [upstream-release-published]`, `schedule: '17 */2 * * *'`, and `workflow_dispatch`), invoking `scripts/cascade-upgrade-deps.py` to independently verify `crates.io` + GitHub Release parity, update `Cargo.toml` + `Cargo.lock` (`cargo update -p decapod`), run `python3 -m unittest`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --locked`, maintain the single idempotent `cascade/deps-upgrade` PR, and attempt `gh pr merge --auto --squash`.
+  - Release and cascade invariants are permanently verified locally via `tests/release_liveness_54.rs`, `scripts/test_cascade_upgrade_deps.py`, and `.decapod/config.toml` `source_coverage` covering `.github/workflows/{decapod-validate,release,cascade-upgrade}.yml`.
+- Runs strictly as a foreground CLI command or host-managed loopback server (`pincher serve`), registering its Unix `SIGTERM` signal handler before emitting the readiness banner (`src/main.rs`) and cancelling active runs cleanly on `SIGINT`/`SIGTERM` with zero orphaned child processes.
+- CI validation (`.github/workflows/decapod-validate.yml`) classifies `release_only` strictly from the immutable `CHANGE_BASE..CHANGE_HEAD` git diff (true ONLY when a PR branch starts with `release-plz-` or `release-please--`, or carries the `release` label, AND every changed file is strictly in `{Cargo.toml, Cargo.lock, CHANGELOG.md}`), runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` on every PR and push, parses the exact `<!-- decapod-release: X.Y.Z -->` pin from `AGENTS.md`, fetches and SHA-256-verifies the matching Linux release binary from `DecapodLabs/decapod`, and executes `decapod validate --refresh-specs` (setting `CHANGE_EVENT=push` and `DECAPOD_VALIDATE_SKIP_FINGERPRINT_GATES=1` ONLY when `release_only == 'true'` while preserving full strict governance on all normal PRs).
 
 ## Service Level Objectives
 - Prompt admission and local Decapod custody checks complete locally in-process; model requests enforce explicit HTTP timeouts and cooperative cancellation; tool commands enforce bounded timeouts and output caps.
@@ -45,14 +51,14 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Operational/deployment/workflow surfaces (2): `.github/workflows/decapod-validate.yml`, `.github/workflows/publish-crates.yml`
+- Operational/deployment/workflow surfaces (3): `.github/workflows/cascade-upgrade.yml`, `.github/workflows/decapod-validate.yml`, `.github/workflows/release.yml`
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `c0f777c7b2c48f2e2de19c9b1711c252b161efef1a3933a4254df8b150d83f53`
-- Significant implementation surfaces: `.github/` (2 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `src/` (34 files), `tests/` (27 files)
+- Repository signal fingerprint: `b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

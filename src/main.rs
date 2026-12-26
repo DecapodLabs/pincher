@@ -528,32 +528,42 @@ async fn async_main() -> Result<()> {
                 allowed_repos,
             );
 
+            #[cfg(unix)]
+            let terminate_signal =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+
             eprintln!("{banner}");
             tracing::info!("Pincher HTTP/SSE server listening on http://{bound_addr}");
-            serve_on_listener(listener, state, shutdown_signal()).await
+            #[cfg(unix)]
+            let shutdown = shutdown_signal(terminate_signal);
+            #[cfg(not(unix))]
+            let shutdown = shutdown_signal();
+            serve_on_listener(listener, state, shutdown).await
         }
     }
 }
 
-async fn shutdown_signal() {
+#[cfg(unix)]
+async fn shutdown_signal(mut terminate_signal: Option<tokio::signal::unix::Signal>) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
 
-    #[cfg(unix)]
     let terminate = async {
-        if let Ok(mut sig) =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        {
+        if let Some(ref mut sig) = terminate_signal {
             let _ = sig.recv().await;
+        } else {
+            std::future::pending::<()>().await;
         }
     };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
 
     tokio::select! {
         () = ctrl_c => {},
         () = terminate => {},
     }
+}
+
+#[cfg(not(unix))]
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
 }

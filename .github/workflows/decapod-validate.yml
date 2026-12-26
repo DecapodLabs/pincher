@@ -13,6 +13,47 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - name: Classify immutable release-only PR diff
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HAS_RELEASE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'release') }}
+          CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          release_only="false"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            eligible_ref="false"
+            case "$HEAD_REF" in
+              release-plz-*|release-please--*) eligible_ref="true" ;;
+            esac
+            if [ "$HAS_RELEASE_LABEL" = "true" ]; then
+              eligible_ref="true"
+            fi
+            if [ "$eligible_ref" = "true" ] && [ -n "$CHANGE_BASE" ] && [ -n "$CHANGE_HEAD" ]; then
+              if git cat-file -e "${CHANGE_BASE}^{commit}" 2>/dev/null && git cat-file -e "${CHANGE_HEAD}^{commit}" 2>/dev/null; then
+                changed_files="$(git diff --name-only "${CHANGE_BASE}..${CHANGE_HEAD}")"
+                if [ -n "$changed_files" ]; then
+                  all_allowed="true"
+                  while IFS= read -r path; do
+                    [ -z "$path" ] && continue
+                    case "$path" in
+                      Cargo.toml|Cargo.lock|CHANGELOG.md) ;;
+                      *) all_allowed="false"; break ;;
+                    esac
+                  done <<< "$changed_files"
+                  if [ "$all_allowed" = "true" ]; then
+                    release_only="true"
+                  fi
+                fi
+              fi
+            fi
+          fi
+          echo "release_only=${release_only}" >> "$GITHUB_OUTPUT"
+          echo "Classified change release_only=${release_only} (event=${EVENT_NAME}, head_ref=${HEAD_REF:-n/a})"
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -57,10 +98,11 @@ jobs:
           fi
       - name: Decapod Validate
         env:
-          CHANGE_EVENT: ${{ github.event_name }}
+          CHANGE_EVENT: ${{ steps.classify.outputs.release_only == 'true' && 'push' || github.event_name }}
           CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           CHANGE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           DECAPOD_VALIDATE_REQUIRE_CHANGE_CONTEXT: 1
           DECAPOD_VALIDATE_SKIP_GIT_GATES: 1
+          DECAPOD_VALIDATE_SKIP_FINGERPRINT_GATES: ${{ steps.classify.outputs.release_only == 'true' && '1' || '' }}
         run: |
           decapod validate --refresh-specs

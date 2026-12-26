@@ -44,7 +44,7 @@ args = ["test"]
 required = true
 
 [proof.repository_contract]
-reviewed_commands_digest = "sha256:d51a6d0c821e37f469598a6f99cc97f9557ee19bb589bbbf9000e06dd75009f3"
+reviewed_commands_digest = "sha256:2507218b61edfbc5727861f59df4d65b6ab91de62803cf3ced3accd01914e87d"
 
 [proof.repository_contract.executions.cargo-fmt]
 directory = "."
@@ -155,12 +155,17 @@ source = ".github/workflows/decapod-validate.yml"
 
 [[proof.repository_contract.source_coverage]]
 ci_only = true
-reason = "Tag/dispatch-only crates.io release publication requiring org-level CARGO_REGISTRY_TOKEN secret; local packaging is verified via cargo package --locked."
-source = ".github/workflows/publish-crates.yml"
+reason = "Automated release-plz crates.io publication, macOS Apple Silicon GitHub Release binary/sha256 asset upload, and cross-repo release cascade dispatch requiring GitHub App / CARGO_REGISTRY_TOKEN secrets; release contracts are unit-tested locally via tests/release_liveness_54.rs and scripts/test_cascade_upgrade_deps.py."
+source = ".github/workflows/release.yml"
+
+[[proof.repository_contract.source_coverage]]
+ci_only = true
+reason = "GitHub Actions repository_dispatch/schedule/workflow_dispatch dependency cascade receiver opening idempotent decapod_kernel upgrade PRs using GitHub App credentials; script logic and workflow invariants are unit-tested locally via scripts/test_cascade_upgrade_deps.py."
+source = ".github/workflows/cascade-upgrade.yml"
 
 [proof.required_profile]
 id = "repo.pr-readiness.v1"
-reviewed_sources_digest = "sha256:0d734bcb1c8bb460b6f1558546d9f71f4de3671603254ba3fa1b01862c062d89"
+reviewed_sources_digest = "sha256:08b2dcb7bc38e736caca11d15c5551af24429cfa93c76ca6901ad7ceab2b35d1"
 
 [repo]
 architecture_direction = "Pincher is the Rust-first prompt actor and complete agent runtime between Amnion and Decapod. Amnion is the user-facing host: it accepts chat intent and presents Pincher events. Pincher owns prompt and context construction, model API orchestration, inference, tool and function calling, the agent loop, patch planning and application, typed state and event emission, deterministic request/retry/idempotency envelopes, multi-agent coordination, and automatic Decapod trigger and RPC integration. Decapod is a governed control-plane dependency that validates, authorizes, and records Pincher actions; Pincher is not merely a Decapod client. Keep Amnion’s UI and transport concerns thin while keeping governance decisions in Decapod."
