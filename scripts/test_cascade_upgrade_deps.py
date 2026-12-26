@@ -565,17 +565,27 @@ class TestWorkflowContractsAndSecurity(unittest.TestCase):
     def test_decapod_validate_release_only_classification_invariants(self) -> None:
         wf_text = DECAPOD_VALIDATE_WORKFLOW.read_text(encoding="utf-8")
         for needle in (
+            "id: classify_release",
             "release-plz-*|release-please--*",
             "Cargo.toml|Cargo.lock|CHANGELOG.md",
             'git diff --name-only "${CHANGE_BASE}..${CHANGE_HEAD}"',
-            "CHANGE_EVENT: ${{ steps.classify.outputs.release_only == 'true' && 'push' || github.event_name }}",
-            "DECAPOD_VALIDATE_SKIP_FINGERPRINT_GATES: ${{ steps.classify.outputs.release_only == 'true' && '1' || '' }}",
+            "CHANGE_EVENT: ${{ github.event_name }}",
+            "if: steps.classify_release.outputs.release_only == 'true'",
+            "if: steps.classify_release.outputs.release_only != 'true'",
+            "-- .decapod AGENTS.md CLAUDE.md GEMINI.md CODEX.md",
             "cargo fmt --check",
             "cargo clippy --all-targets -- -D warnings",
             "cargo test",
             "decapod validate --refresh-specs",
         ):
             self.assertIn(needle, wf_text, msg=f"decapod-validate.yml missing {needle!r}")
+
+        # Never spoof CHANGE_EVENT=push on pull_request (Decapod enforces CHANGE_EVENT == GITHUB_EVENT_NAME).
+        self.assertNotIn(
+            "release_only == 'true' && 'push'",
+            wf_text,
+            msg="decapod-validate.yml must never spoof CHANGE_EVENT=push on pull_request events",
+        )
 
     def test_release_only_classifier_executes_fail_closed_against_real_git_diffs(self) -> None:
         ruby = shutil.which("ruby")
@@ -588,7 +598,7 @@ class TestWorkflowContractsAndSecurity(unittest.TestCase):
                 "-e",
                 (
                     "doc = YAML.load_file(ARGV[0]); "
-                    "step = doc['jobs']['validate']['steps'].find { |s| s['id'] == 'classify' }; "
+                    "step = doc['jobs']['validate']['steps'].find { |s| s['id'] == 'classify_release' }; "
                     "print step['run']"
                 ),
                 str(DECAPOD_VALIDATE_WORKFLOW),

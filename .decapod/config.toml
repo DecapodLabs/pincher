@@ -165,7 +165,7 @@ source = ".github/workflows/cascade-upgrade.yml"
 
 [proof.required_profile]
 id = "repo.pr-readiness.v1"
-reviewed_sources_digest = "sha256:08b2dcb7bc38e736caca11d15c5551af24429cfa93c76ca6901ad7ceab2b35d1"
+reviewed_sources_digest = "sha256:9902d9c86185e32f20cc3f888f20d471cb916739fbd821cdb1de183f30371fcd"
 
 [repo]
 architecture_direction = "Pincher is the Rust-first prompt actor and complete agent runtime between Amnion and Decapod. Amnion is the user-facing host: it accepts chat intent and presents Pincher events. Pincher owns prompt and context construction, model API orchestration, inference, tool and function calling, the agent loop, patch planning and application, typed state and event emission, deterministic request/retry/idempotency envelopes, multi-agent coordination, and automatic Decapod trigger and RPC integration. Decapod is a governed control-plane dependency that validates, authorizes, and records Pincher actions; Pincher is not merely a Decapod client. Keep Amnion’s UI and transport concerns thin while keeping governance decisions in Decapod."
