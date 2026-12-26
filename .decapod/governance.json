@@ -225,6 +225,15 @@
         "scripts/test_cascade_upgrade_deps.py",
         "tests/release_liveness_54.rs"
       ]
+    },
+    {
+      "id": "chk_sigterm_pre_banner",
+      "summary": "Register Unix SIGTERM handler before printing serve readiness banner to eliminate shutdown race",
+      "input_digest": "sha256:746f62c17452fff278e09eb89c0331ec80fa6163caaa11cf13dfea3e85691694",
+      "proof_refs": [
+        "src/main.rs",
+        "tests/cli_human_surface.rs"
+      ]
     }
   ],
   "intents": {
@@ -268,33 +277,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Post-merge spec review against origin/main (371b1d9): Deployment Topology and Risks accurately document release-plz cuts, macos-15 release assets, cross-repo cascade dispatch, and Tier-2 decapod cascade receiver alongside PR #66 CLI docs.",
-          "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
-          "reviewed_diff_fingerprint": "1d9831ea942680fb7d7d47c0885ccf8c66ef87daea88a9347292c2f4153404a6",
+          "reason": "Verified Deployment Topology and Risks/Mitigations remain current across release-plz cuts, macOS asset publication, cascade dispatch/receiver, and pre-banner SIGTERM registration in src/main.rs.",
+          "reviewed_code_fingerprint": "b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a",
+          "reviewed_diff_fingerprint": "d50767a115b6471d1ee024352d9cba2d483c7cffc75793d16e8e8ac847a3b553",
           "spec_material_hash": "1acdf263a67fd6f28eac0c5fcf4b515de6d4ffc7d722c4f869568c7dfeb56c1f"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Post-merge spec review against origin/main (371b1d9): Release/Cascade, scripts/cascade-upgrade-deps.py CLI, and decapod-validate.yml release_only classifier match final diff alongside PR #66 CLI human surface contract.",
-          "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
-          "reviewed_diff_fingerprint": "1d9831ea942680fb7d7d47c0885ccf8c66ef87daea88a9347292c2f4153404a6",
+          "reason": "Verified release/cascade workflow contracts, scripts/cascade-upgrade-deps.py CLI, and decapod-validate.yml release_only classifier remain current with src/main.rs SIGTERM fix.",
+          "reviewed_code_fingerprint": "b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a",
+          "reviewed_diff_fingerprint": "d50767a115b6471d1ee024352d9cba2d483c7cffc75793d16e8e8ac847a3b553",
           "spec_material_hash": "a73d54981bdc81caed7a3330aa45407f68f6480c43588ebd21a78f82fd3cec74"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Post-merge spec review against origin/main (371b1d9): Build, release-plz, macos-15 assets, cascade-upgrade, CI validation, and source_coverage operations match final diff.",
-          "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
-          "reviewed_diff_fingerprint": "1d9831ea942680fb7d7d47c0885ccf8c66ef87daea88a9347292c2f4153404a6",
-          "spec_material_hash": "771a41c7cf5a5146e5c0bab20911388c240dad5c84766633852ad2c4e9057d77"
+          "reason": "Updated runtime model to document pre-banner Unix SIGTERM registration in src/main.rs alongside release-plz, macOS asset builds, cascade receiver, and release_only CI validation.",
+          "reviewed_code_fingerprint": "b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a",
+          "reviewed_diff_fingerprint": "d50767a115b6471d1ee024352d9cba2d483c7cffc75793d16e8e8ac847a3b553",
+          "spec_material_hash": "5ccc5b36a18ce98a786eaebfc45c563eb26dd0934d18c5ad4a37ad9016f920b0"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Post-merge spec review against origin/main (371b1d9): zero-trust upstream verification, workflow env-binding injection safety, scoped App tokens, and immutable release_only diff classification match final diff.",
-          "reviewed_code_fingerprint": "204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193",
-          "reviewed_diff_fingerprint": "1d9831ea942680fb7d7d47c0885ccf8c66ef87daea88a9347292c2f4153404a6",
+          "reason": "Verified release/cascade workflow security boundaries, env-only expression binding, zero-trust upstream parity checks, and immutable release_only diff classification remain current.",
+          "reviewed_code_fingerprint": "b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a",
+          "reviewed_diff_fingerprint": "d50767a115b6471d1ee024352d9cba2d483c7cffc75793d16e8e8ac847a3b553",
           "spec_material_hash": "1a1963f2615b853607787b5cad45183a2d044d23047a0a461128455377c1cd3d"
         }
       ],
@@ -306,13 +315,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798238936Z"
+      "updated_at": "1798251708Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:e3ee71d9159e40801411be6217326cd7da772bc5514d99abeb2e1dc4d4f79252",
+      "artifact_hash": "sha256:33328bbac0e35a20db6e33dffd199095bb55c8accb27829eb0ac2826855d9ea7",
       "checks": [
         {
           "name": "cargo-clippy",
@@ -324,6 +333,10 @@
         },
         {
           "name": "cargo-test-locked",
+          "status": "passed"
+        },
+        {
+          "name": "cli-human-surface-sigterm-10x",
           "status": "passed"
         },
         {
@@ -381,10 +394,17 @@
             "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
             "kind": "trajectory_step_recorded",
             "sequence": 7
+          },
+          {
+            "detail": "trajectory:branch_01MAQAQVQKG65W6QH80T88N915",
+            "event_id": "event:8",
+            "intent_id": "intent:change_01MAQAQVGWZDEJXJJEKJP3QSAY",
+            "kind": "trajectory_step_recorded",
+            "sequence": 8
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 7,
+        "next_sequence": 8,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MAQAQVQKG65W6QH80T88N915": {
@@ -492,6 +512,22 @@
                 ],
                 "sequence": 7,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:8",
+                "observations": [
+                  "src/main.rs",
+                  ".decapod/managed/specs/OPERATIONS.md"
+                ],
+                "proof_refs": [
+                  "cli-human-surface-sigterm-10x"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 8,
+                "validation_findings": []
               }
             ]
           }
@@ -525,6 +561,7 @@
         ".github/workflows/release.yml",
         "scripts/cascade-upgrade-deps.py",
         "scripts/test_cascade_upgrade_deps.py",
+        "src/main.rs",
         "tests/bounded_governed_intent_31.rs",
         "tests/provider_and_init.rs",
         "tests/release_liveness_54.rs",

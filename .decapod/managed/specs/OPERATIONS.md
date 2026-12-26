@@ -8,7 +8,7 @@
   - After `release-assets` uploads assets, `emit-release-cascade` mints an org GitHub App token (`CASCADE_APP_* -> GH_APP_*`, cleanly reporting `skipped_unconfigured` without failing the release when neither secret pair is set) and dispatches `upstream-release-published` (`decapodlabs.release_cascade.v1`) to `DecapodLabs/darkmatter` and `DecapodLabs/homebrew-tap`.
   - Upstream `DecapodLabs/decapod` upgrades are received by `.github/workflows/cascade-upgrade.yml` (`repository_dispatch: [upstream-release-published]`, `schedule: '17 */2 * * *'`, and `workflow_dispatch`), invoking `scripts/cascade-upgrade-deps.py` to independently verify `crates.io` + GitHub Release parity, update `Cargo.toml` + `Cargo.lock` (`cargo update -p decapod`), run `python3 -m unittest`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --locked`, maintain the single idempotent `cascade/deps-upgrade` PR, and attempt `gh pr merge --auto --squash`.
   - Release and cascade invariants are permanently verified locally via `tests/release_liveness_54.rs`, `scripts/test_cascade_upgrade_deps.py`, and `.decapod/config.toml` `source_coverage` covering `.github/workflows/{decapod-validate,release,cascade-upgrade}.yml`.
-- Runs strictly as a foreground CLI command or host-managed loopback server (`pincher serve`), cancelling active runs cleanly on `SIGINT`/`SIGTERM` with zero orphaned child processes.
+- Runs strictly as a foreground CLI command or host-managed loopback server (`pincher serve`), registering its Unix `SIGTERM` signal handler before emitting the readiness banner (`src/main.rs`) and cancelling active runs cleanly on `SIGINT`/`SIGTERM` with zero orphaned child processes.
 - CI validation (`.github/workflows/decapod-validate.yml`) classifies `release_only` strictly from the immutable `CHANGE_BASE..CHANGE_HEAD` git diff (true ONLY when a PR branch starts with `release-plz-` or `release-please--`, or carries the `release` label, AND every changed file is strictly in `{Cargo.toml, Cargo.lock, CHANGELOG.md}`), runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` on every PR and push, parses the exact `<!-- decapod-release: X.Y.Z -->` pin from `AGENTS.md`, fetches and SHA-256-verifies the matching Linux release binary from `DecapodLabs/decapod`, and executes `decapod validate --refresh-specs` (setting `CHANGE_EVENT=push` and `DECAPOD_VALIDATE_SKIP_FINGERPRINT_GATES=1` ONLY when `release_only == 'true'` while preserving full strict governance on all normal PRs).
 
 ## Service Level Objectives
@@ -58,7 +58,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `204a01095551219df09dfec7f34638778d45a0d40b836342365f72942f4a9193`
+- Repository signal fingerprint: `b44a87248ca0a38cf96e565d1ed867af7cac5bab1a4c1358324d54276132131a`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
