@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1](https://github.com/DecapodLabs/pincher/compare/v0.6.0...v0.6.1) - 2026-12-26
+
+### Fixed
+
+- *(deps)* upgrade embedded decapod_kernel to =0.203.5 ([#72](https://github.com/DecapodLabs/pincher/pull/72))
+- *(ci)* classify cascade/deps-upgrade pin-only PR diffs fail-closed
+- *(release)* raise macos-15 asset timeout to 60m and add rust-cache
+
+### Other
+
+- release v0.6.0
+
 ## [0.6.0](https://github.com/DecapodLabs/pincher/compare/v0.5.0...v0.6.0) - 2026-12-26
 
 ### Added
