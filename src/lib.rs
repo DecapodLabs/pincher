@@ -15,6 +15,7 @@ pub mod host_contract;
 pub mod kernel_adapter;
 pub mod maintenance_fleet;
 pub mod orchestration;
+pub mod plugin_admission;
 pub mod provider;
 pub mod runtime;
 pub mod server;
@@ -28,9 +29,9 @@ pub use adapter_envelopes::{
     TodoGetCliEnvelope, TodoItemEnvelope, ValidateCliEnvelope, ValidateReportEnvelope,
     VersionedEnvelopeFixture, VersionedEnvelopeSuite, hydrate_inquisition_context_capsule,
     is_unsupported_rpc_error, parse_json_document, parse_rpc_envelope,
-    translate_approval_envelopes, translate_context_envelope,
-    translate_cross_repo_precondition_envelope, translate_custody_envelopes,
-    translate_extension_rpc_envelope, translate_formal_proof_envelope,
+    translate_admitted_extension_rpc_envelope, translate_approval_envelopes,
+    translate_context_envelope, translate_cross_repo_precondition_envelope,
+    translate_custody_envelopes, translate_extension_rpc_envelope, translate_formal_proof_envelope,
     translate_handoff_emission_envelope, translate_inquisition_handoff_envelope,
     translate_inquisition_impact_envelope, translate_inquisition_root_cause_envelope,
     translate_inquisition_simulate_envelope, translate_interlock_envelope,
@@ -195,13 +196,28 @@ pub use provider::{
     is_loopback_url, provider_family,
 };
 
+pub use plugin_admission::{
+    AUTHORIZED_PLUGIN_INSTALL_SCHEMA_VERSION, AuthorizedPluginStore, DEFAULT_PLUGIN_HOST_API,
+    InstalledPluginRecord, MARKETPLACE_ACCOUNT_GRANT_DOMAIN, MARKETPLACE_LISTED_RELEASE_DOMAIN,
+    MAX_AUTHORIZED_PLUGIN_ARTIFACT_BYTES, MarketplaceAdmissionAuthority,
+    MarketplaceAdmissionPolicy, MarketplaceAdmissionProof, MarketplaceAdmissionRequest,
+    MarketplaceOperation, MarketplacePlatformPins, ORDINARY_COMMAND_EXECUTION_ORIGIN,
+    PLUGIN_ADMISSION_DECISION_SCHEMA_VERSION, PLUGIN_ADMISSION_PROVENANCE_SCHEMA_VERSION,
+    PluginAdmissionOutcome, PluginAdmissionProvenance, PluginSelection, ResolvedInstalledArtifact,
+    WASM_COMPONENT_TARGET_TRIPLE, current_native_target_triple, decode_hex, encode_hex_lower,
+    is_valid_sha256_hex_lower, sha256_hex_lower, verify_compiled_artifact_format,
+    verify_decapod_sdk_manifest_admission, verify_decapod_sdk_manifest_admission_pinned,
+    verify_ordinary_command_non_plugin_identity, verify_verified_plugin_receipt,
+};
+
 pub use tools::{
-    CidrRange, CommandExecOutput, DataGovernancePolicy, DataGovernancePolicyError,
-    DataGuardFinding, DiscoveredToolDescriptor, EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION,
-    EXTENSION_MANIFEST_SCHEMA_VERSION, EgressPolicyMode, EgressTarget, ExtensionCapability,
-    ExtensionCarrier, ExtensionExecutionMode, ExtensionExecutionReceipt, ExtensionManifest,
-    ExtensionObservationCoverage, ExtensionResourceLimits, ExtensionRpcError, ExtensionRpcRequest,
-    ExtensionRpcResponse, ExtensionSidecarError, LiveToolGrantStatus, LocalExtensionSidecarRunner,
+    AdmittedPluginInvocation, CidrRange, CommandExecOutput, DataGovernancePolicy,
+    DataGovernancePolicyError, DataGuardFinding, DiscoveredToolDescriptor,
+    EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION, EXTENSION_MANIFEST_SCHEMA_VERSION,
+    EgressPolicyMode, EgressTarget, ExtensionCapability, ExtensionCarrier, ExtensionExecutionMode,
+    ExtensionExecutionReceipt, ExtensionManifest, ExtensionObservationCoverage,
+    ExtensionResourceLimits, ExtensionRpcError, ExtensionRpcRequest, ExtensionRpcResponse,
+    ExtensionSidecarError, LiveToolGrantStatus, LocalExtensionSidecarRunner,
     MAX_CONCURRENT_TOOL_CALLS, MAX_EXTENSION_MEMORY_BYTES, MAX_EXTENSION_OUTPUT_BYTES,
     MAX_EXTENSION_WALL_CLOCK_MS, MAX_EXTENSION_WASM_FUEL, PLUGIN_RPC_SCHEMA_VERSION, PiiPolicyMode,
     REQUIRED_GOVERNANCE_TOOLS, SECRET_REF_SCHEMA_VERSION, SecretRefLocator, SensitiveScanResult,

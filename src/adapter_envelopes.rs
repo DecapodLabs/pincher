@@ -33,6 +33,7 @@ use crate::host_contract::{
     redact_secrets, redact_secrets_with_extra,
 };
 use crate::maintenance_fleet::{PreMergeSimulationReport, SIMULATION_REPORT_SCHEMA_VERSION};
+use crate::plugin_admission::PluginAdmissionProvenance;
 use crate::tools::{ExtensionRpcResponse, PLUGIN_RPC_SCHEMA_VERSION};
 use chrono::{DateTime, Utc};
 use decapod_kernel::core::{
@@ -2517,6 +2518,45 @@ pub fn translate_extension_rpc_envelope(
     }
 
     Ok((parsed, audit))
+}
+
+/// Translate an admitted plugin `decapod.plugin.rpc.v1` JSON response with
+/// verified [`PluginAdmissionProvenance`] attached to the audit record (`#75`).
+///
+/// Rejects unverified or altered provenance, `grants_readiness == true`, or
+/// identity mismatch fail-closed with [`DecapodPortError::Incomplete`].
+#[allow(clippy::too_many_arguments)]
+pub fn translate_admitted_extension_rpc_envelope(
+    provenance: &PluginAdmissionProvenance,
+    expected_request_id: &str,
+    method: &str,
+    transport: &str,
+    kernel_version: &str,
+    raw_json: &str,
+    extra_secrets: &[&str],
+) -> Result<(ExtensionRpcResponse, EnvelopeAuditRecord), DecapodPortError> {
+    provenance
+        .verify_integrity()
+        .map_err(|denied| DecapodPortError::Incomplete {
+            operation: format!("extension.{}.{method}", provenance.plugin_id),
+            reason: format!("{}: {}", denied.code(), denied.reason()),
+        })?;
+    let (resp, mut audit) = translate_extension_rpc_envelope(
+        &provenance.plugin_id,
+        expected_request_id,
+        method,
+        transport,
+        kernel_version,
+        raw_json,
+        extra_secrets,
+    )?;
+    audit.correlation_ref = Some(format!(
+        "{}|{}|{}",
+        provenance.admitted_release_id,
+        provenance.artifact_sha256,
+        provenance.admission_receipt_digest
+    ));
+    Ok((resp, audit))
 }
 
 /// Translate an `inquisition.root_cause` RPC envelope into [`InquisitionRootCauseReport`] (#41).

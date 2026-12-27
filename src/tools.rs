@@ -1,6 +1,7 @@
 //! Governed tool definitions and confined execution helpers for Pincher's
 //! autonomous multi-turn agent loop.
 
+use crate::governed_run::CancellationToken;
 use crate::host_contract::{
     RequestMode, ToolWorkScope, deserialize_non_readiness_flag, normalize_tool_scope_path,
     redact_secrets, tool_scope_paths_overlap,
@@ -8,9 +9,21 @@ use crate::host_contract::{
 use crate::kernel_adapter::{
     ALLOWED_SUBPROCESS_ENV_VARS, SCRUBBED_SECRET_ENV_VARS, collect_bounded_files,
 };
+use crate::plugin_admission::{
+    AuthorizedPluginStore, DEFAULT_PLUGIN_HOST_API, MarketplaceAdmissionAuthority,
+    MarketplaceAdmissionProof, MarketplaceAdmissionRequest, MarketplaceOperation,
+    ORDINARY_COMMAND_EXECUTION_ORIGIN, PluginAdmissionOutcome, PluginAdmissionProvenance,
+    PluginSelection, ResolvedInstalledArtifact, WASM_COMPONENT_TARGET_TRIPLE,
+    current_native_target_triple, decode_hex, is_valid_sha256_hex_lower, sha256_hex_lower,
+};
 use crate::provider::{ModelToolCall, ToolDefinition};
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
+use decapod_kernel::core::{
+    confinement_assurance::RequiredSandboxLevel, crypto_agility::CryptoAgilityDescriptor,
+    extension_sdk as decapod_ext_sdk,
+};
+use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -2647,6 +2660,9 @@ pub async fn execute_guarded_run_command(
         "sandbox_cpu_ms": out.sandbox_cpu_ms,
         "stdout": out.stdout,
         "stderr": out.stderr,
+        "verified_plugin_identity": false,
+        "execution_origin": ORDINARY_COMMAND_EXECUTION_ORIGIN,
+        "admitted_plugin_provenance": serde_json::Value::Null,
     });
     match guard.evaluate_tool_output("run_command", tool_call_id, raw_payload) {
         ToolOutputGuardOutcome::Allow { payload, receipts }
@@ -2666,6 +2682,9 @@ pub async fn execute_guarded_run_command(
                     "denied": true,
                     "code": code,
                     "reason": reason,
+                    "verified_plugin_identity": false,
+                    "execution_origin": ORDINARY_COMMAND_EXECUTION_ORIGIN,
+                    "admitted_plugin_provenance": serde_json::Value::Null,
                 }),
                 all_receipts,
             ))
@@ -2693,8 +2712,8 @@ pub const EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION: &str =
 /// Hard upper bound on extension wall-clock timeout (60 seconds).
 pub const MAX_EXTENSION_WALL_CLOCK_MS: u64 = 60_000;
 
-/// Hard upper bound on declared extension memory ceiling (512 MiB).
-pub const MAX_EXTENSION_MEMORY_BYTES: u64 = 512 * 1024 * 1024;
+/// Hard upper bound on declared extension memory ceiling (256 MiB, aligned with Decapod SDK).
+pub const MAX_EXTENSION_MEMORY_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Hard upper bound on extension stdout/RPC response bytes (256 KiB).
 pub const MAX_EXTENSION_OUTPUT_BYTES: usize = 256 * 1024;
@@ -2756,13 +2775,15 @@ const FORBIDDEN_IMDS_HOSTS: &[&str] = &[
 
 /// Safe baseline environment variables forwarded into extension sidecars before
 /// isolating `HOME`/`XDG_*` to an ephemeral sandbox directory.
+///
+/// `PATH` is intentionally excluded so stdio extension processes never inherit
+/// ambient `PATH` or rely on command-name lookup (`DecapodLabs/pincher#75`).
 const EXTENSION_SAFE_BASE_ENV_VARS: &[&str] = &[
-    "PATH", "USER", "LOGNAME", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
-    "NO_COLOR",
+    "USER", "LOGNAME", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP", "NO_COLOR",
 ];
 
-/// Supported confinement-safe execution carriers for local extensions (#41).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Supported confinement-safe execution carriers for local extensions (#41, #75).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtensionCarrier {
     StdioJsonRpc,
@@ -2977,13 +2998,32 @@ fn default_extension_manifest_schema_version() -> String {
     EXTENSION_MANIFEST_SCHEMA_VERSION.to_string()
 }
 
-/// Declarative capability manifest for a local extension sidecar (`decapod.extension-manifest.v1`, #41).
+fn default_extension_provider_schema() -> String {
+    decapod_ext_sdk::INFRA_PROVIDER_SCHEMA.to_string()
+}
+
+fn default_extension_host_api() -> String {
+    DEFAULT_PLUGIN_HOST_API.to_string()
+}
+
+fn default_extension_target() -> String {
+    current_native_target_triple().to_string()
+}
+
+/// Declarative capability manifest for a local extension sidecar
+/// (`decapod.extension-manifest.v1`, #41, #75).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionManifest {
     #[serde(default = "default_extension_manifest_schema_version")]
     pub schema_version: String,
+    #[serde(default = "default_extension_provider_schema")]
+    pub provider_schema: String,
     pub extension_id: String,
     pub version: String,
+    #[serde(default = "default_extension_target")]
+    pub target: String,
+    #[serde(default = "default_extension_host_api")]
+    pub host_api: String,
     pub carrier: ExtensionCarrier,
     #[serde(default)]
     pub execution_mode: ExtensionExecutionMode,
@@ -2998,12 +3038,25 @@ pub struct ExtensionManifest {
     pub secret_refs: Vec<SecretRefLocator>,
     #[serde(default)]
     pub limits: ExtensionResourceLimits,
+    /// Canonical lowercase 64-char hex SHA-256 of the exact compiled artifact bytes.
+    #[serde(default)]
+    pub artifact_sha256: String,
+    /// Optional publisher Ed25519 public key (hex). Publisher signatures alone
+    /// NEVER grant Decapod Marketplace admission authority (`#75`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher_public_key_hex: Option<String>,
+    /// Optional publisher Ed25519 signature (hex) over `canonical_payload_bytes()`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher_signature_hex: Option<String>,
     #[serde(default)]
     pub manifest_digest: String,
 }
 
 impl ExtensionManifest {
-    pub fn compute_digest(&self) -> String {
+    /// Canonical deterministic bytes signed by optional publisher keys and
+    /// hashed into `manifest_digest_sha256()` (excludes `publisher_signature_hex`
+    /// and `manifest_digest`).
+    pub fn canonical_payload_bytes(&self) -> std::result::Result<Vec<u8>, ExtensionSidecarError> {
         let mut caps = self.capabilities.clone();
         caps.sort();
         caps.dedup();
@@ -3012,8 +3065,11 @@ impl ExtensionManifest {
         hosts.dedup();
         let canonical = serde_json::json!({
             "schema_version": &self.schema_version,
+            "provider_schema": &self.provider_schema,
             "extension_id": &self.extension_id,
             "version": &self.version,
+            "target": &self.target,
+            "host_api": &self.host_api,
             "carrier": self.carrier,
             "execution_mode": self.execution_mode,
             "grants_readiness": false,
@@ -3021,14 +3077,43 @@ impl ExtensionManifest {
             "allowed_egress_hosts": hosts,
             "secret_refs": &self.secret_refs,
             "limits": &self.limits,
+            "artifact_sha256": &self.artifact_sha256,
+            "publisher_public_key_hex": &self.publisher_public_key_hex,
         });
-        let mut hasher = Sha256::new();
-        hasher.update(canonical.to_string().as_bytes());
-        format!("sha256:{:x}", hasher.finalize())
+        serde_json::to_vec(&canonical).map_err(|e| ExtensionSidecarError::ManifestInvalid {
+            code: "EXTENSION_MANIFEST_SERIALIZE_ERROR".to_string(),
+            reason: e.to_string(),
+        })
+    }
+
+    /// Lowercase 64-char hex SHA-256 digest of [`Self::canonical_payload_bytes`]
+    /// bound into `decapod.marketplace.listed-release.v1` (`selected_manifest_sha256`).
+    pub fn manifest_digest_sha256(&self) -> std::result::Result<String, ExtensionSidecarError> {
+        Ok(sha256_hex_lower(&self.canonical_payload_bytes()?))
+    }
+
+    pub fn compute_digest(&self) -> String {
+        let hex = self
+            .manifest_digest_sha256()
+            .unwrap_or_else(|_| sha256_hex_lower(b"invalid-manifest"));
+        format!("sha256:{hex}")
     }
 
     pub fn finalize(mut self) -> Self {
         self.schema_version = EXTENSION_MANIFEST_SCHEMA_VERSION.to_string();
+        if self.provider_schema.trim().is_empty() {
+            self.provider_schema = decapod_ext_sdk::INFRA_PROVIDER_SCHEMA.to_string();
+        }
+        if self.host_api.trim().is_empty() {
+            self.host_api = DEFAULT_PLUGIN_HOST_API.to_string();
+        }
+        if self.target.trim().is_empty() {
+            self.target = match self.carrier {
+                ExtensionCarrier::WasmComponent => WASM_COMPONENT_TARGET_TRIPLE.to_string(),
+                ExtensionCarrier::StdioJsonRpc => current_native_target_triple().to_string(),
+            };
+        }
+        self.artifact_sha256 = self.artifact_sha256.trim().to_ascii_lowercase();
         self.capabilities.sort();
         self.capabilities.dedup();
         self.allowed_egress_hosts.sort();
@@ -3037,7 +3122,103 @@ impl ExtensionManifest {
         self
     }
 
-    /// Fail-closed manifest verification against repo `[data_governance]` policy (#41).
+    /// Project this manifest into Decapod's `decapod.extension-manifest.v1` SDK
+    /// conformance structure for adversarial SDK checks.
+    ///
+    /// Conformance alone NEVER authorizes Marketplace installation or execution.
+    pub fn to_decapod_sdk_manifest(
+        &self,
+    ) -> std::result::Result<decapod_ext_sdk::ExtensionManifest, ExtensionSidecarError> {
+        let sdk_carrier = match self.carrier {
+            ExtensionCarrier::WasmComponent => {
+                decapod_ext_sdk::ExtensionCarrier::WasmComponentWasip2 {
+                    wit_world: "decapod:extension/provider@1.0.0".to_string(),
+                    fuel_limit: self.limits.max_wasm_fuel,
+                    max_memory_bytes: self.limits.max_memory_bytes,
+                    allow_raw_sockets: false,
+                    allow_raw_fs: false,
+                    allow_raw_env: false,
+                    host_brokered_http_egress: !self.allowed_egress_hosts.is_empty(),
+                }
+            }
+            ExtensionCarrier::StdioJsonRpc => {
+                decapod_ext_sdk::ExtensionCarrier::ScrubbedStdioJsonRpc {
+                    protocol_schema: PLUGIN_RPC_SCHEMA_VERSION.to_string(),
+                    required_sandbox: RequiredSandboxLevel::OsProcessSandbox,
+                    env_scrubbed: true,
+                    timeout_ms: self.limits.max_wall_clock_ms,
+                    max_payload_bytes: self.limits.max_output_bytes,
+                }
+            }
+        };
+        let sdk_mode = match self.execution_mode {
+            ExtensionExecutionMode::ReadOnlyObservation => {
+                decapod_ext_sdk::ExtensionExecutionMode::ReadOnlyObservation
+            }
+            ExtensionExecutionMode::ScopedMutatingAdmitted => {
+                decapod_ext_sdk::ExtensionExecutionMode::GovernedDeliveryAction
+            }
+        };
+        Ok(decapod_ext_sdk::ExtensionManifest {
+            schema: self.schema_version.clone(),
+            provider_schema: self.provider_schema.clone(),
+            extension_id: self.extension_id.clone(),
+            version: self.version.clone(),
+            execution_mode: sdk_mode,
+            grants_readiness: self.grants_readiness,
+            carrier: sdk_carrier,
+            egress_policy: decapod_ext_sdk::ExtensionEgressPolicy {
+                default_deny: true,
+                allowed_https_hosts: self.allowed_egress_hosts.clone(),
+                allow_redirects: false,
+            },
+            resource_bounds: decapod_ext_sdk::ExtensionResourceBounds {
+                max_wall_ms: self.limits.max_wall_clock_ms,
+                max_memory_bytes: self.limits.max_memory_bytes,
+                max_output_bytes: self.limits.max_output_bytes,
+            },
+            artifact_sha256: self.artifact_sha256.clone(),
+            crypto_agility: CryptoAgilityDescriptor::hybrid_ed25519_mldsa65_sha3_256(),
+            signer_public_key_hex: None,
+            signature_hex: None,
+        })
+    }
+
+    /// Run Decapod's embedded `verify_extension_manifest` conformance harness
+    /// against this manifest and exact artifact bytes. Passing conformance
+    /// establishes SDK hygiene ONLY and never confers Marketplace admission.
+    pub fn verify_decapod_sdk_conformance(
+        &self,
+        artifact_bytes: &[u8],
+    ) -> std::result::Result<decapod_ext_sdk::ExtensionVerifyReport, ExtensionSidecarError> {
+        if artifact_bytes.is_empty() {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "MARKET_EMPTY_ARTIFACT".to_string(),
+                reason: "extension artifact bytes cannot be empty".to_string(),
+            });
+        }
+        let sdk_manifest = self.to_decapod_sdk_manifest()?;
+        let report =
+            decapod_ext_sdk::verify_extension_manifest(&sdk_manifest, Some(artifact_bytes));
+        if !report.passed || report.grants_readiness {
+            let failed_checks: Vec<String> = report
+                .checks
+                .iter()
+                .filter(|c| !c.passed)
+                .map(|c| format!("{}:{}", c.check_id, c.detail))
+                .collect();
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "MARKET_CONFORMANCE_FAILED".to_string(),
+                reason: format!(
+                    "decapod.extension-manifest.v1 SDK conformance failed: {}",
+                    failed_checks.join("; ")
+                ),
+            });
+        }
+        Ok(report)
+    }
+
+    /// Fail-closed manifest verification against repo `[data_governance]` policy (#41, #75).
     pub fn validate(
         &self,
         repo_policy: &DataGovernancePolicy,
@@ -3051,10 +3232,42 @@ impl ExtensionManifest {
                 ),
             });
         }
-        if self.extension_id.trim().is_empty() || self.version.trim().is_empty() {
+        if self.provider_schema != decapod_ext_sdk::INFRA_PROVIDER_SCHEMA {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_PROVIDER_SCHEMA_INVALID".to_string(),
+                reason: format!(
+                    "expected `{}`, got `{}`",
+                    decapod_ext_sdk::INFRA_PROVIDER_SCHEMA,
+                    self.provider_schema
+                ),
+            });
+        }
+        if self.extension_id.trim().is_empty()
+            || self.version.trim().is_empty()
+            || self.target.trim().is_empty()
+            || self.host_api.trim().is_empty()
+        {
             return Err(ExtensionSidecarError::ManifestInvalid {
                 code: "EXTENSION_IDENTITY_MISSING".to_string(),
-                reason: "extension_id and version must be non-empty".to_string(),
+                reason: "extension_id, version, target, and host_api must be non-empty".to_string(),
+            });
+        }
+        if self.carrier == ExtensionCarrier::WasmComponent
+            && self.target != WASM_COMPONENT_TARGET_TRIPLE
+        {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_WASM_TARGET_INVALID".to_string(),
+                reason: format!(
+                    "WASM component manifest target must be `{WASM_COMPONENT_TARGET_TRIPLE}`, got `{}`",
+                    self.target
+                ),
+            });
+        }
+        if !is_valid_sha256_hex_lower(&self.artifact_sha256) {
+            return Err(ExtensionSidecarError::ManifestInvalid {
+                code: "EXTENSION_ARTIFACT_SHA256_INVALID".to_string(),
+                reason: "artifact_sha256 must be a canonical 64-char lowercase hex SHA-256 digest"
+                    .to_string(),
             });
         }
         if self.grants_readiness {
@@ -3086,6 +3299,50 @@ impl ExtensionManifest {
                 code: "EXTENSION_MANIFEST_DIGEST_MISMATCH".to_string(),
                 reason: "manifest_digest does not match canonical manifest contents".to_string(),
             });
+        }
+
+        // Validate optional publisher Ed25519 signature for manifest integrity only.
+        // Publisher signatures NEVER confer Decapod Marketplace admission authority.
+        match (
+            &self.publisher_public_key_hex,
+            &self.publisher_signature_hex,
+        ) {
+            (None, None) => {}
+            (Some(pk_hex), Some(sig_hex)) => {
+                let pk =
+                    decode_hex(pk_hex).map_err(|_| ExtensionSidecarError::ManifestInvalid {
+                        code: "EXTENSION_PUBLISHER_SIGNATURE_MALFORMED".to_string(),
+                        reason: "invalid hex in publisher_public_key_hex".to_string(),
+                    })?;
+                let sig =
+                    decode_hex(sig_hex).map_err(|_| ExtensionSidecarError::ManifestInvalid {
+                        code: "EXTENSION_PUBLISHER_SIGNATURE_MALFORMED".to_string(),
+                        reason: "invalid hex in publisher_signature_hex".to_string(),
+                    })?;
+                if pk.len() != 32 || sig.len() != 64 {
+                    return Err(ExtensionSidecarError::ManifestInvalid {
+                        code: "EXTENSION_PUBLISHER_SIGNATURE_MALFORMED".to_string(),
+                        reason: "publisher Ed25519 key must be 32 bytes and signature 64 bytes"
+                            .to_string(),
+                    });
+                }
+                let payload = self.canonical_payload_bytes()?;
+                UnparsedPublicKey::new(&ED25519, &pk)
+                    .verify(&payload, &sig)
+                    .map_err(|_| ExtensionSidecarError::ManifestInvalid {
+                        code: "EXTENSION_PUBLISHER_SIGNATURE_INVALID".to_string(),
+                        reason: "publisher Ed25519 signature over canonical manifest failed"
+                            .to_string(),
+                    })?;
+            }
+            _ => {
+                return Err(ExtensionSidecarError::ManifestInvalid {
+                    code: "EXTENSION_PUBLISHER_SIGNATURE_INCOMPLETE".to_string(),
+                    reason:
+                        "publisher_public_key_hex and publisher_signature_hex must be provided together"
+                            .to_string(),
+                });
+            }
         }
 
         // Validate secret refs strictly under INV-ZERO-PLAINTEXT-SECRETS.
@@ -3242,6 +3499,14 @@ pub fn scrub_inherited_environment(
     let policy = DataGovernancePolicy::default();
     for (k, v) in extra_env {
         let upper = k.trim().to_ascii_uppercase();
+        if upper == "PATH" {
+            return Err(ExtensionSidecarError::PathLookupDenied {
+                code: "EXTENSION_PATH_ENV_FORBIDDEN".to_string(),
+                reason:
+                    "PATH injection is forbidden for sandboxed plugin processes; command-name lookup is disabled"
+                        .to_string(),
+            });
+        }
         if upper.is_empty()
             || SCRUBBED_SECRET_ENV_VARS.contains(&upper.as_str())
             || matches!(
@@ -3358,7 +3623,7 @@ pub struct ExtensionRpcResponse {
     pub grants_readiness: bool,
 }
 
-/// Fail-closed typed errors from the sandboxed local extension sidecar runner (#41).
+/// Fail-closed typed errors from the sandboxed local extension sidecar runner (#41, #75).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ExtensionSidecarError {
     #[error("{code}: {reason}")]
@@ -3371,6 +3636,12 @@ pub enum ExtensionSidecarError {
     PlaintextSecretDenied { code: String, reason: String },
     #[error("{code}: {reason}")]
     SecretCanaryLeaked { code: String, reason: String },
+    #[error("{code}: {reason}")]
+    PathLookupDenied { code: String, reason: String },
+    #[error("{code}: {reason}")]
+    Cancelled { code: String, reason: String },
+    #[error("{}: {}", .0.code(), .0.reason())]
+    Admission(Box<PluginAdmissionOutcome>),
     #[error("EXTENSION_TIMEOUT: exceeded wall-clock limit of {limit_ms}ms")]
     Timeout { limit_ms: u64 },
     #[error("EXTENSION_OUTPUT_LIMIT_EXCEEDED: exceeded {limit_bytes} bytes")]
@@ -3396,7 +3667,10 @@ impl ExtensionSidecarError {
             | Self::EgressDenied { code, .. }
             | Self::ThirdPartyAuthPathDenied { code, .. }
             | Self::PlaintextSecretDenied { code, .. }
-            | Self::SecretCanaryLeaked { code, .. } => code.as_str(),
+            | Self::SecretCanaryLeaked { code, .. }
+            | Self::PathLookupDenied { code, .. }
+            | Self::Cancelled { code, .. } => code.as_str(),
+            Self::Admission(outcome) => outcome.code(),
             Self::Timeout { .. } => "EXTENSION_TIMEOUT",
             Self::OutputLimitExceeded { .. } => "EXTENSION_OUTPUT_LIMIT_EXCEEDED",
             Self::MemoryLimitExceeded { .. } => "EXTENSION_MEMORY_LIMIT_EXCEEDED",
@@ -3406,6 +3680,18 @@ impl ExtensionSidecarError {
             Self::InvalidRpcEnvelope { .. } => "EXTENSION_INVALID_RPC_ENVELOPE",
             Self::ProcessFailed { .. } => "EXTENSION_PROCESS_FAILED",
         }
+    }
+
+    pub fn admission_outcome(&self) -> Option<&PluginAdmissionOutcome> {
+        match self {
+            Self::Admission(outcome) => Some(outcome.as_ref()),
+            _ => None,
+        }
+    }
+
+    pub fn recovery_guidance(&self) -> Option<&str> {
+        self.admission_outcome()
+            .map(PluginAdmissionOutcome::recovery_guidance)
     }
 }
 
@@ -3424,7 +3710,7 @@ fn default_extension_receipt_schema_version() -> String {
     EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION.to_string()
 }
 
-/// Deterministic tamper-evident receipt emitted for EVERY local extension sidecar run (#41).
+/// Deterministic tamper-evident receipt emitted for EVERY local extension sidecar run (#41, #75).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionExecutionReceipt {
     #[serde(default = "default_extension_receipt_schema_version")]
@@ -3453,6 +3739,10 @@ pub struct ExtensionExecutionReceipt {
     pub output_bytes: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wasm_fuel_consumed: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admission_provenance: Option<PluginAdmissionProvenance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admission_outcome: Option<PluginAdmissionOutcome>,
     #[serde(default, deserialize_with = "deserialize_non_readiness_flag")]
     pub grants_readiness: bool,
     pub receipt_digest: String,
@@ -3482,6 +3772,8 @@ impl ExtensionExecutionReceipt {
             "wall_clock_ms": self.wall_clock_ms,
             "output_bytes": self.output_bytes,
             "wasm_fuel_consumed": self.wasm_fuel_consumed,
+            "admission_provenance_digest": self.admission_provenance.as_ref().map(|p| &p.admission_receipt_digest),
+            "admission_outcome_code": self.admission_outcome.as_ref().map(PluginAdmissionOutcome::code),
             "grants_readiness": false,
             "evaluated_at": self.evaluated_at.to_rfc3339(),
         });
@@ -3549,12 +3841,30 @@ fn check_manifest_egress_for_request(
     Ok(())
 }
 
+/// Typed invocation envelope routing either executable carrier through
+/// Decapod Marketplace admission and [`AuthorizedPluginStore`] resolution (`#75`).
+pub struct AdmittedPluginInvocation<'a> {
+    pub selection: &'a PluginSelection,
+    pub admission_request: &'a MarketplaceAdmissionRequest,
+    pub admission_proof: &'a MarketplaceAdmissionProof,
+    pub request: &'a ExtensionRpcRequest,
+    pub args: &'a [String],
+    pub extra_env: &'a BTreeMap<String, String>,
+    pub cancellation: Option<&'a CancellationToken>,
+}
+
 /// Sandboxed local extension sidecar runner hosting scrubbed stdio JSON-RPC 2.0
-/// (`decapod.plugin.rpc.v1`) and bounded WASM Component extensions (#41).
+/// (`decapod.plugin.rpc.v1`) and bounded WASM Component extensions (#41, #75).
+///
+/// Every plugin execution MUST resolve from [`AuthorizedPluginStore`] and pass
+/// [`MarketplaceAdmissionAuthority`] verification before spawning any process
+/// or invoking [`WasmComponentHost`].
 pub struct LocalExtensionSidecarRunner {
     guard: ToolExecutionGuard,
     wasm_host: Option<Arc<dyn WasmComponentHost>>,
     secret_canaries: Vec<String>,
+    plugin_store: Option<Arc<AuthorizedPluginStore>>,
+    admission_authority: Option<Arc<MarketplaceAdmissionAuthority>>,
 }
 
 impl LocalExtensionSidecarRunner {
@@ -3565,6 +3875,8 @@ impl LocalExtensionSidecarRunner {
             guard: ToolExecutionGuard::new(policy)?,
             wasm_host: None,
             secret_canaries: Vec::new(),
+            plugin_store: None,
+            admission_authority: None,
         })
     }
 
@@ -3586,13 +3898,36 @@ impl LocalExtensionSidecarRunner {
         self
     }
 
+    pub fn with_authorized_plugin_store(mut self, store: Arc<AuthorizedPluginStore>) -> Self {
+        self.plugin_store = Some(store);
+        self
+    }
+
+    pub fn with_admission_authority(
+        mut self,
+        authority: Arc<MarketplaceAdmissionAuthority>,
+    ) -> Self {
+        self.admission_authority = Some(authority);
+        self
+    }
+
     pub fn policy(&self) -> &DataGovernancePolicy {
         self.guard.policy()
     }
 
+    pub fn plugin_store(&self) -> Option<&Arc<AuthorizedPluginStore>> {
+        self.plugin_store.as_ref()
+    }
+
+    pub fn admission_authority(&self) -> Option<&Arc<MarketplaceAdmissionAuthority>> {
+        self.admission_authority.as_ref()
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn build_receipt(
-        manifest: &ExtensionManifest,
+        extension_id: &str,
+        carrier: ExtensionCarrier,
+        manifest_digest: String,
         request: &ExtensionRpcRequest,
         succeeded: bool,
         denial_code: Option<String>,
@@ -3607,13 +3942,15 @@ impl LocalExtensionSidecarRunner {
         wall_clock_ms: u64,
         output_bytes: usize,
         wasm_fuel_consumed: Option<u64>,
+        admission_provenance: Option<PluginAdmissionProvenance>,
+        admission_outcome: Option<PluginAdmissionOutcome>,
     ) -> ExtensionExecutionReceipt {
         let mut receipt = ExtensionExecutionReceipt {
             schema_version: EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION.to_string(),
             receipt_id: format!("ext_{}", ulid::Ulid::new().to_string().to_lowercase()),
-            extension_id: manifest.extension_id.clone(),
-            carrier: manifest.carrier,
-            manifest_digest: manifest.compute_digest(),
+            extension_id: extension_id.to_string(),
+            carrier,
+            manifest_digest,
             method: request.method.clone(),
             request_id: request.id.clone(),
             succeeded,
@@ -3629,12 +3966,242 @@ impl LocalExtensionSidecarRunner {
             wall_clock_ms,
             output_bytes,
             wasm_fuel_consumed,
+            admission_provenance,
+            admission_outcome,
             grants_readiness: false,
             receipt_digest: String::new(),
             evaluated_at: Utc::now(),
         };
         receipt.receipt_digest = receipt.compute_digest();
         receipt
+    }
+
+    /// Shared pre-startup gate for BOTH executable carriers (`StdioJsonRpc` and
+    /// `WasmComponent`): verifies cancellation, store resolution, exact disk-byte
+    /// hashing, and dual-Ed25519 Decapod Marketplace admission before any startup.
+    fn admit_and_resolve_for_carrier(
+        &self,
+        invocation: &AdmittedPluginInvocation<'_>,
+        expected_carrier: ExtensionCarrier,
+    ) -> std::result::Result<
+        (ResolvedInstalledArtifact, PluginAdmissionProvenance),
+        Box<(ExtensionSidecarError, PluginAdmissionOutcome)>,
+    > {
+        if let Some(cancel) = invocation.cancellation
+            && cancel.is_cancelled()
+        {
+            let detail = cancel
+                .reason()
+                .unwrap_or_else(|| "plugin invocation cancelled before startup".to_string());
+            let outcome = PluginAdmissionOutcome::admission_denied(
+                "EXTENSION_EXECUTION_CANCELLED",
+                detail.clone(),
+                "Start a new invocation with a fresh uncancelled token and fresh authorization.",
+            );
+            return Err(Box::new((
+                ExtensionSidecarError::Cancelled {
+                    code: "EXTENSION_EXECUTION_CANCELLED".to_string(),
+                    reason: detail,
+                },
+                outcome,
+            )));
+        }
+
+        let Some(ref store) = self.plugin_store else {
+            let outcome = PluginAdmissionOutcome::admission_unavailable(
+                "PLUGIN_STORE_UNCONFIGURED",
+                "Decapod authorized plugin store is not configured on Pincher plugin host",
+                "Configure AuthorizedPluginStore pointing to Decapod's plugin manager directory outside the project repository; unrelated local work remains unaffected.",
+            );
+            return Err(Box::new((
+                ExtensionSidecarError::Admission(Box::new(outcome.clone())),
+                outcome,
+            )));
+        };
+        let Some(ref authority) = self.admission_authority else {
+            let outcome = PluginAdmissionOutcome::admission_unavailable(
+                "MARKET_ADMISSION_UNAVAILABLE",
+                "Decapod Marketplace admission authority is not configured on Pincher plugin host",
+                "Configure MarketplaceAdmissionAuthority before executing plugins; unrelated local work remains unaffected.",
+            );
+            return Err(Box::new((
+                ExtensionSidecarError::Admission(Box::new(outcome.clone())),
+                outcome,
+            )));
+        };
+
+        if invocation.selection.carrier != expected_carrier {
+            let outcome = PluginAdmissionOutcome::UnsupportedCarrier {
+                plugin_id: invocation.selection.plugin_id.clone(),
+                carrier: invocation.selection.carrier,
+                supported_carriers: authority
+                    .policy()
+                    .supported_carriers
+                    .iter()
+                    .copied()
+                    .collect(),
+                code: "EXTENSION_CARRIER_MISMATCH".to_string(),
+                reason: format!(
+                    "selected carrier `{:?}` does not match dispatched carrier `{expected_carrier:?}`",
+                    invocation.selection.carrier
+                ),
+                recovery_guidance:
+                    "Dispatch the plugin through its admitted carrier without fallback.".to_string(),
+                preserves_unrelated_local_work: true,
+            };
+            return Err(Box::new((
+                ExtensionSidecarError::Admission(Box::new(outcome.clone())),
+                outcome,
+            )));
+        }
+
+        let resolved = match store.resolve_for_execution(invocation.selection, authority.policy()) {
+            Ok(res) => res,
+            Err(outcome) => {
+                return Err(Box::new((
+                    ExtensionSidecarError::Admission(outcome.clone()),
+                    *outcome,
+                )));
+            }
+        };
+
+        let outcome = authority.evaluate_admission(
+            &resolved.manifest,
+            &resolved.artifact_bytes,
+            invocation.admission_request,
+            invocation.admission_proof,
+            MarketplaceOperation::Run,
+            expected_carrier,
+            self.guard.policy(),
+        );
+        match outcome {
+            PluginAdmissionOutcome::Admitted { provenance } => Ok((resolved, provenance)),
+            denied => Err(Box::new((
+                ExtensionSidecarError::Admission(Box::new(denied.clone())),
+                denied,
+            ))),
+        }
+    }
+
+    /// Explicitly fail closed when a caller or project attempts to supply an
+    /// arbitrary executable path outside [`AuthorizedPluginStore`].
+    pub fn reject_arbitrary_executable_path(
+        &self,
+        raw_path: &Path,
+        request: &ExtensionRpcRequest,
+    ) -> (
+        std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        ExtensionExecutionReceipt,
+    ) {
+        let outcome = PluginSelection::reject_arbitrary_project_path(raw_path);
+        let err = ExtensionSidecarError::Admission(Box::new(outcome.clone()));
+        let receipt = Self::build_receipt(
+            "unmanaged.arbitrary_path",
+            ExtensionCarrier::StdioJsonRpc,
+            String::new(),
+            request,
+            false,
+            Some(outcome.code().to_string()),
+            ExtensionObservationCoverage::PermissionDenied,
+            Vec::new(),
+            false,
+            Vec::new(),
+            Vec::new(),
+            false,
+            false,
+            false,
+            0,
+            0,
+            None,
+            None,
+            Some(outcome),
+        );
+        (Err(err), receipt)
+    }
+
+    /// Explicitly fail closed when a caller attempts `PATH` command-name lookup.
+    pub fn reject_command_name_lookup(
+        &self,
+        command_name: &str,
+        request: &ExtensionRpcRequest,
+    ) -> (
+        std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        ExtensionExecutionReceipt,
+    ) {
+        let outcome = PluginSelection::reject_path_command_lookup(command_name);
+        let err = ExtensionSidecarError::Admission(Box::new(outcome.clone()));
+        let receipt = Self::build_receipt(
+            "unmanaged.path_lookup",
+            ExtensionCarrier::StdioJsonRpc,
+            String::new(),
+            request,
+            false,
+            Some(outcome.code().to_string()),
+            ExtensionObservationCoverage::PermissionDenied,
+            Vec::new(),
+            false,
+            Vec::new(),
+            Vec::new(),
+            false,
+            false,
+            false,
+            0,
+            0,
+            None,
+            None,
+            Some(outcome),
+        );
+        (Err(err), receipt)
+    }
+
+    /// Explicitly fail closed when a caller requests a local source build for a plugin.
+    pub fn reject_local_source_build(
+        &self,
+        plugin_id: &str,
+        request: &ExtensionRpcRequest,
+    ) -> (
+        std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        ExtensionExecutionReceipt,
+    ) {
+        let outcome = PluginSelection::reject_local_source_build(plugin_id);
+        let err = ExtensionSidecarError::Admission(Box::new(outcome.clone()));
+        let receipt = Self::build_receipt(
+            plugin_id,
+            ExtensionCarrier::StdioJsonRpc,
+            String::new(),
+            request,
+            false,
+            Some(outcome.code().to_string()),
+            ExtensionObservationCoverage::PermissionDenied,
+            Vec::new(),
+            false,
+            Vec::new(),
+            Vec::new(),
+            false,
+            false,
+            false,
+            0,
+            0,
+            None,
+            None,
+            Some(outcome),
+        );
+        (Err(err), receipt)
+    }
+
+    /// Unified carrier-dispatching entrypoint routing BOTH `StdioJsonRpc` and
+    /// `WasmComponent` through the shared Decapod Marketplace admission gate (`#75`).
+    pub async fn execute_admitted_plugin(
+        &self,
+        invocation: &AdmittedPluginInvocation<'_>,
+    ) -> (
+        std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        ExtensionExecutionReceipt,
+    ) {
+        match invocation.selection.carrier {
+            ExtensionCarrier::StdioJsonRpc => self.execute_stdio_jsonrpc(invocation).await,
+            ExtensionCarrier::WasmComponent => self.execute_wasm_component(invocation),
+        }
     }
 
     fn preflight_request(
@@ -3839,25 +4406,78 @@ impl LocalExtensionSidecarRunner {
         }
     }
 
-    /// Execute a scrubbed stdio JSON-RPC 2.0 (`decapod.plugin.rpc.v1`) local sidecar process (#41).
+    /// Execute a scrubbed stdio JSON-RPC 2.0 (`decapod.plugin.rpc.v1`) local
+    /// sidecar process strictly through Decapod Marketplace admission and
+    /// [`AuthorizedPluginStore`] (`#41`, `#75`).
+    ///
+    /// - Resolves the binary ONLY from Decapod's authorized plugin store.
+    /// - Hashes the exact disk bytes and verifies Marketplace dual-Ed25519
+    ///   admission before startup.
+    /// - Materializes an immutable `0o500` snapshot of the exact verified bytes
+    ///   inside an ephemeral `0o700` sandbox directory to eliminate TOCTOU.
+    /// - Scrubs `PATH` and all ambient credentials from child env.
+    /// - Enforces resource, egress, canary, and cancellation limits independently
+    ///   of installation state.
     pub async fn execute_stdio_jsonrpc(
         &self,
-        manifest: &ExtensionManifest,
-        executable: &Path,
-        args: &[String],
-        request: &ExtensionRpcRequest,
-        extra_env: &BTreeMap<String, String>,
+        invocation: &AdmittedPluginInvocation<'_>,
     ) -> (
         std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
         ExtensionExecutionReceipt,
     ) {
         let started = Instant::now();
+        let request = invocation.request;
+        let (resolved, provenance) =
+            match self.admit_and_resolve_for_carrier(invocation, ExtensionCarrier::StdioJsonRpc) {
+                Ok(pair) => pair,
+                Err(boxed) => {
+                    let (err, outcome) = *boxed;
+                    let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let coverage = match outcome {
+                        PluginAdmissionOutcome::RestoreRequired { .. }
+                        | PluginAdmissionOutcome::AdmissionUnavailable { .. } => {
+                            ExtensionObservationCoverage::Unconfigured
+                        }
+                        _ => ExtensionObservationCoverage::PermissionDenied,
+                    };
+                    let receipt = Self::build_receipt(
+                        &invocation.selection.plugin_id,
+                        ExtensionCarrier::StdioJsonRpc,
+                        String::new(),
+                        request,
+                        false,
+                        Some(err.code().to_string()),
+                        coverage,
+                        Vec::new(),
+                        false,
+                        Vec::new(),
+                        Vec::new(),
+                        false,
+                        false,
+                        false,
+                        wall_ms,
+                        0,
+                        None,
+                        None,
+                        Some(outcome),
+                    );
+                    return (Err(err), receipt);
+                }
+            };
+
+        let manifest = &resolved.manifest;
+        let admitted_outcome = PluginAdmissionOutcome::Admitted {
+            provenance: provenance.clone(),
+        };
+
         let (preflight, egress_audits, mut pii_audits) =
             self.preflight_request(manifest, request, ExtensionCarrier::StdioJsonRpc);
         if let Err(err) = preflight {
             let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -3872,11 +4492,14 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 0,
                 None,
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         }
 
-        // Create ephemeral isolated HOME so ambient THIRD_PARTY_AUTH_PATHS are unreachable.
+        // Create ephemeral isolated HOME so ambient THIRD_PARTY_AUTH_PATHS are unreachable
+        // and materialize an immutable verified binary snapshot to eliminate TOCTOU.
         let sandbox_home = match tempfile::TempDir::new() {
             Ok(dir) => dir,
             Err(err) => {
@@ -3885,7 +4508,9 @@ impl LocalExtensionSidecarRunner {
                     reason: format!("failed to allocate isolated sandbox home: {err}"),
                 };
                 let receipt = Self::build_receipt(
-                    manifest,
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
                     request,
                     false,
                     Some(sidecar_err.code().to_string()),
@@ -3900,39 +4525,139 @@ impl LocalExtensionSidecarRunner {
                     wall_ms,
                     0,
                     None,
+                    Some(provenance),
+                    Some(admitted_outcome),
                 );
                 return (Err(sidecar_err), receipt);
             }
         };
 
-        let scrubbed_env = match scrub_inherited_environment(sandbox_home.path(), extra_env) {
-            Ok(env) => env,
-            Err(err) => {
-                let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                let receipt = Self::build_receipt(
-                    manifest,
-                    request,
-                    false,
-                    Some(err.code().to_string()),
-                    ExtensionObservationCoverage::PermissionDenied,
-                    Vec::new(),
-                    true,
-                    egress_audits,
-                    pii_audits,
-                    false,
-                    false,
-                    false,
-                    wall_ms,
-                    0,
-                    None,
-                );
-                return (Err(err), receipt);
-            }
-        };
+        let scrubbed_env =
+            match scrub_inherited_environment(sandbox_home.path(), invocation.extra_env) {
+                Ok(env) => env,
+                Err(err) => {
+                    let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let receipt = Self::build_receipt(
+                        &manifest.extension_id,
+                        manifest.carrier,
+                        manifest.compute_digest(),
+                        request,
+                        false,
+                        Some(err.code().to_string()),
+                        ExtensionObservationCoverage::PermissionDenied,
+                        Vec::new(),
+                        true,
+                        egress_audits,
+                        pii_audits,
+                        false,
+                        false,
+                        false,
+                        wall_ms,
+                        0,
+                        None,
+                        Some(provenance),
+                        Some(admitted_outcome),
+                    );
+                    return (Err(err), receipt);
+                }
+            };
         let env_keys: Vec<String> = scrubbed_env.keys().cloned().collect();
 
-        let mut cmd = Command::new(executable);
-        cmd.args(args)
+        // Materialize the exact verified bytes into the isolated 0o700 sandbox
+        // with read/exec-only (0o500) permissions to eliminate TOCTOU completely.
+        let verified_exec_path = sandbox_home.path().join(".verified_plugin_bin");
+        let snapshot_res: std::result::Result<(), String> = (|| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mut dir_perms = fs::metadata(sandbox_home.path())
+                    .map_err(|e| e.to_string())?
+                    .permissions();
+                dir_perms.set_mode(0o700);
+                fs::set_permissions(sandbox_home.path(), dir_perms).map_err(|e| e.to_string())?;
+            }
+            fs::write(&verified_exec_path, &resolved.artifact_bytes).map_err(|e| e.to_string())?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mut perms = fs::metadata(&verified_exec_path)
+                    .map_err(|e| e.to_string())?
+                    .permissions();
+                perms.set_mode(0o500);
+                fs::set_permissions(&verified_exec_path, perms).map_err(|e| e.to_string())?;
+            }
+            let written_bytes = fs::read(&verified_exec_path).map_err(|e| e.to_string())?;
+            if sha256_hex_lower(&written_bytes) != provenance.artifact_sha256 {
+                return Err("verified binary snapshot digest mismatch".to_string());
+            }
+            Ok(())
+        })();
+        if let Err(reason) = snapshot_res {
+            let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let sidecar_err = ExtensionSidecarError::ProcessFailed {
+                reason: format!("failed staging verified plugin binary snapshot: {reason}"),
+            };
+            let receipt = Self::build_receipt(
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
+                request,
+                false,
+                Some(sidecar_err.code().to_string()),
+                ExtensionObservationCoverage::Degraded,
+                env_keys,
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                0,
+                None,
+                Some(provenance),
+                Some(admitted_outcome),
+            );
+            return (Err(sidecar_err), receipt);
+        }
+
+        // Final cancellation check immediately before process spawn.
+        if let Some(cancel) = invocation.cancellation
+            && cancel.is_cancelled()
+        {
+            let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let err = ExtensionSidecarError::Cancelled {
+                code: "EXTENSION_EXECUTION_CANCELLED".to_string(),
+                reason: cancel
+                    .reason()
+                    .unwrap_or_else(|| "plugin execution cancelled before spawn".to_string()),
+            };
+            let receipt = Self::build_receipt(
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::PermissionDenied,
+                env_keys,
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                0,
+                None,
+                Some(provenance),
+                Some(admitted_outcome),
+            );
+            return (Err(err), receipt);
+        }
+
+        let mut cmd = Command::new(&verified_exec_path);
+        cmd.args(invocation.args)
             .current_dir(sandbox_home.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -3951,7 +4676,9 @@ impl LocalExtensionSidecarRunner {
                     reason: format!("failed to spawn stdio extension sidecar: {err}"),
                 };
                 let receipt = Self::build_receipt(
-                    manifest,
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
                     request,
                     false,
                     Some(sidecar_err.code().to_string()),
@@ -3966,6 +4693,8 @@ impl LocalExtensionSidecarRunner {
                     wall_ms,
                     0,
                     None,
+                    Some(provenance),
+                    Some(admitted_outcome),
                 );
                 return (Err(sidecar_err), receipt);
             }
@@ -3982,7 +4711,9 @@ impl LocalExtensionSidecarRunner {
                     reason: format!("failed to serialize request: {err}"),
                 };
                 let receipt = Self::build_receipt(
-                    manifest,
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
                     request,
                     false,
                     Some(sidecar_err.code().to_string()),
@@ -3997,6 +4728,8 @@ impl LocalExtensionSidecarRunner {
                     wall_ms,
                     0,
                     None,
+                    Some(provenance),
+                    Some(admitted_outcome),
                 );
                 return (Err(sidecar_err), receipt);
             }
@@ -4039,64 +4772,123 @@ impl LocalExtensionSidecarRunner {
             ))
         };
 
-        let exec_res = tokio::time::timeout(Duration::from_millis(timeout_ms), io_future).await;
-        let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-
-        let (stdout_buf, truncated, status) = match exec_res {
-            Err(_) => {
-                let _ = child.start_kill();
-                let err = ExtensionSidecarError::Timeout {
-                    limit_ms: timeout_ms,
-                };
-                let receipt = Self::build_receipt(
-                    manifest,
-                    request,
-                    false,
-                    Some(err.code().to_string()),
-                    ExtensionObservationCoverage::Degraded,
-                    env_keys,
-                    true,
-                    egress_audits,
-                    pii_audits,
-                    false,
-                    true,
-                    false,
-                    wall_ms,
-                    0,
-                    None,
-                );
-                return (Err(err), receipt);
+        let cancel_wait = async {
+            if let Some(token) = invocation.cancellation {
+                loop {
+                    if token.is_cancelled() {
+                        return token
+                            .reason()
+                            .unwrap_or_else(|| "plugin execution cancelled in flight".to_string());
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            } else {
+                std::future::pending::<String>().await
             }
-            Ok(Err(err)) => {
-                let receipt = Self::build_receipt(
-                    manifest,
-                    request,
-                    false,
-                    Some(err.code().to_string()),
-                    ExtensionObservationCoverage::Degraded,
-                    env_keys,
-                    true,
-                    egress_audits,
-                    pii_audits,
-                    false,
-                    false,
-                    false,
-                    wall_ms,
-                    0,
-                    None,
-                );
-                return (Err(err), receipt);
-            }
-            Ok(Ok(tuple)) => tuple,
         };
 
+        let (stdout_buf, truncated, status) = tokio::select! {
+            cancel_reason = cancel_wait => {
+                let _ = child.start_kill();
+                let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let err = ExtensionSidecarError::Cancelled {
+                    code: "EXTENSION_EXECUTION_CANCELLED".to_string(),
+                    reason: cancel_reason,
+                };
+                let receipt = Self::build_receipt(
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
+                    request,
+                    false,
+                    Some(err.code().to_string()),
+                    ExtensionObservationCoverage::Degraded,
+                    env_keys,
+                    true,
+                    egress_audits,
+                    pii_audits,
+                    false,
+                    false,
+                    false,
+                    wall_ms,
+                    0,
+                    None,
+                    Some(provenance),
+                    Some(admitted_outcome),
+                );
+                return (Err(err), receipt);
+            }
+            exec_res = tokio::time::timeout(Duration::from_millis(timeout_ms), io_future) => {
+                match exec_res {
+                    Err(_) => {
+                        let _ = child.start_kill();
+                        let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                        let err = ExtensionSidecarError::Timeout {
+                            limit_ms: timeout_ms,
+                        };
+                        let receipt = Self::build_receipt(
+                            &manifest.extension_id,
+                            manifest.carrier,
+                            manifest.compute_digest(),
+                            request,
+                            false,
+                            Some(err.code().to_string()),
+                            ExtensionObservationCoverage::Degraded,
+                            env_keys,
+                            true,
+                            egress_audits,
+                            pii_audits,
+                            false,
+                            true,
+                            false,
+                            wall_ms,
+                            0,
+                            None,
+                            Some(provenance),
+                            Some(admitted_outcome),
+                        );
+                        return (Err(err), receipt);
+                    }
+                    Ok(Err(err)) => {
+                        let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                        let receipt = Self::build_receipt(
+                            &manifest.extension_id,
+                            manifest.carrier,
+                            manifest.compute_digest(),
+                            request,
+                            false,
+                            Some(err.code().to_string()),
+                            ExtensionObservationCoverage::Degraded,
+                            env_keys,
+                            true,
+                            egress_audits,
+                            pii_audits,
+                            false,
+                            false,
+                            false,
+                            wall_ms,
+                            0,
+                            None,
+                            Some(provenance),
+                            Some(admitted_outcome),
+                        );
+                        return (Err(err), receipt);
+                    }
+                    Ok(Ok(tuple)) => tuple,
+                }
+            }
+        };
+
+        let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let output_bytes = stdout_buf.len();
         if truncated {
             let err = ExtensionSidecarError::OutputLimitExceeded {
                 limit_bytes: max_bytes,
             };
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -4111,6 +4903,8 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 output_bytes,
                 None,
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         }
@@ -4120,7 +4914,9 @@ impl LocalExtensionSidecarRunner {
                 reason: format!("sidecar exited with status {status}"),
             };
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -4135,6 +4931,8 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 output_bytes,
                 None,
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         }
@@ -4145,7 +4943,9 @@ impl LocalExtensionSidecarRunner {
             Ok(resp) => {
                 let coverage = resp.observation_coverage;
                 let receipt = Self::build_receipt(
-                    manifest,
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
                     request,
                     resp.error.is_none(),
                     resp.error.as_ref().map(|e| format!("RPC_ERROR_{}", e.code)),
@@ -4160,12 +4960,16 @@ impl LocalExtensionSidecarRunner {
                     wall_ms,
                     output_bytes,
                     None,
+                    Some(provenance),
+                    Some(admitted_outcome),
                 );
                 (Ok(resp), receipt)
             }
             Err(err) => {
                 let receipt = Self::build_receipt(
-                    manifest,
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
                     request,
                     false,
                     Some(err.code().to_string()),
@@ -4180,30 +4984,78 @@ impl LocalExtensionSidecarRunner {
                     wall_ms,
                     output_bytes,
                     None,
+                    Some(provenance),
+                    Some(admitted_outcome),
                 );
                 (Err(err), receipt)
             }
         }
     }
 
-    /// Execute a bounded WASM Component (`wasm32-wasip2`) extension under fuel,
-    /// memory, output, egress, and `INV-ZERO-PLAINTEXT-SECRETS` limits (#41).
+    /// Execute a bounded WASM Component (`wasm32-wasip2`) extension strictly
+    /// through Decapod Marketplace admission and [`AuthorizedPluginStore`] under
+    /// fuel, memory, output, egress, and `INV-ZERO-PLAINTEXT-SECRETS` limits (#41, #75).
     pub fn execute_wasm_component(
         &self,
-        manifest: &ExtensionManifest,
-        wasm_bytes: &[u8],
-        request: &ExtensionRpcRequest,
+        invocation: &AdmittedPluginInvocation<'_>,
     ) -> (
         std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
         ExtensionExecutionReceipt,
     ) {
         let started = Instant::now();
+        let request = invocation.request;
+        let (resolved, provenance) =
+            match self.admit_and_resolve_for_carrier(invocation, ExtensionCarrier::WasmComponent) {
+                Ok(pair) => pair,
+                Err(boxed) => {
+                    let (err, outcome) = *boxed;
+                    let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let coverage = match outcome {
+                        PluginAdmissionOutcome::RestoreRequired { .. }
+                        | PluginAdmissionOutcome::AdmissionUnavailable { .. } => {
+                            ExtensionObservationCoverage::Unconfigured
+                        }
+                        _ => ExtensionObservationCoverage::PermissionDenied,
+                    };
+                    let receipt = Self::build_receipt(
+                        &invocation.selection.plugin_id,
+                        ExtensionCarrier::WasmComponent,
+                        String::new(),
+                        request,
+                        false,
+                        Some(err.code().to_string()),
+                        coverage,
+                        Vec::new(),
+                        true,
+                        Vec::new(),
+                        Vec::new(),
+                        false,
+                        false,
+                        false,
+                        wall_ms,
+                        0,
+                        None,
+                        None,
+                        Some(outcome),
+                    );
+                    return (Err(err), receipt);
+                }
+            };
+
+        let manifest = &resolved.manifest;
+        let wasm_bytes = resolved.artifact_bytes.as_slice();
+        let admitted_outcome = PluginAdmissionOutcome::Admitted {
+            provenance: provenance.clone(),
+        };
+
         let (preflight, egress_audits, mut pii_audits) =
             self.preflight_request(manifest, request, ExtensionCarrier::WasmComponent);
         if let Err(err) = preflight {
             let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -4218,6 +5070,8 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 0,
                 None,
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         }
@@ -4230,7 +5084,9 @@ impl LocalExtensionSidecarRunner {
                     .to_string(),
             };
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -4245,6 +5101,8 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 0,
                 None,
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         }
@@ -4255,7 +5113,9 @@ impl LocalExtensionSidecarRunner {
                 reason: "no bounded WASM component host engine configured".to_string(),
             };
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -4270,9 +5130,46 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 0,
                 None,
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         };
+
+        // Final cancellation check immediately before invoking WASM host.
+        if let Some(cancel) = invocation.cancellation
+            && cancel.is_cancelled()
+        {
+            let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let err = ExtensionSidecarError::Cancelled {
+                code: "EXTENSION_EXECUTION_CANCELLED".to_string(),
+                reason: cancel.reason().unwrap_or_else(|| {
+                    "WASM component execution cancelled before startup".to_string()
+                }),
+            };
+            let receipt = Self::build_receipt(
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
+                request,
+                false,
+                Some(err.code().to_string()),
+                ExtensionObservationCoverage::PermissionDenied,
+                Vec::new(),
+                true,
+                egress_audits,
+                pii_audits,
+                false,
+                false,
+                false,
+                wall_ms,
+                0,
+                None,
+                Some(provenance),
+                Some(admitted_outcome),
+            );
+            return (Err(err), receipt);
+        }
 
         let host_res = host.execute_component(wasm_bytes, manifest, request);
         let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -4281,7 +5178,9 @@ impl LocalExtensionSidecarRunner {
             Err(err) => {
                 let timed_out = matches!(err, ExtensionSidecarError::Timeout { .. });
                 let receipt = Self::build_receipt(
-                    manifest,
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
                     request,
                     false,
                     Some(err.code().to_string()),
@@ -4296,6 +5195,8 @@ impl LocalExtensionSidecarRunner {
                     wall_ms,
                     0,
                     None,
+                    Some(provenance),
+                    Some(admitted_outcome),
                 );
                 return (Err(err), receipt);
             }
@@ -4307,7 +5208,9 @@ impl LocalExtensionSidecarRunner {
                 limit: manifest.limits.max_wasm_fuel,
             };
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -4322,6 +5225,8 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 raw_bytes.len(),
                 Some(fuel_consumed),
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         }
@@ -4330,7 +5235,9 @@ impl LocalExtensionSidecarRunner {
                 limit_bytes: manifest.limits.max_memory_bytes,
             };
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -4345,6 +5252,8 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 raw_bytes.len(),
                 Some(fuel_consumed),
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         }
@@ -4353,7 +5262,9 @@ impl LocalExtensionSidecarRunner {
                 limit_bytes: manifest.limits.max_output_bytes,
             };
             let receipt = Self::build_receipt(
-                manifest,
+                &manifest.extension_id,
+                manifest.carrier,
+                manifest.compute_digest(),
                 request,
                 false,
                 Some(err.code().to_string()),
@@ -4368,6 +5279,8 @@ impl LocalExtensionSidecarRunner {
                 wall_ms,
                 raw_bytes.len(),
                 Some(fuel_consumed),
+                Some(provenance),
+                Some(admitted_outcome),
             );
             return (Err(err), receipt);
         }
@@ -4379,7 +5292,9 @@ impl LocalExtensionSidecarRunner {
             Ok(resp) => {
                 let coverage = resp.observation_coverage;
                 let receipt = Self::build_receipt(
-                    manifest,
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
                     request,
                     resp.error.is_none(),
                     resp.error.as_ref().map(|e| format!("RPC_ERROR_{}", e.code)),
@@ -4394,12 +5309,16 @@ impl LocalExtensionSidecarRunner {
                     wall_ms,
                     output_bytes,
                     Some(fuel_consumed),
+                    Some(provenance),
+                    Some(admitted_outcome),
                 );
                 (Ok(resp), receipt)
             }
             Err(err) => {
                 let receipt = Self::build_receipt(
-                    manifest,
+                    &manifest.extension_id,
+                    manifest.carrier,
+                    manifest.compute_digest(),
                     request,
                     false,
                     Some(err.code().to_string()),
@@ -4414,6 +5333,8 @@ impl LocalExtensionSidecarRunner {
                     wall_ms,
                     output_bytes,
                     Some(fuel_consumed),
+                    Some(provenance),
+                    Some(admitted_outcome),
                 );
                 (Err(err), receipt)
             }

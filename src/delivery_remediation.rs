@@ -25,8 +25,12 @@ use crate::host_contract::{
     HostSourceType, InquisitionContextCapsule, RejectedHypothesisRecord,
     deserialize_non_readiness_flag, event_types, redact_secrets,
 };
+use crate::plugin_admission::PluginAdmissionOutcome;
 use crate::tools::{
-    DataGovernancePolicy, SecretRefLocator, SensitivityClass, scan_and_redact_sensitive_data,
+    AdmittedPluginInvocation, DataGovernancePolicy, EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION,
+    ExtensionExecutionReceipt, ExtensionObservationCoverage, ExtensionRpcResponse,
+    ExtensionSidecarError, LocalExtensionSidecarRunner, SecretRefLocator, SensitivityClass,
+    scan_and_redact_sensitive_data,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -786,10 +790,11 @@ pub struct DeliveryActionOutcome {
     pub events: Vec<HostEvent>,
 }
 
-/// Policy-enforcing coordinator for narrow confined delivery actions (#41).
+/// Policy-enforcing coordinator for narrow confined delivery actions (#41, #75).
 pub struct DeliveryActionCoordinator {
     policy: DeliveryPolicy,
     executors: BTreeMap<DeliveryActionClass, Arc<dyn DeliveryActionExecutor>>,
+    plugin_runner: Option<Arc<LocalExtensionSidecarRunner>>,
     agent_id: String,
     transport: String,
 }
@@ -804,6 +809,7 @@ impl DeliveryActionCoordinator {
         Ok(Self {
             policy,
             executors: BTreeMap::new(),
+            plugin_runner: None,
             agent_id: agent_id.into(),
             transport: transport.into(),
         })
@@ -815,8 +821,169 @@ impl DeliveryActionCoordinator {
         self
     }
 
+    /// Attach the shared Marketplace-admitted [`LocalExtensionSidecarRunner`] so
+    /// plugin-backed observations route through the exact same admission gate (`#75`).
+    pub fn with_plugin_runner(mut self, runner: Arc<LocalExtensionSidecarRunner>) -> Self {
+        self.plugin_runner = Some(runner);
+        self
+    }
+
+    pub fn plugin_runner(&self) -> Option<&Arc<LocalExtensionSidecarRunner>> {
+        self.plugin_runner.as_ref()
+    }
+
     pub fn policy(&self) -> &DeliveryPolicy {
         &self.policy
+    }
+
+    /// Execute a plugin observation through the shared Decapod Marketplace
+    /// admission gate (`StdioJsonRpc` or `WasmComponent`), emitting structured
+    /// `pincher.host.v1` events and preserving unrelated local delivery work on
+    /// unavailability or denial (`#75`).
+    pub async fn execute_plugin_observation(
+        &self,
+        run_id: &str,
+        intent_id: &str,
+        correlation_id: &str,
+        invocation: &AdmittedPluginInvocation<'_>,
+    ) -> (
+        Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        ExtensionExecutionReceipt,
+        Vec<HostEvent>,
+    ) {
+        let make_event = |seq: u64, ev_type: &str, source: HostSourceType, payload| {
+            HostEvent::new(
+                seq,
+                ev_type,
+                source,
+                HostFreshness::Fresh,
+                intent_id.to_string(),
+                run_id.to_string(),
+                correlation_id.to_string(),
+                None,
+                self.agent_id.clone(),
+                None,
+                None,
+                self.transport.clone(),
+                payload,
+            )
+        };
+
+        let Some(ref runner) = self.plugin_runner else {
+            let outcome = PluginAdmissionOutcome::admission_unavailable(
+                "DELIVERY_PLUGIN_HOST_UNAVAILABLE",
+                "no Marketplace-admitted plugin host configured on DeliveryActionCoordinator",
+                "Attach a configured LocalExtensionSidecarRunner with AuthorizedPluginStore and MarketplaceAdmissionAuthority; unrelated local work remains unaffected.",
+            );
+            let err = ExtensionSidecarError::Admission(Box::new(outcome.clone()));
+            let mut receipt = ExtensionExecutionReceipt {
+                schema_version: EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION.to_string(),
+                receipt_id: format!("ext_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                extension_id: invocation.selection.plugin_id.clone(),
+                carrier: invocation.selection.carrier,
+                manifest_digest: String::new(),
+                method: invocation.request.method.clone(),
+                request_id: invocation.request.id.clone(),
+                succeeded: false,
+                denial_code: Some(outcome.code().to_string()),
+                observation_coverage: ExtensionObservationCoverage::Unconfigured,
+                scrubbed_env_keys: Vec::new(),
+                isolated_home_enforced: false,
+                egress_audits: Vec::new(),
+                pii_audits: Vec::new(),
+                secret_canary_triggered: false,
+                timed_out: false,
+                output_truncated: false,
+                wall_clock_ms: 0,
+                output_bytes: 0,
+                wasm_fuel_consumed: None,
+                admission_provenance: None,
+                admission_outcome: Some(outcome.clone()),
+                grants_readiness: false,
+                receipt_digest: String::new(),
+                evaluated_at: Utc::now(),
+            };
+            receipt.receipt_digest = receipt.compute_digest();
+            let ev = make_event(
+                1,
+                event_types::ACTION_DENIED,
+                HostSourceType::Decapod,
+                serde_json::json!({
+                    "plugin_id": invocation.selection.plugin_id,
+                    "carrier": invocation.selection.carrier,
+                    "code": outcome.code(),
+                    "reason": outcome.reason(),
+                    "recovery_guidance": outcome.recovery_guidance(),
+                    "preserves_unrelated_local_work": outcome.preserves_unrelated_local_work(),
+                    "outcome": outcome,
+                    "receipt_id": receipt.receipt_id,
+                    "receipt_digest": receipt.receipt_digest,
+                }),
+            );
+            return (Err(err), receipt, vec![ev]);
+        };
+
+        let (res, receipt) = runner.execute_admitted_plugin(invocation).await;
+        let mut events = Vec::new();
+        match &res {
+            Ok(resp) => {
+                if let Some(ref prov) = receipt.admission_provenance {
+                    events.push(make_event(
+                        1,
+                        event_types::ACTION_ADMITTED,
+                        HostSourceType::Decapod,
+                        serde_json::json!({
+                            "plugin_id": prov.plugin_id,
+                            "admitted_release_id": prov.admitted_release_id,
+                            "listing_revision": prov.listing_revision,
+                            "manifest_digest_sha256": prov.manifest_digest_sha256,
+                            "artifact_sha256": prov.artifact_sha256,
+                            "carrier": prov.carrier,
+                            "admission_receipt_digest": prov.admission_receipt_digest,
+                            "grants_readiness": false,
+                        }),
+                    ));
+                }
+                let seq = u64::try_from(events.len()).unwrap_or(0).saturating_add(1);
+                events.push(make_event(
+                    seq,
+                    event_types::EXTENSION_SIDECAR_EXECUTED,
+                    HostSourceType::Pincher,
+                    serde_json::json!({
+                        "receipt_id": receipt.receipt_id,
+                        "receipt_digest": receipt.receipt_digest,
+                        "extension_id": receipt.extension_id,
+                        "carrier": receipt.carrier,
+                        "method": receipt.method,
+                        "observation_coverage": resp.observation_coverage,
+                        "admission_provenance": receipt.admission_provenance,
+                        "grants_readiness": false,
+                    }),
+                ));
+            }
+            Err(err) => {
+                events.push(make_event(
+                    1,
+                    event_types::ACTION_DENIED,
+                    HostSourceType::Decapod,
+                    serde_json::json!({
+                        "plugin_id": invocation.selection.plugin_id,
+                        "carrier": invocation.selection.carrier,
+                        "code": err.code(),
+                        "reason": redact_secrets(&err.to_string()),
+                        "recovery_guidance": err.recovery_guidance(),
+                        "preserves_unrelated_local_work": receipt
+                            .admission_outcome
+                            .as_ref()
+                            .is_none_or(PluginAdmissionOutcome::preserves_unrelated_local_work),
+                        "outcome": receipt.admission_outcome,
+                        "receipt_id": receipt.receipt_id,
+                        "receipt_digest": receipt.receipt_digest,
+                    }),
+                ));
+            }
+        }
+        (res, receipt, events)
     }
 
     /// Evaluate policy, validation proof, approval, `action.admit`, and execute

@@ -37,17 +37,20 @@ use crate::kernel_adapter::{
     verify_validation_outcome_freshness,
 };
 use crate::orchestration::{ConciseLifecycleResponse, OrchestrationEnvelope, ResolvedRoute};
+use crate::plugin_admission::{ORDINARY_COMMAND_EXECUTION_ORIGIN, PluginAdmissionOutcome};
 use crate::provider::{
     ChatMessage, CompletionOptions, DeltaCallback, ModelProvider, ModelToolCall, ProviderCallError,
 };
 use crate::tools::{
-    DEFAULT_COMMAND_TIMEOUT_SECS, DiscoveredToolDescriptor, EditFileArgs, ListFilesArgs,
-    LiveToolGrantStatus, ReadFileArgs, RequestHumanDecisionArgs, ReviewSpecArgs, RunCommandArgs,
-    SearchFilesArgs, ToolDiscoveryPolicy, ToolExecutionGuard, ToolGuardAuditReceipt,
-    ToolGuardDecision, ToolGuardKind, ToolInputGuardOutcome, ToolOutputGuardOutcome,
-    ValidateAndCommitArgs, WriteFileArgs, classify_tool_category, classify_tool_work_scope,
-    discover_tools_for_context, execute_list_files, execute_read_file, execute_run_command,
-    execute_search_files, partition_tool_call_waves, runtime_tool_definitions,
+    AdmittedPluginInvocation, DEFAULT_COMMAND_TIMEOUT_SECS, DiscoveredToolDescriptor,
+    EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION, EditFileArgs, ExtensionExecutionReceipt,
+    ExtensionObservationCoverage, ExtensionRpcResponse, ExtensionSidecarError, ListFilesArgs,
+    LiveToolGrantStatus, LocalExtensionSidecarRunner, ReadFileArgs, RequestHumanDecisionArgs,
+    ReviewSpecArgs, RunCommandArgs, SearchFilesArgs, ToolDiscoveryPolicy, ToolExecutionGuard,
+    ToolGuardAuditReceipt, ToolGuardDecision, ToolGuardKind, ToolInputGuardOutcome,
+    ToolOutputGuardOutcome, ValidateAndCommitArgs, WriteFileArgs, classify_tool_category,
+    classify_tool_work_scope, discover_tools_for_context, execute_list_files, execute_read_file,
+    execute_run_command, execute_search_files, partition_tool_call_waves, runtime_tool_definitions,
     verify_live_tool_grant,
 };
 use anyhow::{Context, Result, anyhow};
@@ -427,6 +430,7 @@ pub struct PincherRuntime {
     retry_policy: RetryPolicy,
     poison_policy: PoisonPolicy,
     command_timeout_secs: u64,
+    plugin_host: Option<Arc<LocalExtensionSidecarRunner>>,
 }
 
 impl PincherRuntime {
@@ -447,7 +451,176 @@ impl PincherRuntime {
             retry_policy: RetryPolicy::bounded_default(),
             poison_policy: PoisonPolicy::bounded_default(),
             command_timeout_secs: DEFAULT_COMMAND_TIMEOUT_SECS,
+            plugin_host: None,
         }
+    }
+
+    /// Attach the shared Marketplace-admitted [`LocalExtensionSidecarRunner`] to
+    /// the runtime host adapter (`#75`).
+    pub fn with_plugin_host(mut self, host: Arc<LocalExtensionSidecarRunner>) -> Self {
+        self.plugin_host = Some(host);
+        self
+    }
+
+    pub fn plugin_host(&self) -> Option<&Arc<LocalExtensionSidecarRunner>> {
+        self.plugin_host.as_ref()
+    }
+
+    /// Invoke a plugin through the runtime host adapter using the exact shared
+    /// Decapod Marketplace admission decision and [`AuthorizedPluginStore`] (`#75`).
+    ///
+    /// Broadcasts structured `pincher.host.v1` events (`action.admitted` +
+    /// `extension.sidecar.executed` on success, or `action.denied` with safe
+    /// recovery guidance on failure) while preserving all unrelated local runs.
+    pub async fn invoke_admitted_plugin(
+        &self,
+        run_id: &str,
+        intent_id: &str,
+        correlation_id: &str,
+        invocation: &AdmittedPluginInvocation<'_>,
+    ) -> (
+        std::result::Result<ExtensionRpcResponse, ExtensionSidecarError>,
+        ExtensionExecutionReceipt,
+        Vec<HostEvent>,
+    ) {
+        let transport = self.kernel.transport().as_str().to_string();
+        let make_event = |seq: u64, ev_type: &str, source: HostSourceType, payload| {
+            HostEvent::new(
+                seq,
+                ev_type,
+                source,
+                HostFreshness::Fresh,
+                intent_id.to_string(),
+                run_id.to_string(),
+                correlation_id.to_string(),
+                None,
+                self.default_agent_id.clone(),
+                None,
+                None,
+                transport.clone(),
+                payload,
+            )
+        };
+
+        let Some(ref host) = self.plugin_host else {
+            let outcome = PluginAdmissionOutcome::admission_unavailable(
+                "RUNTIME_PLUGIN_HOST_UNAVAILABLE",
+                "no Marketplace-admitted plugin host configured on PincherRuntime",
+                "Configure PincherRuntime::with_plugin_host using AuthorizedPluginStore and MarketplaceAdmissionAuthority; unrelated local work remains unaffected.",
+            );
+            let err = ExtensionSidecarError::Admission(Box::new(outcome.clone()));
+            let mut receipt = ExtensionExecutionReceipt {
+                schema_version: EXTENSION_EXECUTION_RECEIPT_SCHEMA_VERSION.to_string(),
+                receipt_id: format!("ext_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                extension_id: invocation.selection.plugin_id.clone(),
+                carrier: invocation.selection.carrier,
+                manifest_digest: String::new(),
+                method: invocation.request.method.clone(),
+                request_id: invocation.request.id.clone(),
+                succeeded: false,
+                denial_code: Some(outcome.code().to_string()),
+                observation_coverage: ExtensionObservationCoverage::Unconfigured,
+                scrubbed_env_keys: Vec::new(),
+                isolated_home_enforced: false,
+                egress_audits: Vec::new(),
+                pii_audits: Vec::new(),
+                secret_canary_triggered: false,
+                timed_out: false,
+                output_truncated: false,
+                wall_clock_ms: 0,
+                output_bytes: 0,
+                wasm_fuel_consumed: None,
+                admission_provenance: None,
+                admission_outcome: Some(outcome.clone()),
+                grants_readiness: false,
+                receipt_digest: String::new(),
+                evaluated_at: Utc::now(),
+            };
+            receipt.receipt_digest = receipt.compute_digest();
+            let ev = make_event(
+                1,
+                event_types::ACTION_DENIED,
+                HostSourceType::Decapod,
+                serde_json::json!({
+                    "plugin_id": invocation.selection.plugin_id,
+                    "carrier": invocation.selection.carrier,
+                    "code": outcome.code(),
+                    "reason": outcome.reason(),
+                    "recovery_guidance": outcome.recovery_guidance(),
+                    "preserves_unrelated_local_work": outcome.preserves_unrelated_local_work(),
+                    "outcome": outcome,
+                    "receipt_id": receipt.receipt_id,
+                    "receipt_digest": receipt.receipt_digest,
+                }),
+            );
+            let _ = self.event_tx.send(ev.clone());
+            return (Err(err), receipt, vec![ev]);
+        };
+
+        let (res, receipt) = host.execute_admitted_plugin(invocation).await;
+        let mut events = Vec::new();
+        match &res {
+            Ok(resp) => {
+                if let Some(ref prov) = receipt.admission_provenance {
+                    events.push(make_event(
+                        1,
+                        event_types::ACTION_ADMITTED,
+                        HostSourceType::Decapod,
+                        serde_json::json!({
+                            "plugin_id": prov.plugin_id,
+                            "admitted_release_id": prov.admitted_release_id,
+                            "listing_revision": prov.listing_revision,
+                            "manifest_digest_sha256": prov.manifest_digest_sha256,
+                            "artifact_sha256": prov.artifact_sha256,
+                            "carrier": prov.carrier,
+                            "admission_receipt_digest": prov.admission_receipt_digest,
+                            "grants_readiness": false,
+                        }),
+                    ));
+                }
+                let seq = u64::try_from(events.len()).unwrap_or(0).saturating_add(1);
+                events.push(make_event(
+                    seq,
+                    event_types::EXTENSION_SIDECAR_EXECUTED,
+                    HostSourceType::Pincher,
+                    serde_json::json!({
+                        "receipt_id": receipt.receipt_id,
+                        "receipt_digest": receipt.receipt_digest,
+                        "extension_id": receipt.extension_id,
+                        "carrier": receipt.carrier,
+                        "method": receipt.method,
+                        "observation_coverage": resp.observation_coverage,
+                        "admission_provenance": receipt.admission_provenance,
+                        "grants_readiness": false,
+                    }),
+                ));
+            }
+            Err(err) => {
+                events.push(make_event(
+                    1,
+                    event_types::ACTION_DENIED,
+                    HostSourceType::Decapod,
+                    serde_json::json!({
+                        "plugin_id": invocation.selection.plugin_id,
+                        "carrier": invocation.selection.carrier,
+                        "code": err.code(),
+                        "reason": redact_secrets(&err.to_string()),
+                        "recovery_guidance": err.recovery_guidance(),
+                        "preserves_unrelated_local_work": receipt
+                            .admission_outcome
+                            .as_ref()
+                            .is_none_or(PluginAdmissionOutcome::preserves_unrelated_local_work),
+                        "outcome": receipt.admission_outcome,
+                        "receipt_id": receipt.receipt_id,
+                        "receipt_digest": receipt.receipt_digest,
+                    }),
+                ));
+            }
+        }
+        for ev in &events {
+            let _ = self.event_tx.send(ev.clone());
+        }
+        (res, receipt, events)
     }
 
     /// Configure an explicit bounded command timeout in seconds for `run_command` tool calls (#48).
@@ -6947,6 +7120,9 @@ impl PincherRuntime {
                     "sandbox_cpu_ms": out.sandbox_cpu_ms,
                     "stdout": out.stdout,
                     "stderr": out.stderr,
+                    "verified_plugin_identity": false,
+                    "execution_origin": ORDINARY_COMMAND_EXECUTION_ORIGIN,
+                    "admitted_plugin_provenance": serde_json::Value::Null,
                 }))
             }
             "review_spec" => {
