@@ -176,6 +176,11 @@
       "id": "chk-reconcile-e00ef7af7438",
       "summary": "merge: reconcile origin/main (e00ef7af7438) managed spec projections and governance journal",
       "input_digest": "sha256:a97abb7febf1310e56f78325958ef09278a78edfdecf82d8daad5ff3ec93e468"
+    },
+    {
+      "id": "chk_pincher_reconcile_main",
+      "summary": "Reconcile latest origin/main and bind canonical spec reviews",
+      "input_digest": "sha256:425b6f0cb77c9ab3b3fe7f99190985f60a4e55dcd041308a574769c9e845eb1b"
     }
   ],
   "intents": {
@@ -219,33 +224,33 @@
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Merged origin/main (8e2c135); only README.md and INTENT.md carry authored changes for v0.6.4/v0.204.2 alignment and v1 scope boundaries, so ARCHITECTURE.md prose remains accurate with refreshed attestations.",
-          "reviewed_code_fingerprint": "0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a",
-          "reviewed_diff_fingerprint": "805d5b0269a5a16c52b11c838316147033b0415adac73a3a30c197e1386aedef",
+          "reason": "README version alignment and v1 scope boundaries do not alter Pincher architecture.",
+          "reviewed_code_fingerprint": "b754bbd9097f5bf8160c1db2a8d9e9169f240c1504c43c3558019adca4813646",
+          "reviewed_diff_fingerprint": "6be0057e9585bdaf68f75ee6a92d2071c884b7d0b28f13a5202c5f5d6e173ced",
           "spec_material_hash": "f708ba53c75a9d1f9f8298709df8b5fc0a7eb42fa5773b6b1eb52db58375b9bf"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Merged origin/main (8e2c135); only README.md and INTENT.md carry authored changes for v0.6.4/v0.204.2 alignment and v1 scope boundaries, so INTERFACES.md prose remains accurate with refreshed attestations.",
-          "reviewed_code_fingerprint": "0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a",
-          "reviewed_diff_fingerprint": "805d5b0269a5a16c52b11c838316147033b0415adac73a3a30c197e1386aedef",
+          "reason": "CLI and library interfaces remain unchanged; README aligns documented versions.",
+          "reviewed_code_fingerprint": "b754bbd9097f5bf8160c1db2a8d9e9169f240c1504c43c3558019adca4813646",
+          "reviewed_diff_fingerprint": "6be0057e9585bdaf68f75ee6a92d2071c884b7d0b28f13a5202c5f5d6e173ced",
           "spec_material_hash": "b86f0210286f1bf56ce50c24ac5b73085c70430dfe92f551fdf09a8fb12322ce"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Merged origin/main (8e2c135); only README.md and INTENT.md carry authored changes for v0.6.4/v0.204.2 alignment and v1 scope boundaries, so OPERATIONS.md prose remains accurate with refreshed attestations.",
-          "reviewed_code_fingerprint": "0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a",
-          "reviewed_diff_fingerprint": "805d5b0269a5a16c52b11c838316147033b0415adac73a3a30c197e1386aedef",
+          "reason": "Updated OPERATIONS.md with v1 scope boundaries and version alignment.",
+          "reviewed_code_fingerprint": "b754bbd9097f5bf8160c1db2a8d9e9169f240c1504c43c3558019adca4813646",
+          "reviewed_diff_fingerprint": "6be0057e9585bdaf68f75ee6a92d2071c884b7d0b28f13a5202c5f5d6e173ced",
           "spec_material_hash": "ff9673d68fde52f4928fed58af103b6736c2eed32ec6105c8fa2ad212b6adcc0"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Merged origin/main (8e2c135); only README.md and INTENT.md carry authored changes for v0.6.4/v0.204.2 alignment and v1 scope boundaries, so SECURITY.md prose remains accurate with refreshed attestations.",
-          "reviewed_code_fingerprint": "0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a",
-          "reviewed_diff_fingerprint": "805d5b0269a5a16c52b11c838316147033b0415adac73a3a30c197e1386aedef",
+          "reason": "Security and confinement boundaries remain unchanged.",
+          "reviewed_code_fingerprint": "b754bbd9097f5bf8160c1db2a8d9e9169f240c1504c43c3558019adca4813646",
+          "reviewed_diff_fingerprint": "6be0057e9585bdaf68f75ee6a92d2071c884b7d0b28f13a5202c5f5d6e173ced",
           "spec_material_hash": "e42c96e03a10721a5350353f663246466dff8a9d187e3cb7b6c3efa722835cdd"
         }
       ],
@@ -257,7 +262,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798392989Z"
+      "updated_at": "1798406589Z"
     },
     "trajectory": {
       "active_boundaries": [
