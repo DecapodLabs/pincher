@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "ac588c0d205d7624325db6c4efb93e29047c44b8",
+    "accepted_commit": "e0cd3f83efbb844f740795caf4cb3f7d6ba0fce1",
     "unresolved": {
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
@@ -125,49 +125,35 @@
     }
   },
   "change": {
-    "id": "change_01MARQFJ0CK60FGKX6S2Z37V7D",
-    "base_commit": "ac588c0d205d7624325db6c4efb93e29047c44b8",
+    "id": "change_pincher68_sidecar_v064",
+    "base_commit": "e0cd3f83efbb844f740795caf4cb3f7d6ba0fce1",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-cascade-deps-classify": {
-      "statement": "classify_release in .github/workflows/decapod-validate.yml classifies cascade/deps-upgrade PRs as release_only=true strictly when the non-empty immutable CHANGE_BASE..CHANGE_HEAD raw diff contains only 100644 M edits to Cargo.toml/Cargo.lock while unconditionally keeping cargo fmt, clippy, cargo test, and .decapod/+entrypoint immutability checks enforced.",
-      "falsifier": "Any cascade/deps-upgrade PR touching CHANGELOG.md, src/, mode bits, deletions, empty diff, or push events returning release_only=true, or a valid {Cargo.toml, Cargo.lock} 100644 M cascade/deps-upgrade PR returning release_only=false.",
+    "claim-pincher-68-sidecar-cutover": {
+      "statement": "DecapodLabs/pincher (v0.6.4, decapod_kernel =0.204.2) cut over from legacy 21,688,320-byte SQLite decapod.db to [repo].backend = local + [state].backend = sidecar backed by private DecapodLabs/pincher.decapod with verified 36-table SHA-256 parity (0 mismatches, 30,501 broker-read rows reclaimed), zero active decapod.db recreation, and full decapod 0.204.2 validate readiness.",
+      "falsifier": "decapod state verify reports any row-count or SHA-256 mismatch, backup_sha256_intact != true, DecapodLabs/pincher.decapod is not private, .decapod/data/decapod.db is recreated, or decapod validate reports publication_ready != true.",
       "status": "supported",
       "proof_refs": [
-        "scripts/test_cascade_upgrade_deps.py::TestWorkflowContractsAndSecurity::test_release_only_classifier_executes_fail_closed_against_real_git_diffs"
-      ]
-    },
-    "claim-pincher-release-assets-cache": {
-      "statement": "Raising release-assets timeout-minutes to 60 and adding Swatinem/rust-cache@v2 (shared-key pincher-release-darwin-arm64) on macos-15 prevents 30-minute cold-compile cancellations while preserving all release asset and cascade contracts.",
-      "falsifier": "python3 -m unittest discover -s scripts -p 'test_*.py' -v, ruby -ryaml workflow lint, or decapod validate fails, or release.yml omits timeout-minutes: 60 or Swatinem/rust-cache@v2.",
-      "status": "supported",
-      "proof_refs": [
-        ".decapod/config.toml",
-        ".github/workflows/release.yml",
-        "scripts/test_cascade_upgrade_deps.py"
+        "decapod state verify --dir /Users/arx/src/pincher --format json",
+        "decapod validate --format json",
+        "gh repo view DecapodLabs/pincher.decapod --json isPrivate"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "chk_release_assets_timeout_cache",
-      "summary": "Raise macos-15 release-assets timeout to 60m, add Swatinem/rust-cache@v2, update tests/specs, and reconcile reviewed_sources_digest",
-      "input_digest": "sha256:465f0cf17c4e0b7c1c3e250719bed59fe5adadc954e1373addc8389688a4e659",
+      "id": "cp-pincher-68-sidecar-cutover-v064",
+      "summary": "Configure [repo].backend = local + [state].backend = sidecar for private DecapodLabs/pincher.decapod, preserve v0.6.4 + decapod_kernel =0.204.2, reconcile reviewed_sources_digest, refresh decapod 0.204.2 managed surfaces and manifest, and record verified 36-table ETL cutover in ARCHITECTURE.md and OPERATIONS.md (#68).",
+      "input_digest": "sha256:e865d886f0d39517c4f1b8bb2b189cc89188f6077536b5c6e7fe258fe8d70433",
       "proof_refs": [
-        ".decapod/config.toml",
-        ".github/workflows/release.yml",
-        "scripts/test_cascade_upgrade_deps.py"
+        "decapod state verify --dir /Users/arx/src/pincher --format json",
+        "decapod validate --format json"
       ]
-    },
-    {
-      "id": "chk_cascade_deps_pin_classify",
-      "summary": "Classify cascade/deps-upgrade strict 100644 M {Cargo.toml, Cargo.lock} diffs as release_only=true with unit tests and refreshed specs/config digest",
-      "input_digest": "sha256:0a6aa4329bfdbe46d9a7822f980006c597a018c3ead80072d74485c78e390103"
     }
   ],
   "intents": {
-    "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D": {
+    "intent:branch_pincher68_v064_sidecar": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -177,14 +163,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
+      "id": "intent:branch_pincher68_v064_sidecar",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Raise release-assets timeout to 60m and add Swatinem/rust-cache@v2 on macos-15",
-      "refined_intent": "Raise release-assets timeout to 60m and add Swatinem/rust-cache@v2 on macos-15",
+      "raw_intent": "ops(decapod): lift-and-shift ETL cutover to Memoria sidecar (pincher.decapod) (#68)",
+      "refined_intent": "Configure [repo].backend = local + [state].backend = sidecar (private DecapodLabs/pincher.decapod), preserve v0.6.4 + decapod_kernel =0.204.2, refresh decapod 0.204.2 surfaces, reconcile reviewed_sources_digest, and record verified 36-table ETL receipt in ARCHITECTURE.md and OPERATIONS.md (#68).",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -197,7 +183,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Raise release-assets timeout to 60m and add Swatinem/rust-cache@v2 on macos-15",
+      "intent": "ops(decapod): lift-and-shift ETL cutover to Memoria sidecar (pincher.decapod) (#68)",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -205,187 +191,184 @@
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "CI workflow timeout/cache and cascade/deps-upgrade diff classification changes do not alter Pincher runtime or governance kernel architecture; only generated attestation refreshed.",
-          "reviewed_code_fingerprint": "47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645",
-          "reviewed_diff_fingerprint": "640b62a20f3cd7282ba5e850bc9026c29b86d7f4035177b106ed2448fbc7ca61",
-          "spec_material_hash": "1acdf263a67fd6f28eac0c5fcf4b515de6d4ffc7d722c4f869568c7dfeb56c1f"
+          "reason": "Documented v0.204.0 ETL / v0.204.2 baseline Memoria Git-native sidecar topology (DecapodLabs/pincher + private DecapodLabs/pincher.decapod), retired 21,688,320-byte decapod.db SQLite baseline, verified 36-table ETL parity receipt, 30,501 reclaimed broker-read events, and v0.6.4 + decapod_kernel =0.204.2 alignment with reconciled reviewed_sources_digest (#68).",
+          "reviewed_code_fingerprint": "f4bdcb2856be62459ad2bea6a54e7619dc6ec3b9822922bc405fe65e613574c5",
+          "reviewed_diff_fingerprint": "09e728b05fbfaa0343b5e298eb0ed27f7f0d90613ea97f4a32c04c6064ba109c",
+          "spec_material_hash": "f708ba53c75a9d1f9f8298709df8b5fc0a7eb42fa5773b6b1eb52db58375b9bf"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented macOS release-assets 60m timeout, Swatinem/rust-cache@v2 shared-key, and strict 100644 M {Cargo.toml, Cargo.lock} classify_release rules for cascade/deps-upgrade PRs.",
-          "reviewed_code_fingerprint": "47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645",
-          "reviewed_diff_fingerprint": "640b62a20f3cd7282ba5e850bc9026c29b86d7f4035177b106ed2448fbc7ca61",
+          "reason": "Public Rust library, CLI, HTTP/SSE pincher.host.v1, and Decapod adapter interfaces are unchanged; Pincher continues resolving [repo].backend = local transparently without touching .decapod/data/*.db directly.",
+          "reviewed_code_fingerprint": "f4bdcb2856be62459ad2bea6a54e7619dc6ec3b9822922bc405fe65e613574c5",
+          "reviewed_diff_fingerprint": "09e728b05fbfaa0343b5e298eb0ed27f7f0d90613ea97f4a32c04c6064ba109c",
           "spec_material_hash": "b86f0210286f1bf56ce50c24ac5b73085c70430dfe92f551fdf09a8fb12322ce"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented macOS release-assets 60m timeout, Swatinem/rust-cache@v2 caching, and cascade/deps-upgrade immutable raw-diff classification alongside mandatory cargo fmt/clippy/test and entrypoint immutability checks.",
-          "reviewed_code_fingerprint": "47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645",
-          "reviewed_diff_fingerprint": "640b62a20f3cd7282ba5e850bc9026c29b86d7f4035177b106ed2448fbc7ca61",
-          "spec_material_hash": "e885d6fb86de74d30b931349150722a1ceca9963fd5d43191dae9205200604a6"
+          "reason": "Documented operational sidecar topology on v0.6.4 / decapod_kernel =0.204.2, verified v0.204.0 ETL receipt and fresh-process verification parity, explicit 39-ref refs/decapod/* push discipline, and rollback/backup custody invariants (#68).",
+          "reviewed_code_fingerprint": "f4bdcb2856be62459ad2bea6a54e7619dc6ec3b9822922bc405fe65e613574c5",
+          "reviewed_diff_fingerprint": "09e728b05fbfaa0343b5e298eb0ed27f7f0d90613ea97f4a32c04c6064ba109c",
+          "spec_material_hash": "ff9673d68fde52f4928fed58af103b6736c2eed32ec6105c8fa2ad212b6adcc0"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Fail-closed immutable raw-diff enforcement (100644 M strictly on Cargo.toml/Cargo.lock plus .decapod/ and agent entrypoint immutability check) preserves all security boundaries without changing threat model or confinement policy.",
-          "reviewed_code_fingerprint": "47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645",
-          "reviewed_diff_fingerprint": "640b62a20f3cd7282ba5e850bc9026c29b86d7f4035177b106ed2448fbc7ca61",
+          "reason": "Runtime threat model, confinement, and redaction boundaries are unchanged; fail-closed private_only = true sidecar posture and untracked Plane 4/backup custody are captured in ARCHITECTURE.md and OPERATIONS.md.",
+          "reviewed_code_fingerprint": "f4bdcb2856be62459ad2bea6a54e7619dc6ec3b9822922bc405fe65e613574c5",
+          "reviewed_diff_fingerprint": "09e728b05fbfaa0343b5e298eb0ed27f7f0d90613ea97f4a32c04c6064ba109c",
           "spec_material_hash": "e42c96e03a10721a5350353f663246466dff8a9d187e3cb7b6c3efa722835cdd"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Raise release-assets timeout to 60m and add Swatinem/rust-cache@v2 on macos-15",
+      "title": "ops(decapod): lift-and-shift ETL cutover to Memoria sidecar (pincher.decapod) (#68)",
       "todo_ids": [
-        "feat_01marqekdxrqfafa"
+        "code_01mat8gt7t475hgs"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798274737Z"
+      "updated_at": "1798388291Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:80f1910de5796f74e2a718973b43c8f316e9d3d9ff589d32e60a9e43647f79e2",
+      "artifact_hash": "sha256:e17a6ec2e978d1072a14f61e65a2c89c48ff5d45beab714fca9bcba63eb1d9b5",
       "checks": [
         {
-          "name": "python-unittest",
+          "name": "private-sidecar-push",
           "status": "passed"
         },
         {
-          "name": "yaml-lint",
+          "name": "state-migrate",
+          "status": "passed"
+        },
+        {
+          "name": "state-migrate-dry-run",
+          "status": "passed"
+        },
+        {
+          "name": "state-verify-fresh-process",
           "status": "passed"
         }
       ],
-      "current_phase": "intent",
+      "current_phase": "verification",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
+            "intent_id": "intent:branch_pincher68_v064_sidecar",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
+            "intent_id": "intent:branch_pincher68_v064_sidecar",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MARQFJ42SWHAT7DFB51BKB8K",
+            "detail": "trajectory:branch_pincher68_v064_sidecar",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
+            "intent_id": "intent:branch_pincher68_v064_sidecar",
             "kind": "trajectory_step_recorded",
             "sequence": 4
-          },
-          {
-            "detail": "trajectory:branch_01MARQFJ42SWHAT7DFB51BKB8K",
-            "event_id": "event:5",
-            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
-            "kind": "trajectory_step_recorded",
-            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MARQFJ42SWHAT7DFB51BKB8K": {
+          "branch_pincher68_v064_sidecar": {
             "evidence_only": true,
-            "id": "branch_01MARQFJ42SWHAT7DFB51BKB8K",
-            "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
+            "id": "branch_pincher68_v064_sidecar",
+            "intent_id": "intent:branch_pincher68_v064_sidecar",
             "steps": [
               {
-                "action": "trajectory.record",
+                "action": "verification",
+                "command": "decapod state migrate --dir /Users/arx/src/pincher --dry-run --format json",
                 "custody_event_id": "event:4",
                 "observations": [
-                  ".github/workflows/release.yml",
-                  "scripts/test_cascade_upgrade_deps.py",
-                  ".github/workflows/release.yml",
-                  "scripts/test_cascade_upgrade_deps.py",
                   ".decapod/config.toml",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md"
+                  ".github/workflows/decapod-validate.yml",
+                  ".github/release.toml",
+                  "Cargo.toml",
+                  "tests/release_liveness_54.rs",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/config.toml",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/Dockerfile.decapod",
+                  ".decapod/managed/.manifest.json",
+                  "AGENTS.md",
+                  "CLAUDE.md",
+                  "CODEX.md",
+                  "GEMINI.md",
+                  "Migrated 36 tables (39,165 source rows -> 8,664 exported rows; 30,501 ephemeral broker-read rows / 13,662,228 est. bytes reclaimed; 21,688,320 B -> 1,275,675 B sidecar; source/backup sha256 87d81566006e982fb44fd6fdc91ab7a26237e2e3976dc7e78a58fc9d9804ec5c); fresh-process decapod state verify verified_ok=true with 0 mismatches; DecapodLabs/pincher.decapod created private with all 39 refs/decapod/* pushed and verified via ls-remote before any decapod fetch; rebased cleanly onto origin/main e0cd3f8 (v0.6.4, decapod_kernel =0.204.2); root main checkout clean with zero decapod.db."
                 ],
                 "proof_refs": [
-                  "python-unittest",
-                  "yaml-lint"
+                  "state-migrate-dry-run",
+                  "state-migrate",
+                  "state-verify-fresh-process",
+                  "private-sidecar-push"
                 ],
                 "scope": [
                   "root"
                 ],
                 "sequence": 4,
                 "validation_findings": []
-              },
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:5",
-                "observations": [
-                  ".github/workflows/decapod-validate.yml",
-                  "scripts/test_cascade_upgrade_deps.py",
-                  ".decapod/config.toml",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".github/workflows/decapod-validate.yml",
-                  "scripts/test_cascade_upgrade_deps.py",
-                  ".decapod/config.toml",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md"
-                ],
-                "proof_refs": [
-                  "python-unittest",
-                  "yaml-lint"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 5,
-                "validation_findings": []
               }
             ]
           }
         }
       },
-      "declared_commands": [],
+      "declared_commands": [
+        "decapod rpc --op specs.refresh",
+        "decapod state migrate --dir /Users/arx/src/pincher --dry-run --format json",
+        "decapod state migrate --dir /Users/arx/src/pincher --format json",
+        "decapod state verify --dir /Users/arx/src/pincher --format json",
+        "git -C /Users/arx/src/pincher.decapod push origin refs/decapod/*:refs/decapod/*"
+      ],
       "destination": "pull request",
-      "evidence": [],
+      "evidence": [
+        "Migrated 36 tables (39,165 source rows -> 8,664 exported rows; 30,501 ephemeral broker-read rows / 13,662,228 est. bytes reclaimed; 21,688,320 B -> 1,275,675 B sidecar; source/backup sha256 87d81566006e982fb44fd6fdc91ab7a26237e2e3976dc7e78a58fc9d9804ec5c); fresh-process decapod state verify verified_ok=true with 0 mismatches; DecapodLabs/pincher.decapod created private with all 39 refs/decapod/* pushed and verified via ls-remote before any decapod fetch; rebased cleanly onto origin/main e0cd3f8 (v0.6.4, decapod_kernel =0.204.2); root main checkout clean with zero decapod.db."
+      ],
       "inspected_files": [
         ".decapod/config.toml",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/OPERATIONS.md",
+        ".github/release.toml",
         ".github/workflows/decapod-validate.yml",
-        ".github/workflows/release.yml",
-        "scripts/test_cascade_upgrade_deps.py"
+        "Cargo.toml",
+        "tests/release_liveness_54.rs"
       ],
-      "intent_id": "intent:change_01MARQFJ0CK60FGKX6S2Z37V7D",
+      "intent_id": "intent:branch_pincher68_v064_sidecar",
       "modified_files": [
         ".decapod/config.toml",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/.manifest.json",
+        ".decapod/managed/Dockerfile.decapod",
+        ".decapod/managed/specs/ARCHITECTURE.md",
         ".decapod/managed/specs/OPERATIONS.md",
-        ".github/workflows/decapod-validate.yml",
-        ".github/workflows/release.yml",
-        "scripts/test_cascade_upgrade_deps.py"
+        "AGENTS.md",
+        "CLAUDE.md",
+        "CODEX.md",
+        "GEMINI.md"
       ],
       "next_transitions": [
-        "Refine plan and declare falsifiable checks"
+        "Refresh 0.204.2 surfaces, bind canonical spec reviews, checkpoint, commit atomically, and run decapod validate --format json"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MARQFJ42SWHAT7DFB51BKB8K",
+      "run_id": "branch_pincher68_v064_sidecar",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "feat_01marqekdxrqfafa",
+      "task_id": "code_01mat8gt7t475hgs",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
