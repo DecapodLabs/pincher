@@ -1,7 +1,8 @@
 # Operations
 
 ## Build, Packaging & Runtime Model
-- Pincher `v0.6.0` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.203.0"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`).
+- Pincher `v0.6.4` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.204.2"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`).
+- **Proof Profile Source-Inventory Reconciliation (`.decapod/config.toml`):** `[proof.required_profile].reviewed_sources_digest` is reconciled to the current `v0.6.4` / `decapod = "=0.204.2"` source inventory (`sha256:ff04060cd0d3e6f2812a839f8f340249df8e72dae5f4d894e45c1cce5920fc6e`) following release-only version bumps while preserving all accepted `repo.pr-readiness.v1` commands and coverage obligations unchanged.
 - Automated release cuts and cross-repo cascades are orchestrated by `.github/release.toml`, `.github/workflows/release.yml`, `.github/workflows/cascade-upgrade.yml`, and `scripts/cascade-upgrade-deps.py` (retiring bare `.github/workflows/publish-crates.yml`):
   - On `push` to `main` (and `workflow_dispatch`), `release-plz` runs `release-plz/action@v0.5` with `CASCADE_APP_* -> GH_APP_* -> github.token` auth fallback and `CARGO_REGISTRY_TOKEN` to maintain `CHANGELOG.md`, open/update `release-plz-*` PRs labeled `release`, publish crates.io releases, and create `vX.Y.Z` tags/GitHub Releases.
   - On `v*` tag pushes, `release: published` webhooks, `release-plz` release creation, or manual `workflow_dispatch` with `tag`, `release-assets` runs on `macos-15` (`timeout-minutes: 60`, serialized via tag-scoped job concurrency, caching compiled Rust dependencies via `Swatinem/rust-cache@v2` with `shared-key: "pincher-release-darwin-arm64"`), builds `cargo build --release --locked --bin pincher`, verifies `./target/release/pincher --version` and `version --json`, computes `pincher-v${VERSION}-darwin-arm64.sha256` with `shasum -a 256`, and uploads both assets via `gh release upload --clobber` (creating the release first if missing).
@@ -58,7 +59,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `47739d7d1eb4f3d6ae7fad29b86db97b1ce3f1c09c17c489c758ea83a7770645`
+- Repository signal fingerprint: `0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
