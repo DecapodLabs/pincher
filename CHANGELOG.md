@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.6](https://github.com/DecapodLabs/pincher/compare/v0.6.5...v0.6.6) - 2026-12-27
+
+### Other
+
+- Merge remote-tracking branch 'origin/main' into agent/readme-disclosure/docs_01maw5p6ntbb9t3x-public-readme-scope
+- *(readme)* align v0.6.4 / Decapod v0.204.2 versions and document v1 scope boundaries
+
 ## [0.6.5](https://github.com/DecapodLabs/pincher/compare/v0.6.4...v0.6.5) - 2026-12-27
 
 ### Other
