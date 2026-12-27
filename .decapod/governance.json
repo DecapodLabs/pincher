@@ -166,6 +166,11 @@
       "id": "chk_readme_scope_v4",
       "summary": "Align README versions with Cargo.toml (v0.6.4/Decapod v0.204.2), document v1 scope boundaries, reconcile reviewed_sources_digest, update INTENT.md and OPERATIONS.md, and refresh specs",
       "input_digest": "sha256:8259dc29b67497ff1a4736ba6b2e6ba71ac03c12303985231501ea0ecf6ab182"
+    },
+    {
+      "id": "chk_readme_scope_merge_8e2c135",
+      "summary": "Merge origin/main (8e2c135), refresh specs and canonical spec reviews, preserve v0.6.4/v0.204.2 README alignment and v1 scope boundaries",
+      "input_digest": "sha256:ce204b33e9b3a4eb379fadf5928dd4ddd230e43be03610c06fd8cbb8b8d418a8"
     }
   ],
   "intents": {
@@ -209,33 +214,33 @@
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Public README documentation-only change aligning v0.6.4 and Decapod v0.204.2 versions and documenting current v1 scope boundaries; ARCHITECTURE.md prose remains accurate with refreshed generated attestations.",
+          "reason": "Merged origin/main (8e2c135); only README.md and INTENT.md carry authored changes for v0.6.4/v0.204.2 alignment and v1 scope boundaries, so ARCHITECTURE.md prose remains accurate with refreshed attestations.",
           "reviewed_code_fingerprint": "0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a",
-          "reviewed_diff_fingerprint": "275c73b3902eca41475e87188ca0e0e6fc222fda47ee3ecca68e1b5b35d5ad53",
-          "spec_material_hash": "1acdf263a67fd6f28eac0c5fcf4b515de6d4ffc7d722c4f869568c7dfeb56c1f"
+          "reviewed_diff_fingerprint": "805d5b0269a5a16c52b11c838316147033b0415adac73a3a30c197e1386aedef",
+          "spec_material_hash": "f708ba53c75a9d1f9f8298709df8b5fc0a7eb42fa5773b6b1eb52db58375b9bf"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Public README documentation-only change aligning v0.6.4 and Decapod v0.204.2 versions and documenting current v1 scope boundaries; INTERFACES.md prose remains accurate with refreshed generated attestations.",
+          "reason": "Merged origin/main (8e2c135); only README.md and INTENT.md carry authored changes for v0.6.4/v0.204.2 alignment and v1 scope boundaries, so INTERFACES.md prose remains accurate with refreshed attestations.",
           "reviewed_code_fingerprint": "0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a",
-          "reviewed_diff_fingerprint": "275c73b3902eca41475e87188ca0e0e6fc222fda47ee3ecca68e1b5b35d5ad53",
+          "reviewed_diff_fingerprint": "805d5b0269a5a16c52b11c838316147033b0415adac73a3a30c197e1386aedef",
           "spec_material_hash": "b86f0210286f1bf56ce50c24ac5b73085c70430dfe92f551fdf09a8fb12322ce"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated OPERATIONS.md for v0.6.4 / decapod =0.204.2 alignment and reconciled reviewed_sources_digest in .decapod/config.toml.",
+          "reason": "Merged origin/main (8e2c135); only README.md and INTENT.md carry authored changes for v0.6.4/v0.204.2 alignment and v1 scope boundaries, so OPERATIONS.md prose remains accurate with refreshed attestations.",
           "reviewed_code_fingerprint": "0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a",
-          "reviewed_diff_fingerprint": "275c73b3902eca41475e87188ca0e0e6fc222fda47ee3ecca68e1b5b35d5ad53",
-          "spec_material_hash": "a9997e3eda03f519277198ca7954fe5782864a0132a1ff53410cfd8cc12d5bbf"
+          "reviewed_diff_fingerprint": "805d5b0269a5a16c52b11c838316147033b0415adac73a3a30c197e1386aedef",
+          "spec_material_hash": "ff9673d68fde52f4928fed58af103b6736c2eed32ec6105c8fa2ad212b6adcc0"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Public README documentation-only change aligning v0.6.4 and Decapod v0.204.2 versions and documenting current v1 scope boundaries; SECURITY.md prose remains accurate with refreshed generated attestations.",
+          "reason": "Merged origin/main (8e2c135); only README.md and INTENT.md carry authored changes for v0.6.4/v0.204.2 alignment and v1 scope boundaries, so SECURITY.md prose remains accurate with refreshed attestations.",
           "reviewed_code_fingerprint": "0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a",
-          "reviewed_diff_fingerprint": "275c73b3902eca41475e87188ca0e0e6fc222fda47ee3ecca68e1b5b35d5ad53",
+          "reviewed_diff_fingerprint": "805d5b0269a5a16c52b11c838316147033b0415adac73a3a30c197e1386aedef",
           "spec_material_hash": "e42c96e03a10721a5350353f663246466dff8a9d187e3cb7b6c3efa722835cdd"
         }
       ],
@@ -247,7 +252,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798390404Z"
+      "updated_at": "1798392989Z"
     },
     "trajectory": {
       "active_boundaries": [

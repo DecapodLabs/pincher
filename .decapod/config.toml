@@ -201,5 +201,11 @@ product_name = "pincher"
 product_summary = "Pincher is the Rust intrinsically governed agent runtime embedding Decapod for prompt admission, custody, confined tool/patch execution, streaming inference, and typed host events."
 product_type = "service_or_library"
 
+[state]
+backend = "sidecar"
+suffix = ".decapod"
+remote_url = "https://github.com/DecapodLabs/pincher.decapod.git"
+private_only = true
+
 [tracker]
 provider = "decapod"
