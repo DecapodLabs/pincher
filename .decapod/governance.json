@@ -146,6 +146,11 @@
       "id": "chk-pincher-75-v1",
       "summary": "Enforce Decapod Marketplace dual-Ed25519 admission and AuthorizedPluginStore across stdio and WASM plugin carriers (#75)",
       "input_digest": "sha256:5ab18113720e476094c293f093b76a213f27db3471e250f95b97dd89e9837cd6"
+    },
+    {
+      "id": "chk-pincher-75-v2-sdkroot-helper",
+      "summary": "Add macOS SDKROOT fallback for sealed-PATH native plugin test fixtures and record exact Layer B blocker (#75)",
+      "input_digest": "sha256:43fa37a7731a2a14b511314987c3c80566c9d76bf5927580e4f3c2f523b0a3a1"
     }
   ],
   "intents": {
@@ -189,33 +194,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Document MarketplaceAdmissionAuthority, AuthorizedPluginStore, TOCTOU-free carrier execution, and runtime/delivery wiring (#75)",
-          "reviewed_code_fingerprint": "84c2287382d54dc8e7e89f82f4988d93a87b0d9f58569594c123a50877d6aba0",
-          "reviewed_diff_fingerprint": "cb67eeefa0075531315666c93e18b76fd6c8d7e1153e47835887cddbfd56330a",
+          "reason": "Re-verify Architecture spec after sealed-PATH SDKROOT test helper fix (#75)",
+          "reviewed_code_fingerprint": "ad9987c808153ace08c09f9470e8e6acc1376204ff095228a7c876955435e3a6",
+          "reviewed_diff_fingerprint": "7140c83d1741a702d18b16675686d25a0965e7ab542b104c618edad35c9d7c41",
           "spec_material_hash": "497438dea3bf6de346c3d04d8dd6b0f557249d2d6043aed0b4eba13aed584e56"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Document plugin_admission contracts, AdmittedPluginInvocation, PluginAdmissionProvenance, and adapter envelope translation (#75)",
-          "reviewed_code_fingerprint": "84c2287382d54dc8e7e89f82f4988d93a87b0d9f58569594c123a50877d6aba0",
-          "reviewed_diff_fingerprint": "cb67eeefa0075531315666c93e18b76fd6c8d7e1153e47835887cddbfd56330a",
+          "reason": "Re-verify Interfaces spec after sealed-PATH SDKROOT test helper fix (#75)",
+          "reviewed_code_fingerprint": "ad9987c808153ace08c09f9470e8e6acc1376204ff095228a7c876955435e3a6",
+          "reviewed_diff_fingerprint": "7140c83d1741a702d18b16675686d25a0965e7ab542b104c618edad35c9d7c41",
           "spec_material_hash": "2a48b0e81bde137b788c010bec778f7100f5cbd2509bae54cf7f3af87918d559"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Document authorized plugin manager lifecycle, restore guidance, and non-impersonation operations (#75)",
-          "reviewed_code_fingerprint": "84c2287382d54dc8e7e89f82f4988d93a87b0d9f58569594c123a50877d6aba0",
-          "reviewed_diff_fingerprint": "cb67eeefa0075531315666c93e18b76fd6c8d7e1153e47835887cddbfd56330a",
+          "reason": "Re-verify Operations spec after sealed-PATH SDKROOT test helper fix (#75)",
+          "reviewed_code_fingerprint": "ad9987c808153ace08c09f9470e8e6acc1376204ff095228a7c876955435e3a6",
+          "reviewed_diff_fingerprint": "7140c83d1741a702d18b16675686d25a0965e7ab542b104c618edad35c9d7c41",
           "spec_material_hash": "7c4b24e808934c3f38101d381d4f7f23ed6d03c29b3756d3efb1577e29054cac"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Document dual-Ed25519 Marketplace admission, PATH scrubbing, TOCTOU elimination, and zero-side-effect denial invariants (#75)",
-          "reviewed_code_fingerprint": "84c2287382d54dc8e7e89f82f4988d93a87b0d9f58569594c123a50877d6aba0",
-          "reviewed_diff_fingerprint": "cb67eeefa0075531315666c93e18b76fd6c8d7e1153e47835887cddbfd56330a",
+          "reason": "Re-verify Security spec after sealed-PATH SDKROOT test helper fix (#75)",
+          "reviewed_code_fingerprint": "ad9987c808153ace08c09f9470e8e6acc1376204ff095228a7c876955435e3a6",
+          "reviewed_diff_fingerprint": "7140c83d1741a702d18b16675686d25a0965e7ab542b104c618edad35c9d7c41",
           "spec_material_hash": "79009f5747ebe6e5b7300e4381cc9f986b43d8c94240cb198e04ae9af863be3f"
         }
       ],
@@ -227,7 +232,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798341681Z"
+      "updated_at": "1798345052Z"
     },
     "trajectory": {
       "active_boundaries": [
@@ -235,9 +240,35 @@
         "Public repository boundary (DecapodLabs/pincher#75 only)",
         "Zero-side-effect Marketplace admission across stdio and WASM carriers"
       ],
-      "artifact_hash": "sha256:2526d937bb0139a9f8124f8d6c696bbab6faafc09214425c9a4ae5109b98a639",
-      "checks": [],
-      "current_phase": "verification",
+      "artifact_hash": "sha256:097b91fe1b9a7598b7c6284e776344b22680a2d76cd35bff105963625bd886ea",
+      "blockers": [
+        "ACCEPTED_BASE_VERIFIER_FAILED: decapod 0.204.1 Layer B overlays origin/main:tests/delivery_remediation_sidecar_41.rs which requires unadmitted #!/bin/sh execute_stdio_jsonrpc and unadmitted raw-bytes execute_wasm_component, irreducibly conflicting with pincher#75.",
+        "HOST_SDKROOT_DRIFT: origin/main:.decapod/config.toml pins missing MacOSX27.2.sdk (host has MacOSX27.3.sdk/MacOSX.sdk); changing SDKROOT is non-monotonic in decapod 0.204.1 without maintainer transition approval.",
+        "WORKSPACE_DISK_SPACE_LOW: host free space (~31.0 GiB) is below Decapod 32 GiB reserve for live worktree E2E tests."
+      ],
+      "checks": [
+        {
+          "name": "cargo-clippy",
+          "status": "passed"
+        },
+        {
+          "name": "cargo-fmt",
+          "status": "passed"
+        },
+        {
+          "name": "decapod-validate",
+          "status": "failed"
+        },
+        {
+          "name": "delivery_remediation_sidecar_41",
+          "status": "passed"
+        },
+        {
+          "name": "marketplace_plugin_admission_75",
+          "status": "passed"
+        }
+      ],
+      "current_phase": "blocked",
       "custody": {
         "events": [
           {
@@ -258,10 +289,17 @@
             "intent_id": "intent:change_01MATQMHP4BJ2SBVT2BK49M56G",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MATQMJ5905AG4Z0EFAEAX9HA",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MATQMHP4BJ2SBVT2BK49M56G",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MATQMJ5905AG4Z0EFAEAX9HA": {
@@ -306,6 +344,34 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "blocked",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "tests/delivery_remediation_sidecar_41.rs",
+                  "tests/marketplace_plugin_admission_75.rs",
+                  "Sealed-PATH CI env tests with MacOSX.sdk: cargo fmt --check PASS, cargo clippy --all-targets -- -D warnings PASS, delivery_remediation_sidecar_41 5/5 PASS, marketplace_plugin_admission_75 5/5 PASS. Full decapod validate passed 180 gates and failed solely on ACCEPTED_BASE_VERIFIER_FAILED (overlaid origin/main tests/delivery_remediation_sidecar_41.rs)."
+                ],
+                "proof_refs": [
+                  "cargo-fmt",
+                  "cargo-clippy",
+                  "delivery_remediation_sidecar_41",
+                  "marketplace_plugin_admission_75",
+                  "decapod-validate"
+                ],
+                "scope": [
+                  "root",
+                  "src/adapter_envelopes.rs",
+                  "src/delivery_remediation.rs",
+                  "src/plugin_admission.rs",
+                  "src/runtime.rs",
+                  "src/tools.rs",
+                  "tests/delivery_remediation_sidecar_41.rs",
+                  "tests/marketplace_plugin_admission_75.rs"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
@@ -316,7 +382,8 @@
       ],
       "destination": "pull request",
       "evidence": [
-        "Aligned pincher plugin host with decapod.marketplace.listed-release.v1, decapod.marketplace.account-grant.v1, and AuthorizedPluginStore across StdioJsonRpc and WasmComponent carriers; public boundary grep clean."
+        "Aligned pincher plugin host with decapod.marketplace.listed-release.v1, decapod.marketplace.account-grant.v1, and AuthorizedPluginStore across StdioJsonRpc and WasmComponent carriers; public boundary grep clean.",
+        "Sealed-PATH CI env tests with MacOSX.sdk: cargo fmt --check PASS, cargo clippy --all-targets -- -D warnings PASS, delivery_remediation_sidecar_41 5/5 PASS, marketplace_plugin_admission_75 5/5 PASS. Full decapod validate passed 180 gates and failed solely on ACCEPTED_BASE_VERIFIER_FAILED (overlaid origin/main tests/delivery_remediation_sidecar_41.rs)."
       ],
       "inspected_files": [
         ".decapod/config.toml",
@@ -348,6 +415,7 @@
         "tests/marketplace_plugin_admission_75.rs"
       ],
       "next_transitions": [
+        "Await maintainer/coordinator decision on Layer B breaking-security-test transition and MacOSX.sdk contract update before re-running decapod validate and opening PR",
         "Commit candidate, push branch, and run full decapod validate",
         "Refine plan and declare falsifiable checks"
       ],

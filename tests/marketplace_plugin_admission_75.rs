@@ -142,6 +142,24 @@ fn native_canary_plugin_bytes() -> &'static [u8] {
         {
             cmd.arg(format!("-Clinker={cc}"));
         }
+        #[cfg(target_os = "macos")]
+        {
+            let valid_sdk = std::env::var("SDKROOT")
+                .ok()
+                .filter(|p| !p.trim().is_empty() && std::path::Path::new(p).exists())
+                .or_else(|| {
+                    [
+                        "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk",
+                        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
+                    ]
+                    .into_iter()
+                    .find(|p| std::path::Path::new(p).exists())
+                    .map(str::to_string)
+                });
+            if let Some(sdk) = valid_sdk {
+                cmd.env("SDKROOT", sdk);
+            }
+        }
         let status = cmd
             .status()
             .expect("compile native canary plugin with rustc");
