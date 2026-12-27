@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.7](https://github.com/DecapodLabs/pincher/compare/v0.6.6...v0.6.7) - 2026-12-27
+
+### Fixed
+
+- *(deps)* upgrade embedded decapod_kernel to =0.205.0
+
 ## [0.6.6](https://github.com/DecapodLabs/pincher/compare/v0.6.5...v0.6.6) - 2026-12-27
 
 ### Other
