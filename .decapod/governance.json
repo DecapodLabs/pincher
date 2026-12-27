@@ -171,6 +171,11 @@
       "id": "chk_readme_scope_merge_8e2c135",
       "summary": "Merge origin/main (8e2c135), refresh specs and canonical spec reviews, preserve v0.6.4/v0.204.2 README alignment and v1 scope boundaries",
       "input_digest": "sha256:ce204b33e9b3a4eb379fadf5928dd4ddd230e43be03610c06fd8cbb8b8d418a8"
+    },
+    {
+      "id": "chk-reconcile-e00ef7af7438",
+      "summary": "merge: reconcile origin/main (e00ef7af7438) managed spec projections and governance journal",
+      "input_digest": "sha256:a97abb7febf1310e56f78325958ef09278a78edfdecf82d8daad5ff3ec93e468"
     }
   ],
   "intents": {
