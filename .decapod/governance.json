@@ -141,6 +141,11 @@
       "id": "capacity-1",
       "summary": "Preserve SDK steering while separating provider quota and account selection",
       "input_digest": "sha256:9f4ab3ba9fe21eb6d8203e9f58a9569b279493e248d99ac70bbe9805d91bd723"
+    },
+    {
+      "id": "capacity-2",
+      "summary": "Reconcile reflection with reviewed capacity contracts",
+      "input_digest": "sha256:d2be354435147e59c620af3becf1c5db819047df13388dafb88106cda255510d"
     }
   ],
   "intents": {
@@ -206,6 +211,36 @@
             "submission_id": "capacity-review",
             "touched_paths": [
               ".decapod/config.toml",
+              "src/main.rs",
+              "src/orchestration.rs",
+              "src/provider.rs",
+              "tests/orchestration_routing_51.rs",
+              "tests/provider_and_init.rs"
+            ]
+          },
+          {
+            "evidence": [],
+            "input_digest": "sha256:f43bbe875dccd5ced7b271eccd6714a2b1bacc9ff96db6eb3444c008125442e0",
+            "outcome": {
+              "challenge": null,
+              "completion_proven": false,
+              "context_digest": "sha256:41e259fa04420251855aa2fbda0e94b31ccad78f3eb39ca0900a1712b2715802",
+              "disposition": "proceed",
+              "execution_blocked": false,
+              "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
+              "progress": "narrowed_scope",
+              "reason": "no_outstanding_reflective_gap",
+              "remaining_rounds": 1,
+              "round": 2,
+              "schema_version": "decapod.reflection.v1",
+              "terminal": false,
+              "token": "sha256:538764cafb4ae62236ae723001b97a3134117f55956de509b8ef3cf8d8c15033"
+            },
+            "pending_ids": [],
+            "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+            "resolved_ids": [],
+            "submission_id": "capacity-review-2",
+            "touched_paths": [
               "src/main.rs",
               "src/orchestration.rs",
               "src/provider.rs",
