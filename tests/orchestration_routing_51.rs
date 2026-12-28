@@ -94,6 +94,58 @@ model = "nvidia/nemotron-3-ultra-550b-a55b"
 }
 
 #[test]
+fn cli_inventory_is_passive_and_preserves_provider_windows() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("claude")).unwrap();
+    fs::write(dir.path().join("codex"), "not executable").unwrap();
+    let probe = |body: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_pincher"))
+            .env_clear()
+            .env("PATH", dir.path())
+            .args(["harnesses", "--agy-usage-stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(body.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let report = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"description":"omit_me","buckets":[{"id":"daily","remaining_fraction":0,"reset_time":"2027-01-01T00:00:00Z"},{"id":"weekly"}]}]}}}"#;
+    let out = probe(report);
+    assert!(out.status.success());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("omit_me"));
+    let observed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(observed["quota_buckets"][0]["remaining_fraction"], 0);
+    assert_eq!(
+        observed["quota_buckets"][0]["reset_time"],
+        "2027-01-01T00:00:00Z"
+    );
+    assert!(observed["quota_buckets"][1]["remaining_fraction"].is_null());
+    assert!(observed["signed_in"].as_object().unwrap().is_empty());
+    for h in observed["available_harnesses"].as_array().unwrap() {
+        assert_eq!(h["available"], h["id"] == "pincher");
+        assert!(h["quota_remaining_pct"].is_null());
+    }
+    for bad in [
+        report.replace(":0,", ":2,"),
+        report.replace("weekly", "daily"),
+        report.replace("2027-01-01T00:00:00Z", "invalid"),
+    ] {
+        let out = probe(&bad);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
 fn canonical_harness_lineup_accepts_four_and_rejects_bloat() {
     assert_eq!(
         CANONICAL_HARNESS_IDS,
@@ -268,7 +320,7 @@ fn automatic_failover_walks_primary_secondary_tertiary_and_tracks_usage_steering
         BudgetSteeringAction::WrapUpAndHandoff
     );
 
-    // When primary has 10% quota remaining and secondary is available, usage_posture points
+    // When primary has 10% local budget remaining and secondary is available, usage_posture points
     // handoff_target to secondary so the orchestrator can wrap up and hand off cleanly.
     let low_quota_posture = UsageBudgetPosture::evaluate(
         Some(80_000),
@@ -280,6 +332,55 @@ fn automatic_failover_walks_primary_secondary_tertiary_and_tracks_usage_steering
     );
     assert_eq!(low_quota_posture.total_tokens, Some(90_000));
     assert_eq!(low_quota_posture.quota_remaining_pct, Some(10));
+    let wire = serde_json::to_value(&low_quota_posture).unwrap();
+    assert_eq!(wire["quota_remaining_pct"], 10);
+    assert_eq!(
+        serde_json::from_value::<UsageBudgetPosture>(wire).unwrap(),
+        low_quota_posture
+    );
+    assert!(
+        low_quota_posture
+            .note
+            .as_ref()
+            .unwrap()
+            .contains("Token budget")
+    );
+    let measured = UsageBudgetPosture::evaluate(None, None, Some(90), Some(100), Some(75), None);
+    assert_eq!(measured.quota_remaining_pct, Some(10));
+    assert_eq!(measured.pressure, QuotaPressure::Critical);
+    let mut switched = envelope.clone();
+    switched.usage_posture = Some(measured);
+    switched.available_harnesses[2].quota_remaining_pct = None;
+    let route = resolve_route_with_failover(
+        Some(&repo_routing),
+        Some(&switched),
+        None,
+        "default",
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(route.usage_posture.quota_remaining_pct, Some(10));
+    assert_eq!(switched.available_harnesses[2].quota_remaining_pct, None);
+    // A steering value with no source never marks the selected harness exhausted.
+    switched.effective_route = Some(route.selected.clone());
+    switched.usage_posture = Some(serde_json::from_str(r#"{"quota_remaining_pct":0}"#).unwrap());
+    let fresh = resolve_route_with_failover(
+        Some(&repo_routing),
+        Some(&switched),
+        None,
+        "default",
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(fresh.selected, route.selected);
+    assert_eq!(fresh.usage_posture.quota_remaining_pct, None);
+    switched.available_harnesses[2].quota_remaining_pct = Some(101);
+    assert!(switched.validate().is_err());
+    switched.available_harnesses[2].quota_remaining_pct = None;
+    switched
+        .available_harnesses
+        .push(switched.available_harnesses[2].clone());
+    assert!(switched.validate().is_err());
     assert_eq!(low_quota_posture.pressure, QuotaPressure::Critical);
     assert_eq!(
         low_quota_posture.steering_action,

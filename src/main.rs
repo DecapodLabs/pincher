@@ -92,6 +92,15 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Discover local harnesses without running agents or reading their credentials.
+    Harnesses {
+        /// Ask installed CLIs about the active login. Only the exit status is used.
+        #[arg(long)]
+        check_login: bool,
+        /// Read one bounded provider report from `agy usage --json` on stdin.
+        #[arg(long)]
+        agy_usage_stdin: bool,
+    },
     /// Show Pincher version, embedded Decapod kernel version, and host protocol.
     Version {
         /// Emit machine-readable JSON metadata instead of a human summary.
@@ -311,6 +320,96 @@ fn main() -> ExitCode {
     }
 }
 
+// Drop all free text and unrelated fields. Different quota windows are
+// independent, so no percentage is inferred for an entire harness.
+fn agy_quota_buckets(input: impl Read) -> Result<Vec<serde_json::Value>> {
+    const LIMIT: u64 = 64 * 1024;
+    let mut bytes = Vec::new();
+    input.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    anyhow::ensure!(bytes.len() <= LIMIT as usize, "usage report exceeds 64 KiB");
+    let report: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| anyhow!("invalid usage report"))?;
+    anyhow::ensure!(
+        report["status"] == "SUCCESS" && report["command"]["name"] == "usage",
+        "expected successful agy usage report"
+    );
+    let groups = report["command"]["data"]["groups"]
+        .as_array()
+        .context("missing usage groups")?;
+    let mut buckets = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for group in groups {
+        for bucket in group["buckets"]
+            .as_array()
+            .context("missing quota buckets")?
+        {
+            let id = bucket["id"].as_str().context("missing bucket ID")?;
+            anyhow::ensure!(
+                (1..=64).contains(&id.len())
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                    && seen.insert(id),
+                "invalid or duplicate bucket ID"
+            );
+            let remaining = &bucket["remaining_fraction"];
+            anyhow::ensure!(
+                remaining.is_null() || remaining.as_f64().is_some_and(|v| (0.0..=1.0).contains(&v)),
+                "invalid quota fraction"
+            );
+            let reset = &bucket["reset_time"];
+            anyhow::ensure!(
+                reset.is_null()
+                    || reset
+                        .as_str()
+                        .is_some_and(|v| chrono::DateTime::parse_from_rfc3339(v).is_ok()),
+                "invalid quota reset"
+            );
+            buckets.push(serde_json::json!({
+                "harness": "antigravity", "id": id, "remaining_fraction": remaining, "reset_time": reset,
+            }));
+        }
+    }
+    anyhow::ensure!(!buckets.is_empty(), "empty usage report");
+    Ok(buckets)
+}
+
+async fn login_status(harness: pincher::CanonicalHarness) -> Option<bool> {
+    use pincher::CanonicalHarness::*;
+    use std::process::Stdio;
+    let args = match harness {
+        Antigravity => &["login", "--status"][..],
+        Claude => &["auth", "status", "--json"][..],
+        Codex => &["login", "status"][..],
+        Pincher => return None,
+    };
+    let mut command = tokio::process::Command::new(harness.executable()?);
+    command
+        .args(args)
+        .current_dir(std::env::temp_dir())
+        .env_clear()
+        .envs(
+            pincher::ALLOWED_SUBPROCESS_ENV_VARS
+                .iter()
+                .filter_map(|key| std::env::var_os(key).map(|value| (*key, value))),
+        )
+        .env("DISABLE_TELEMETRY", "1")
+        .env("DO_NOT_TRACK", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let status = tokio::time::timeout(std::time::Duration::from_secs(8), command.status())
+        .await
+        .ok()?
+        .ok()?;
+    match status.code() {
+        Some(0) => Some(true),
+        Some(1) if harness != Codex => Some(false),
+        _ => None,
+    }
+}
+
 async fn async_main() -> Result<()> {
     fmt()
         .with_env_filter(EnvFilter::from_default_env())
@@ -320,6 +419,29 @@ async fn async_main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Commands::Harnesses {
+            check_login,
+            agy_usage_stdin,
+        } => {
+            let buckets = agy_usage_stdin
+                .then(|| agy_quota_buckets(std::io::stdin()))
+                .transpose()?;
+            let mut signed_in = std::collections::BTreeMap::new();
+            if check_login {
+                for harness in pincher::CanonicalHarness::all() {
+                    signed_in.insert(harness.as_str(), login_status(harness).await);
+                }
+            }
+            println!(
+                "{}",
+                serde_json::json!({
+                    "available_harnesses": pincher::canonical_available_harnesses(),
+                    "signed_in": signed_in,
+                    "quota_buckets": buckets,
+                })
+            );
+            Ok(())
+        }
         Commands::Version { json } => {
             let transports = [
                 GovernanceTransport::NativeLibrary.as_str(),

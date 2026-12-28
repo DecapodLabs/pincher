@@ -7,9 +7,12 @@
 - **Credential Exposure:** Eliminated legacy `session.token` INFO logging and `Debug`/`Serialize` leaks across `src/decapod/{mod,session,agent}.rs`; `SecretString` redacts API keys and bearer tokens across `Debug`, `Display`, events, and sanitized HTTP errors.
 
 ## Authentication
+- `pincher harnesses --check-login` invokes only the installed CLI status commands, with an allowlisted child environment and null standard streams. This opt-in check uses exit status, never exports account identities or credentials, and cannot approve a run. The provider still owns the active CLI login. Use a trusted PATH.
+- `ProviderConfig` clears the old key on changes to provider or endpoint and validates a proposed update before installing it. A new runtime key rotates the configuration revision. Bound calls refuse a changed revision, and the provider HTTP client does not follow redirects.
 - `pincher serve` reads its bearer token exclusively from stdin (`--auth-token-stdin`) and verifies `Authorization: Bearer` in constant time (`constant_time_eq`) on every request, rejecting unauthenticated calls with `401`.
 
 ## Authorization
+- Once the native adapter selects a worker for isolation, it cannot retry under the host actor if the executable disappears.
 - `--allowed-repo` enforces canonical repository allowlisting (`403` on unlisted paths).
 - `validate_actor_principal` (`src/kernel_adapter.rs`) enforces that every mutating and context-resolution request on both `NativeDecapodAdapter` and `ProcessDecapodAdapter` specifies an explicit non-`unknown` actor matching the adapter's authenticated principal (`ACTOR_PRINCIPAL_MISMATCH` on mismatch); `ProcessDecapodAdapter` never overrides child `DECAPOD_AGENT_ID` from unauthenticated labels, strips inherited `DECAPOD_SESSION_PASSWORD`/`DECAPOD_SESSION_TOKEN` when no session password is bound, and rejects competing task custody via Decapod's `TASK_CLAIM_CONFLICT` and `decapod action write` enforcement.
 - `ProcessDecapodAdapter::negotiate_capabilities` fails closed (`PROCESS_KERNEL_INCOMPATIBLE` / `DecapodPortError::Incomplete`) on external `decapod` binaries older than `0.180.0` or missing required RPC capabilities, with zero fallback to `NativeDecapodAdapter`.
@@ -51,7 +54,7 @@ Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, 
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a`
+- Repository signal fingerprint: `a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

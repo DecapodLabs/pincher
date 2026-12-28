@@ -1061,16 +1061,14 @@ impl NativeDecapodAdapter {
 
         // Workaround for Decapod #2236 (v0.178.0): native `workspace.status`
         // reads process-global `DECAPOD_AGENT_ID` via `current_agent_id()`
-        // rather than `LibraryRpcRequest.agent_id`. When an ambient conflicting
-        // `DECAPOD_AGENT_ID` is set and a linked `pincher` worker binary is
-        // available, dispatch `workspace.status` through the actor-isolated
-        // worker subprocess so actor identity cannot bleed across callers.
+        // rather than `LibraryRpcRequest.agent_id`. When actors differ, a
+        // configured worker must run or report a launch error. Falling back
+        // to this process would answer for the wrong actor.
         let env_matches_actor =
             std::env::var("DECAPOD_AGENT_ID").as_deref() == Ok(self.agent_id.as_str());
         if op == "workspace.status"
             && !env_matches_actor
             && let Some(ref worker_bin) = self.worker_binary
-            && worker_bin.exists()
         {
             let mut cmd = Command::new(worker_bin);
             cmd.current_dir(cwd)
@@ -1673,7 +1671,6 @@ impl GovernanceKernel for NativeDecapodAdapter {
         let decapod_report: std::result::Result<decapod_validate::ValidationReport, String> =
             if (!env_matches_actor || ambient_ci)
                 && let Some(ref worker_bin) = self.worker_binary
-                && worker_bin.exists()
             {
                 let active_pw = self.current_session_password();
                 run_linked_validation_worker(
