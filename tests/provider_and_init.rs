@@ -1052,7 +1052,12 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
     let pw_canary = "super_secret_session_pw_99112233";
     let tok_canary = "local_SESSION_TOKEN_CANARY_445566";
 
-    let native = NativeDecapodAdapter::new("actor-audit-2232")
+    let actor = if std::env::var("DECAPOD_AGENT_ID").as_deref() == Ok("actor-audit-2232") {
+        "actor-worker-isolation"
+    } else {
+        "actor-audit-2232"
+    };
+    let native = NativeDecapodAdapter::new(actor)
         .with_session_password(Some(pw_canary.to_string()))
         .with_session_token(Some(tok_canary.to_string()))
         .with_worker_binary(env!("CARGO_BIN_EXE_pincher"));
@@ -1068,8 +1073,8 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
     assert!(native_dbg.contains("[REDACTED]"));
     assert_eq!(native.kernel_version(), decapod_kernel::library_version());
 
-    let proc_adapter = ProcessDecapodAdapter::new("actor-audit-2232")
-        .with_session_password(Some(pw_canary.to_string()));
+    let proc_adapter =
+        ProcessDecapodAdapter::new(actor).with_session_password(Some(pw_canary.to_string()));
     let proc_dbg = format!("{proc_adapter:?}");
     assert!(
         !proc_dbg.contains(pw_canary),
@@ -1078,7 +1083,7 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
     assert!(proc_dbg.contains("[REDACTED]"));
 
     // Verify actor-isolated workspace.status RPC (#2236 workaround) on a real
-    // worktree owned by `actor-audit-2232` regardless of ambient `DECAPOD_AGENT_ID`.
+    // worktree owned by a different actor from the ambient `DECAPOD_AGENT_ID`.
     let repo = init_temp_git_repo_bare_files(false);
     init_local_repository(&native, &repo.path().to_string_lossy(), false).unwrap();
     let add = Command::new("git")
@@ -1095,10 +1100,10 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
     assert!(commit.success());
 
     let task = native
-        .create_and_claim_task(repo.path(), "actor-audit-2232", "audit 2236", "test actor")
+        .create_and_claim_task(repo.path(), actor, "audit 2236", "test actor")
         .unwrap();
     let wt = native
-        .ensure_isolated_worktree(repo.path(), "actor-audit-2232", &task.task_id, "audit-2236")
+        .ensure_isolated_worktree(repo.path(), actor, &task.task_id, "audit-2236")
         .unwrap();
 
     let status_resp = native
@@ -1110,6 +1115,40 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
             .and_then(|v| v.as_bool()),
         Some(true),
         "expected actor-isolated workspace.status can_work=true even without matching ambient DECAPOD_AGENT_ID, got: {status_resp}"
+    );
+
+    // If the selected worker disappears, neither operation may use the host actor.
+    let worker = tempfile::NamedTempFile::new().unwrap();
+    let missing = native.with_worker_binary(worker.path());
+    worker.close().unwrap();
+    let error = missing
+        .execute_rpc(&wt.worktree_path, "workspace.status", serde_json::json!({}))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("failed to spawn actor-isolated workspace.status worker")
+    );
+    let failed = missing
+        .checkpoint_and_validate(
+            repo.path(),
+            &wt.worktree_path,
+            actor,
+            &task.task_id,
+            "missing worker",
+            "check isolated worker failure",
+            false,
+        )
+        .unwrap();
+    assert!(!failed.validation.passed);
+    assert!(!failed.proof.verified);
+    assert!(failed.validation.kernel_receipt_sha256.is_none());
+    assert!(
+        failed
+            .validation
+            .failures
+            .iter()
+            .any(|failure| failure.contains("failed to spawn linked validation worker"))
     );
 }
 

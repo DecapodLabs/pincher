@@ -134,6 +134,11 @@
       "statement": "Local discovery cannot invent quota or redirect a bound run, and provider updates retain no credential across provider or endpoint changes.",
       "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
       "status": "open"
+    },
+    "worker-launch": {
+      "statement": "An unavailable selected worker reports a launch failure on isolated status and validation.",
+      "falsifier": "A missing selected worker yields status or a verified validation receipt from the host actor.",
+      "status": "open"
     }
   },
   "checkpoints": [
@@ -146,6 +151,11 @@
       "id": "capacity-2",
       "summary": "Reconcile reflection with reviewed capacity contracts",
       "input_digest": "sha256:d2be354435147e59c620af3becf1c5db819047df13388dafb88106cda255510d"
+    },
+    {
+      "id": "capacity-4",
+      "summary": "Propagate configured worker failures during actor-isolated status and validation",
+      "input_digest": "sha256:fd8d2a4e801bd1037c16cab81864b6a897ff83858a430e22d9e6ee507dc79996"
     }
   ],
   "intents": {
@@ -256,34 +266,34 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed provider selection and profile precedence, update atomicity, revision checks and scoped quota handling against the accepted runtime.",
-          "reviewed_code_fingerprint": "17b602aa5ebf873ae6c78facb80c22214c982fe7af187cfe79512db0c61aa328",
-          "reviewed_diff_fingerprint": "014da0f6254b69bcb03d07b65a99c9fe6e6f91447acce8bdf90387b0d3a9fa01",
-          "spec_material_hash": "3094b9999310bdaa7d28c2355f17e6db554256e653780d34859e621f39a039a2"
+          "reason": "Reviewed provider selection and profile precedence, update atomicity, revision checks and scoped quota handling against the accepted runtime. Checked native worker selection against the actor and CI dispatch conditions.",
+          "reviewed_code_fingerprint": "a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b",
+          "reviewed_diff_fingerprint": "efd6069365be82c3eb12e4a6474e384d938b2c91ed120a6354b7defbba6b4752",
+          "spec_material_hash": "517ce863c595efb0e315f1998f6e3576ba9f13e4402ce622a26dcde41f833b61"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed the harnesses CLI and GET routing response against executable discovery, explicit sign-in status, provider-reported windows and unsupported telemetry.",
-          "reviewed_code_fingerprint": "17b602aa5ebf873ae6c78facb80c22214c982fe7af187cfe79512db0c61aa328",
-          "reviewed_diff_fingerprint": "014da0f6254b69bcb03d07b65a99c9fe6e6f91447acce8bdf90387b0d3a9fa01",
-          "spec_material_hash": "e1acf2dff1d3f50aa5e4bfb909184f0fbfc3ff8e99a54683c032876c63c0b139"
+          "reason": "Reviewed the harnesses CLI and GET routing response against executable discovery, explicit sign-in status, provider-reported windows and unsupported telemetry. Compared status launch errors and failed validation receipts against #89.",
+          "reviewed_code_fingerprint": "a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b",
+          "reviewed_diff_fingerprint": "efd6069365be82c3eb12e4a6474e384d938b2c91ed120a6354b7defbba6b4752",
+          "spec_material_hash": "708299c9548f13d76b1f32e41d6d4e301fdb2261b10fa1ac04cf1ae91c5db75f"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Checked all eight workflow, release and build inputs against the accepted dependency update. Confirmed the required commands and executions are unchanged.",
-          "reviewed_code_fingerprint": "17b602aa5ebf873ae6c78facb80c22214c982fe7af187cfe79512db0c61aa328",
-          "reviewed_diff_fingerprint": "014da0f6254b69bcb03d07b65a99c9fe6e6f91447acce8bdf90387b0d3a9fa01",
+          "reviewed_code_fingerprint": "a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b",
+          "reviewed_diff_fingerprint": "efd6069365be82c3eb12e4a6474e384d938b2c91ed120a6354b7defbba6b4752",
           "spec_material_hash": "e12e40e5c254536f68fdf7eb30c75b797a9cefb433f5ba353fdf4fbb3edb81ac"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed login check isolation, status-only reporting and the limits of source identity across provider updates. CLI status is never an account grant.",
-          "reviewed_code_fingerprint": "17b602aa5ebf873ae6c78facb80c22214c982fe7af187cfe79512db0c61aa328",
-          "reviewed_diff_fingerprint": "014da0f6254b69bcb03d07b65a99c9fe6e6f91447acce8bdf90387b0d3a9fa01",
-          "spec_material_hash": "b56c8bde5e09839e305d8f87d04beaa5ccd866291373ad4c5bec9158aa465899"
+          "reason": "Reviewed login check isolation, status-only reporting and the limits of source identity across provider updates. CLI status is never an account grant. Verified isolation cannot fall through to the host actor after a worker launch error.",
+          "reviewed_code_fingerprint": "a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b",
+          "reviewed_diff_fingerprint": "efd6069365be82c3eb12e4a6474e384d938b2c91ed120a6354b7defbba6b4752",
+          "spec_material_hash": "370ae7795a918d3c94c733bee500fb71b3b77fba0c329387521c49f35e8aecc8"
         }
       ],
       "state": "APPROVED",
@@ -294,13 +304,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798423980Z"
+      "updated_at": "1798430080Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:2e34e273224d42c8f3cfab3ffc8e8e2b20c0fbc6bfe4ff84f545d4875504e68c",
+      "artifact_hash": "sha256:8f059647b2f47bec02b0154a9d6b98eafbc69a3ec7b6b23d8a62961bcc0e1b74",
       "checks": [
         {
           "name": "whitespace",
@@ -328,10 +338,17 @@
             "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MAX6FQV344ZC214QY0G9Z43Q",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MAX6FQV344ZC214QY0G9Z43Q": {
@@ -359,6 +376,28 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "validation",
+                "command": "git diff --check",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "src/orchestration.rs",
+                  "src/provider.rs",
+                  "src/main.rs",
+                  "tests/orchestration_routing_51.rs",
+                  "tests/provider_and_init.rs",
+                  "src/kernel_adapter.rs",
+                  "Pincher #89. Accepted tests passed, then validation reported a missing actor while the build target was absent. Removed both file probes and covered normal status and missing-worker status and validation in a real worktree fixture. The native parity test covers successful isolated validation."
+                ],
+                "proof_refs": [
+                  "whitespace"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
@@ -370,11 +409,13 @@
       ],
       "destination": "pull request",
       "evidence": [
-        "Continue 1ebf946 on a new task after original reflection custody changed. Verified legacy steering remains a budget and incoming ambiguous values cannot authorize provider quota. Real agy usage JSON supplied multiple windows. The CLI tests cover missing executables, malformed reports and no credential output. Provider tests exercise local profile priority and atomic replacement."
+        "Continue 1ebf946 on a new task after original reflection custody changed. Verified legacy steering remains a budget and incoming ambiguous values cannot authorize provider quota. Real agy usage JSON supplied multiple windows. The CLI tests cover missing executables, malformed reports and no credential output. Provider tests exercise local profile priority and atomic replacement.",
+        "Pincher #89. Accepted tests passed, then validation reported a missing actor while the build target was absent. Removed both file probes and covered normal status and missing-worker status and validation in a real worktree fixture. The native parity test covers successful isolated validation."
       ],
       "inspected_files": [],
       "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
       "modified_files": [
+        "src/kernel_adapter.rs",
         "src/main.rs",
         "src/orchestration.rs",
         "src/provider.rs",
