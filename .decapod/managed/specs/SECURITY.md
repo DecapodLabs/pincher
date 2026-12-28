@@ -7,6 +7,8 @@
 - **Credential Exposure:** Eliminated legacy `session.token` INFO logging and `Debug`/`Serialize` leaks across `src/decapod/{mod,session,agent}.rs`; `SecretString` redacts API keys and bearer tokens across `Debug`, `Display`, events, and sanitized HTTP errors.
 
 ## Authentication
+- `pincher harnesses --check-login` invokes only the installed CLI status commands, with an allowlisted child environment and null standard streams. This opt-in check uses exit status, never exports account identities or credentials, and cannot approve a run. The provider still owns the active CLI login. Use a trusted PATH.
+- `ProviderConfig` clears the old key on changes to provider or endpoint and validates a proposed update before installing it. A new runtime key rotates the configuration revision. Bound calls refuse a changed revision, and the provider HTTP client does not follow redirects.
 - `pincher serve` reads its bearer token exclusively from stdin (`--auth-token-stdin`) and verifies `Authorization: Bearer` in constant time (`constant_time_eq`) on every request, rejecting unauthenticated calls with `401`.
 
 ## Authorization
@@ -51,7 +53,7 @@ Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, 
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a`
+- Repository signal fingerprint: `17b602aa5ebf873ae6c78facb80c22214c982fe7af187cfe79512db0c61aa328`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

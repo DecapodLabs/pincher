@@ -252,6 +252,9 @@ impl ProviderConfig {
         hasher.update(self.reasoning_effort.as_deref().unwrap_or("").as_bytes());
         hasher.update(b"|");
         hasher.update(self.egress_scope.as_str().as_bytes());
+        // Bind the selected profile or runtime generation, never key bytes.
+        hasher.update(b"|");
+        hasher.update(self.key_source.as_bytes());
         let hex = format!("{:x}", hasher.finalize());
         format!("cfg_{}", &hex[..16])
     }
@@ -278,6 +281,29 @@ impl ProviderConfig {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+
+        let selected = std::env::var("PINCHER_PROVIDER")
+            .ok()
+            .map(|p| p.trim().to_ascii_lowercase())
+            .filter(|p| !p.is_empty());
+        let permits = |name: &str| {
+            selected
+                .as_deref()
+                .is_none_or(|s| s.eq_ignore_ascii_case(name))
+        };
+
+        // Explicit account profiles must not silently fall back to another
+        // configured account when missing, invalid or for a different provider.
+        if std::env::var_os("PINCHER_PROVIDER_CONFIG").is_some_and(|s| !s.is_empty()) {
+            let path = std::env::var("PINCHER_PROVIDER_CONFIG").ok()?;
+            if !Path::new(path.trim()).is_absolute()
+                || std::env::var_os("PINCHER_PROVIDER_URL").is_some_and(|s| !s.is_empty())
+            {
+                return None;
+            }
+            let profile = Self::load_user_config().ok()??;
+            return permits(profile.provider_name.as_str()).then_some(profile);
+        }
 
         // 1. Explicit PINCHER_PROVIDER_URL (+ optional PINCHER_API_KEY + PINCHER_MODEL).
         if let Ok(url) = std::env::var("PINCHER_PROVIDER_URL") {
@@ -315,18 +341,37 @@ impl ProviderConfig {
             }
         }
 
-        // 2. NVIDIA_API_KEY -> NVIDIA NIM endpoint.
-        if let Ok(key) = std::env::var("NVIDIA_API_KEY") {
-            let trimmed = key.trim().to_string();
-            if !trimmed.is_empty() {
+        // One ordered list of supported environment profiles.
+        for (name, key, endpoint, model) in [
+            (
+                "nvidia",
+                "NVIDIA_API_KEY",
+                "https://integrate.api.nvidia.com/v1",
+                "mistralai/mistral-large-4-1t-a52b",
+            ),
+            (
+                "openai",
+                "OPENAI_API_KEY",
+                "https://api.openai.com/v1",
+                "gpt-4.1",
+            ),
+            (
+                "openrouter",
+                "OPENROUTER_API_KEY",
+                "https://openrouter.ai/api/v1",
+                "anthropic/claude-sonnet-4",
+            ),
+        ] {
+            if permits(name)
+                && let Ok(value) = std::env::var(key)
+                && !value.trim().is_empty()
+            {
                 return Some(Self {
-                    provider_name: "nvidia".to_string(),
-                    base_url: "https://integrate.api.nvidia.com/v1".to_string(),
-                    model: model_override
-                        .clone()
-                        .unwrap_or_else(|| "mistralai/mistral-large-4-1t-a52b".to_string()),
-                    api_key: Some(SecretString::new(trimmed)),
-                    key_source: "env:NVIDIA_API_KEY".to_string(),
+                    provider_name: name.into(),
+                    base_url: endpoint.into(),
+                    model: model_override.unwrap_or_else(|| model.into()),
+                    api_key: Some(SecretString::new(value.trim())),
+                    key_source: format!("env:{key}"),
                     timeout_secs: 90,
                     stream: true,
                     reasoning_effort: reasoning_override,
@@ -335,50 +380,7 @@ impl ProviderConfig {
             }
         }
 
-        // 3. OPENAI_API_KEY -> OpenAI endpoint.
-        if let Ok(key) = std::env::var("OPENAI_API_KEY") {
-            let trimmed = key.trim().to_string();
-            if !trimmed.is_empty() {
-                return Some(Self {
-                    provider_name: "openai".to_string(),
-                    base_url: "https://api.openai.com/v1".to_string(),
-                    model: model_override
-                        .clone()
-                        .unwrap_or_else(|| "gpt-4.1".to_string()),
-                    api_key: Some(SecretString::new(trimmed)),
-                    key_source: "env:OPENAI_API_KEY".to_string(),
-                    timeout_secs: 90,
-                    stream: true,
-                    reasoning_effort: reasoning_override,
-                    egress_scope: EgressScope::Hosted,
-                });
-            }
-        }
-
-        // 4. OPENROUTER_API_KEY -> OpenRouter endpoint.
-        if let Ok(key) = std::env::var("OPENROUTER_API_KEY") {
-            let trimmed = key.trim().to_string();
-            if !trimmed.is_empty() {
-                return Some(Self {
-                    provider_name: "openrouter".to_string(),
-                    base_url: "https://openrouter.ai/api/v1".to_string(),
-                    model: model_override
-                        .clone()
-                        .unwrap_or_else(|| "anthropic/claude-sonnet-4".to_string()),
-                    api_key: Some(SecretString::new(trimmed)),
-                    key_source: "env:OPENROUTER_API_KEY".to_string(),
-                    timeout_secs: 90,
-                    stream: true,
-                    reasoning_effort: reasoning_override,
-                    egress_scope: EgressScope::Hosted,
-                });
-            }
-        }
-
-        // 5. Local Ollama fallback ONLY when explicitly requested.
-        if let Ok(provider) = std::env::var("PINCHER_PROVIDER")
-            && provider.trim().eq_ignore_ascii_case("ollama")
-        {
+        if selected.as_deref() == Some("ollama") {
             return Some(Self {
                 provider_name: "ollama".to_string(),
                 base_url: "http://127.0.0.1:11434/v1".to_string(),
@@ -392,8 +394,11 @@ impl ProviderConfig {
             });
         }
 
-        // 6. Optional persisted user config (~/.config/pincher/provider.json).
-        Self::load_user_config().ok().flatten()
+        // Optional persisted user config (~/.config/pincher/provider.json).
+        Self::load_user_config()
+            .ok()
+            .flatten()
+            .filter(|p| permits(&p.provider_name))
     }
 
     pub fn user_config_path() -> Option<PathBuf> {
@@ -437,7 +442,10 @@ impl ProviderConfig {
                 .api_key
                 .filter(|k| !k.trim().is_empty())
                 .map(SecretString::new),
-            key_source: "user_config".to_string(),
+            key_source: format!(
+                "user_config:{}",
+                &format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()))[..16]
+            ),
             timeout_secs: 90,
             stream: true,
             reasoning_effort: persisted.reasoning_effort,
@@ -488,6 +496,14 @@ impl ProviderConfig {
     }
 
     pub fn apply_update(&mut self, update: ProviderUpdateRequest) -> Result<()> {
+        let mut next = self.clone();
+        next.apply_candidate(update)?;
+        *self = next;
+        Ok(())
+    }
+
+    fn apply_candidate(&mut self, update: ProviderUpdateRequest) -> Result<()> {
+        let original = (self.provider_name.clone(), self.base_url.clone());
         if let Some(name) = update.provider_name
             && !name.trim().is_empty()
         {
@@ -513,11 +529,15 @@ impl ProviderConfig {
         {
             self.model = model.trim().to_string();
         }
+        if original.0 != self.provider_name || original.1 != self.base_url {
+            self.api_key = None;
+            self.key_source = "none".into();
+        }
         if let Some(key) = update.api_key
             && !key.trim().is_empty()
         {
             self.api_key = Some(SecretString::new(key.trim().to_string()));
-            self.key_source = "runtime_session".to_string();
+            self.key_source = format!("runtime_session:{}", ulid::Ulid::new());
         }
         if let Some(effort) = update.reasoning_effort {
             let trimmed = effort.trim();
@@ -984,6 +1004,7 @@ pub struct OpenAiCompatibleProvider {
 impl OpenAiCompatibleProvider {
     pub fn new(config: ProviderConfig) -> Result<Self> {
         let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(config.timeout_secs))
             .connect_timeout(Duration::from_secs(15))
             .build()
@@ -1610,11 +1631,13 @@ impl ModelProvider for OpenAiCompatibleProvider {
             // 1. Enforce run-bound inference binding: NEVER silently switch an
             //    active run's provider or egress scope!
             if let Some(ref bound) = options.binding {
-                if bound.provider != cfg.provider_name {
+                if bound.provider != cfg.provider_name
+                    || bound.config_revision != cfg.config_revision()
+                {
                     return Err(ProviderCallError::new(
                         ProviderErrorKind::CapabilityMismatch,
                         format!(
-                            "RUN_BINDING_MISMATCH: active run is bound to provider `{}` (rev {}), refusing silent switch to `{}`",
+                            "RUN_BINDING_MISMATCH: active run is bound to provider `{}` (rev {}), refusing changed configuration for `{}`",
                             bound.provider, bound.config_revision, cfg.provider_name
                         ),
                     )

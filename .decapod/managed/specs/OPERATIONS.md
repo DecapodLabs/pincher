@@ -18,6 +18,8 @@
 - Prompt admission and local Decapod custody checks complete locally in-process; model requests enforce explicit HTTP timeouts and cooperative cancellation; tool commands enforce bounded timeouts and output caps.
 
 ## Monitoring
+- Run `pincher harnesses` for passive executable discovery. Only use `--check-login` with trusted local commands. Provider usage import is an explicit stdin operation with no background refresh. Preserve unknown status when a provider has no supported report.
+- The 0.6.7 Cargo manifest and lockfile use Decapod 0.205.0. The reviewed source inventory includes both files plus release configuration, workflow definitions and dependency update scripts. Recheck that inventory after each dependency or release bump. The required local commands remain formatting, Clippy and the Rust tests.
 - `pincher probe --repo <path> [--transport native|process] [--expected-kernel-range <semver>]` (`src/main.rs`, `ControlPlaneProbeReport` in `src/decapod/control_plane.rs`) performs strictly read-only repository discovery (`discover_project_library`) and compatibility negotiation (`negotiate_library_compatibility` / `interop.manifest`), emitting JSON `AdapterProvenance` (`transport`, `pincher_version`, `decapod_kernel_version`, `interop_profile_version`, `provider_kind`) and exiting non-zero on incompatible kernel ranges without mutating the repository.
 - `GET /v1/health` reports runtime version, embedded Decapod kernel version, protocol (`pincher.host.v1`), active transport (`native-library` | `process-cli-rpc`), and non-secret provider readiness.
 - Structured `pincher.host.v1` SSE/JSONL events track every state transition, denied action, validation check, and proof receipt.
@@ -62,7 +64,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `0f8668334e2029d570a031daf9c649c66d55b0f7a91e5b5b8dc7cb0f4c2c225a`
+- Repository signal fingerprint: `17b602aa5ebf873ae6c78facb80c22214c982fe7af187cfe79512db0c61aa328`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

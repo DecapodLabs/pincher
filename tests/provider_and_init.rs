@@ -82,6 +82,94 @@ fn native_kernel_with_worker(agent_id: &str) -> Arc<NativeDecapodAdapter> {
 }
 
 #[tokio::test]
+async fn explicit_profile_wins_over_ambient_provider_keys() {
+    // Child environments keep the rest of the suite independent of this selection.
+    const PROBE: &str = "PINCHER_TEST_EXPECTED_PROVIDER";
+    if let Ok(expected) = std::env::var(PROBE) {
+        let got = ProviderConfig::from_env()
+            .map(|c| c.provider_name)
+            .unwrap_or_default();
+        assert_eq!(got, expected);
+        return;
+    }
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("profile.json");
+    let check = |expected: &str, profile: bool, provider: &str| {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "explicit_profile_wins_over_ambient_provider_keys",
+            ])
+            .env_clear()
+            .env(PROBE, expected)
+            .env("HOME", dir.path())
+            .env("PINCHER_PROVIDER", provider)
+            .env("NVIDIA_API_KEY", "synthetic-only");
+        if profile {
+            command.env("PINCHER_PROVIDER_CONFIG", &path);
+        }
+        assert!(command.status().unwrap().success());
+    };
+    check("ollama", false, "ollama");
+    check("", true, "");
+    fs::write(
+        &path,
+        r#"{"provider_name":"ollama","base_url":"http://localhost:11434/v1","model":"local"}"#,
+    )
+    .unwrap();
+    check("ollama", true, "");
+    check("", true, "nvidia");
+}
+
+#[tokio::test]
+async fn account_changes_are_atomic_and_revoke_previous_run_binding() {
+    let live = OpenAiCompatibleProvider::unconfigured().unwrap();
+    let change = || ProviderUpdateRequest {
+        provider_name: Some("custom".into()),
+        base_url: Some("https://example.invalid/v1".into()),
+        api_key: Some("synthetic-only".into()),
+        ..Default::default()
+    };
+    let status = live.update_config(change()).unwrap();
+    assert!(status.configured);
+    assert!(
+        live.update_config(ProviderUpdateRequest {
+            egress_scope: Some(EgressScope::LocalOnly),
+            model: Some("rejected".into()),
+            ..Default::default()
+        })
+        .is_err()
+    );
+    assert_eq!(live.status(), status);
+    let binding = live.snapshot_config().inference_binding();
+    let after = live.update_config(change()).unwrap();
+    assert_ne!(status.config_revision, after.config_revision);
+    let result = live
+        .complete_with_options(
+            &[],
+            &[],
+            &AtomicBool::new(false),
+            None,
+            &CompletionOptions {
+                binding: Some(binding),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(result.to_string().contains("RUN_BINDING_MISMATCH"));
+    let switched = live
+        .update_config(ProviderUpdateRequest {
+            base_url: Some("https://other.invalid/v1".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(!switched.configured);
+    assert!(live.snapshot_config().api_key.is_none());
+}
+
+#[tokio::test]
 async fn openai_compatible_catalog_pagination_dedup_and_error_handling() {
     async fn handle_models(
         axum::extract::Query(params): axum::extract::Query<

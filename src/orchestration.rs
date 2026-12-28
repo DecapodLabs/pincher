@@ -86,6 +86,33 @@ impl CanonicalHarness {
     pub const fn all() -> [Self; 4] {
         [Self::Antigravity, Self::Claude, Self::Codex, Self::Pincher]
     }
+
+    /// Locate an external CLI without starting it, reading credentials or
+    /// treating a relative PATH entry as an installed program.
+    pub fn executable(self) -> Option<std::path::PathBuf> {
+        let name = match self {
+            Self::Antigravity => "agy",
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Pincher => return None,
+        };
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+            .find(|path| {
+                let Ok(meta) = path.metadata() else {
+                    return false;
+                };
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if meta.permissions().mode() & 0o111 == 0 {
+                        return false;
+                    }
+                }
+                meta.is_file()
+            })
+    }
 }
 
 pub fn is_canonical_harness(id: &str) -> bool {
@@ -95,17 +122,20 @@ pub fn is_canonical_harness(id: &str) -> bool {
 pub fn canonical_available_harnesses() -> Vec<AvailableHarness> {
     CanonicalHarness::all()
         .into_iter()
-        .map(|h| AvailableHarness {
-            id: h.as_str().to_string(),
-            label: h.label().to_string(),
-            models: h
-                .default_models()
-                .iter()
-                .map(|m| (*m).to_string())
-                .collect(),
-            available: true,
-            unavailable_reason: None,
-            quota_remaining_pct: None,
+        .map(|h| {
+            let available = h == CanonicalHarness::Pincher || h.executable().is_some();
+            AvailableHarness {
+                id: h.as_str().to_string(),
+                label: h.label().to_string(),
+                models: h
+                    .default_models()
+                    .iter()
+                    .map(|m| (*m).to_string())
+                    .collect(),
+                available,
+                unavailable_reason: (!available).then(|| "CLI not found on PATH".into()),
+                quota_remaining_pct: None,
+            }
         })
         .collect()
 }
@@ -375,7 +405,7 @@ pub struct AvailableHarness {
     pub label: String,
     #[serde(default)]
     pub models: Vec<String>,
-    #[serde(default = "default_true_bool")]
+    #[serde(default)]
     pub available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
@@ -461,6 +491,8 @@ pub struct UsageBudgetPosture {
     pub total_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_budget: Option<u64>,
+    /// Legacy SDK and wire name for remaining steering budget. Only
+    /// AvailableHarness carries the provider's reported percentage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_remaining_pct: Option<u8>,
     #[serde(default)]
@@ -490,21 +522,23 @@ impl UsageBudgetPosture {
         let derived_pct = match (computed_total, token_budget) {
             (Some(used), Some(budget)) if budget > 0 => {
                 let remaining = budget.saturating_sub(used);
-                let pct = remaining.saturating_mul(100) / budget;
-                Some(pct.min(100) as u8)
+                Some((u128::from(remaining) * 100 / u128::from(budget)) as u8)
             }
             _ => None,
         };
-        let remaining_pct = match (
-            explicit_quota_remaining_pct.map(|p| p.min(100)),
-            derived_pct,
-        ) {
+        let quota_remaining_pct = explicit_quota_remaining_pct.filter(|p| *p <= 100);
+        let remaining_pct = match (quota_remaining_pct, derived_pct) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (Some(a), None) => Some(a),
             (None, Some(b)) => Some(b),
             (None, None) => None,
         };
 
+        let limit = if derived_pct.is_some() && remaining_pct == derived_pct {
+            "Token budget"
+        } else {
+            "Steering budget"
+        };
         let (pressure, steering_action, handoff_target, note) = match remaining_pct {
             None => (
                 QuotaPressure::Unknown,
@@ -515,11 +549,12 @@ impl UsageBudgetPosture {
             Some(0) => {
                 let note = match &next_fallback_route {
                     Some(target) => format!(
-                        "Quota exhausted (0% remaining); wrap up immediately and hand off to {}/{}.",
+                        "{limit} exhausted (0% remaining). Wrap up immediately and hand off to {}/{}.",
                         target.harness, target.model
                     ),
-                    None => "Quota exhausted (0% remaining); wrap up cleanly and report state."
-                        .to_string(),
+                    None => format!(
+                        "{limit} exhausted (0% remaining). Wrap up cleanly and report state."
+                    ),
                 };
                 (
                     QuotaPressure::Exhausted,
@@ -531,13 +566,13 @@ impl UsageBudgetPosture {
             Some(1..=15) => {
                 let note = match &next_fallback_route {
                     Some(target) => format!(
-                        "Quota nearly exhausted ({}% remaining); checkpoint cleanly and hand off to {}/{}.",
+                        "{limit} nearly exhausted ({}% remaining). Checkpoint and hand off to {}/{}.",
                         remaining_pct.unwrap_or(0),
                         target.harness,
                         target.model
                     ),
                     None => format!(
-                        "Quota nearly exhausted ({}% remaining); wrap up current unit cleanly.",
+                        "{limit} nearly exhausted ({}% remaining). Wrap up the current unit.",
                         remaining_pct.unwrap_or(0)
                     ),
                 };
@@ -553,7 +588,7 @@ impl UsageBudgetPosture {
                 BudgetSteeringAction::StatusCheck,
                 next_fallback_route,
                 Some(format!(
-                    "Quota below 30% ({}% remaining); keep status concise and prepare handoff if needed.",
+                    "{limit} at {}% remaining. Prepare handoff if needed.",
                     remaining_pct.unwrap_or(0)
                 )),
             ),
@@ -629,11 +664,29 @@ impl OrchestrationEnvelope {
         for route in &self.fallback_chain {
             route.validate()?;
         }
+        if self
+            .usage_posture
+            .as_ref()
+            .and_then(|p| p.quota_remaining_pct)
+            .is_some_and(|p| p > 100)
+        {
+            return Err(RoutingConfigError::InvalidEnvelope(
+                "invalid steering percentage".into(),
+            ));
+        }
+        let mut seen = BTreeSet::new();
         for harness in &self.available_harnesses {
             if !is_canonical_harness(&harness.id) {
                 return Err(RoutingConfigError::UnsupportedHarness {
                     harness: harness.id.clone(),
                 });
+            }
+            if !seen.insert(harness.id.trim().to_ascii_lowercase())
+                || harness.quota_remaining_pct.is_some_and(|pct| pct > 100)
+            {
+                return Err(RoutingConfigError::InvalidEnvelope(
+                    "duplicate harness or invalid provider quota".into(),
+                ));
             }
         }
         Ok(())
@@ -684,7 +737,7 @@ impl OrchestrationEnvelope {
             let status = if h.available {
                 match h.quota_remaining_pct {
                     Some(pct) => format!("available ({pct}% quota remaining)"),
-                    None => "available".to_string(),
+                    None => "available (quota unknown)".to_string(),
                 }
             } else {
                 format!(
@@ -709,7 +762,7 @@ impl OrchestrationEnvelope {
                 resolved.usage_posture.steering_action.as_str()
             ));
             if let Some(pct) = resolved.usage_posture.quota_remaining_pct {
-                out.push_str(&format!(" quota_remaining={pct}%"));
+                out.push_str(&format!(" budget_remaining={pct}%"));
             }
             if let Some(ref target) = resolved.usage_posture.handoff_target {
                 out.push_str(&format!(
@@ -915,9 +968,15 @@ pub fn resolve_route_with_failover(
         .map(|e| e.available_harnesses.as_slice())
         .unwrap_or(&[]);
 
+    let existing_usage = envelope.and_then(|e| e.usage_posture.as_ref());
+    // A previous steering percentage may describe the local token budget
+    // or a different provider. Only matching harness evidence gates a route.
+    let check = |route: &HarnessRoute| {
+        check_route_availability(route, available_harnesses, unavailable_harnesses)
+    };
     let mut failover_attempts = Vec::new();
     for (idx, (tier, candidate)) in candidates.iter().enumerate() {
-        match check_route_availability(candidate, available_harnesses, unavailable_harnesses) {
+        match check(candidate) {
             Ok(harness_quota_pct) => {
                 let remaining_fallback_chain: Vec<HarnessRoute> = candidates[idx + 1..]
                     .iter()
@@ -925,22 +984,15 @@ pub fn resolve_route_with_failover(
                     .collect();
                 let next_available_fallback = remaining_fallback_chain
                     .iter()
-                    .find(|r| {
-                        check_route_availability(r, available_harnesses, unavailable_harnesses)
-                            .is_ok()
-                    })
+                    .find(|r| check(r).is_ok())
                     .cloned();
 
-                let existing_usage = envelope.and_then(|e| e.usage_posture.as_ref());
-                let quota_pct = existing_usage
-                    .and_then(|u| u.quota_remaining_pct)
-                    .or(harness_quota_pct);
                 let usage_posture = UsageBudgetPosture::evaluate(
                     existing_usage.and_then(|u| u.input_tokens),
                     existing_usage.and_then(|u| u.output_tokens),
                     existing_usage.and_then(|u| u.total_tokens),
                     existing_usage.and_then(|u| u.token_budget),
-                    quota_pct,
+                    harness_quota_pct,
                     next_available_fallback,
                 );
 
