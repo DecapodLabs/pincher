@@ -156,6 +156,11 @@
       "id": "capacity-4",
       "summary": "Propagate configured worker failures during actor-isolated status and validation",
       "input_digest": "sha256:fd8d2a4e801bd1037c16cab81864b6a897ff83858a430e22d9e6ee507dc79996"
+    },
+    {
+      "id": "capacity-5",
+      "summary": "Reconcile reflection with worker launch and routing contracts",
+      "input_digest": "sha256:2b3bd5195a48ea7f7da074e4dd5319021d60098fc16b456b6a4295af72982f4a"
     }
   ],
   "intents": {
@@ -251,6 +256,37 @@
             "resolved_ids": [],
             "submission_id": "capacity-review-2",
             "touched_paths": [
+              "src/main.rs",
+              "src/orchestration.rs",
+              "src/provider.rs",
+              "tests/orchestration_routing_51.rs",
+              "tests/provider_and_init.rs"
+            ]
+          },
+          {
+            "evidence": [],
+            "input_digest": "sha256:cea73a455be2969116a50e42dfcb6e418d4d89b409f634068004eec48a8f6af8",
+            "outcome": {
+              "challenge": null,
+              "completion_proven": false,
+              "context_digest": "sha256:ec6e0179f28fc85c47eafd4eb9d834f1f1d249c69e59581ab178a0354f270899",
+              "disposition": "proceed",
+              "execution_blocked": false,
+              "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
+              "progress": "stagnant",
+              "reason": "no_outstanding_reflective_gap",
+              "remaining_rounds": 0,
+              "round": 3,
+              "schema_version": "decapod.reflection.v1",
+              "terminal": false,
+              "token": "sha256:d1227754e4ba0796afe983df3e49e27f5e64aa34c1dffff277b170f37e9d6bc0"
+            },
+            "pending_ids": [],
+            "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+            "resolved_ids": [],
+            "submission_id": "capacity-review-5",
+            "touched_paths": [
+              "src/kernel_adapter.rs",
               "src/main.rs",
               "src/orchestration.rs",
               "src/provider.rs",
