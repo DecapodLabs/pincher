@@ -937,14 +937,7 @@ async fn subprocess_env_allowlist_sets_no_telemetry_and_blocks_provider_secrets(
     );
 }
 
-#[tokio::test]
-async fn validation_repair_loop_halts_cleanly_on_repeated_no_progress() {
-    let repo = init_temp_git_repo_bare_files(true);
-    let cache = TempDir::new().unwrap();
-    let kernel = native_kernel_with_worker("pincher-noprogress-test");
-
-    // Pre-initialize repo with a failing proof command in `.decapod/config.toml`.
-    init_local_repository(kernel.as_ref(), &repo.path().to_string_lossy(), false).unwrap();
+fn configure_failing_proof(repo: &TempDir) {
     let cfg_path = repo.path().join(".decapod/config.toml");
     let raw_cfg = fs::read_to_string(&cfg_path).unwrap();
     let mut doc: toml::Value = raw_cfg.parse().unwrap();
@@ -967,6 +960,17 @@ async fn validation_repair_loop_halts_cleanly_on_repeated_no_progress() {
         toml::Value::Array(vec![toml::Value::Table(cmd_def)]),
     );
     fs::write(&cfg_path, toml::to_string_pretty(&doc).unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn validation_repair_loop_halts_cleanly_on_repeated_no_progress() {
+    let repo = init_temp_git_repo_bare_files(true);
+    let cache = TempDir::new().unwrap();
+    let kernel = native_kernel_with_worker("pincher-noprogress-test");
+
+    // Pre-initialize repo with a failing proof command in `.decapod/config.toml`.
+    init_local_repository(kernel.as_ref(), &repo.path().to_string_lossy(), false).unwrap();
+    configure_failing_proof(&repo);
     let add = Command::new("git")
         .current_dir(repo.path())
         .args(["add", "-A"])
@@ -1052,11 +1056,30 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
     let pw_canary = "super_secret_session_pw_99112233";
     let tok_canary = "local_SESSION_TOKEN_CANARY_445566";
 
-    let actor = if std::env::var("DECAPOD_AGENT_ID").as_deref() == Ok("actor-audit-2232") {
-        "actor-worker-isolation"
-    } else {
-        "actor-audit-2232"
-    };
+    const PROBE: &str = "PINCHER_WORKER_PROBE";
+    let actor = "actor-audit-2232";
+    if std::env::var_os(PROBE).is_none() {
+        for ambient in [None, Some("other-host"), Some(actor)] {
+            let home = TempDir::new().unwrap();
+            let mut child = Command::new(std::env::current_exe().unwrap());
+            child.env_clear()
+                .env("HOME", home.path())
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .env(PROBE, "1")
+                .args(["--exact", "kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_actor"]);
+            if let Some(host) = ambient {
+                child.env("DECAPOD_AGENT_ID", host);
+            }
+            let result = child.output().unwrap();
+            let output = String::from_utf8_lossy(&result.stdout);
+            assert!(
+                result.status.success() && output.contains("test result: ok. 1 passed;"),
+                "host {ambient:?}: {output}"
+            );
+        }
+        return;
+    }
+    let ambient = std::env::var_os("DECAPOD_AGENT_ID");
     let native = NativeDecapodAdapter::new(actor)
         .with_session_password(Some(pw_canary.to_string()))
         .with_session_token(Some(tok_canary.to_string()))
@@ -1082,10 +1105,9 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
     );
     assert!(proc_dbg.contains("[REDACTED]"));
 
-    // Verify actor-isolated workspace.status RPC (#2236 workaround) on a real
-    // worktree owned by a different actor from the ambient `DECAPOD_AGENT_ID`.
-    let repo = init_temp_git_repo_bare_files(false);
+    let repo = init_temp_git_repo_bare_files(true);
     init_local_repository(&native, &repo.path().to_string_lossy(), false).unwrap();
+    configure_failing_proof(&repo);
     let add = Command::new("git")
         .current_dir(repo.path())
         .args(["add", "-A"])
@@ -1106,50 +1128,123 @@ fn kernel_adapters_redact_session_secrets_in_debug_and_isolate_workspace_status_
         .ensure_isolated_worktree(repo.path(), actor, &task.task_id, "audit-2236")
         .unwrap();
 
-    let status_resp = native
-        .execute_rpc(&wt.worktree_path, "workspace.status", serde_json::json!({}))
-        .unwrap();
-    assert_eq!(
-        status_resp
-            .pointer("/result/can_work")
-            .and_then(|v| v.as_bool()),
-        Some(true),
-        "expected actor-isolated workspace.status can_work=true even without matching ambient DECAPOD_AGENT_ID, got: {status_resp}"
-    );
-
-    // If the selected worker disappears, neither operation may use the host actor.
-    let worker = tempfile::NamedTempFile::new().unwrap();
-    let missing = native.with_worker_binary(worker.path());
-    worker.close().unwrap();
-    let error = missing
-        .execute_rpc(&wt.worktree_path, "workspace.status", serde_json::json!({}))
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("failed to spawn actor-isolated workspace.status worker")
-    );
-    let failed = missing
-        .checkpoint_and_validate(
-            repo.path(),
-            &wt.worktree_path,
-            actor,
+    let status = |adapter: &NativeDecapodAdapter| {
+        adapter.execute_rpc(&wt.worktree_path, "workspace.status", serde_json::json!({}))
+    };
+    let same_actor = ambient.as_deref() == Some(std::ffi::OsStr::new(actor));
+    // The in-process RPC requires a real local session. The canary above only
+    // tests Debug redaction. Issue a session inside this disposable HOME.
+    let native = if same_actor {
+        let session =
+            decapod_kernel::acquire_session_library(&wt.worktree_path, actor, None, None).unwrap();
+        let direct =
+            NativeDecapodAdapter::new(actor).with_session_password(Some(session.session_password));
+        assert_eq!(
+            status(&direct).unwrap().pointer("/result/can_work"),
+            Some(&serde_json::json!(true))
+        );
+        direct.with_worker_binary(env!("CARGO_BIN_EXE_pincher"))
+    } else {
+        native
+    };
+    let check_owner = || {
+        assert_eq!(
+            status(&native).unwrap().pointer("/result/can_work"),
+            Some(&serde_json::json!(true))
+        );
+        let custody = decapod_kernel::core::todo::capture_execution_custody(
+            &repo.path().join(".decapod/data"),
             &task.task_id,
-            "missing worker",
-            "check isolated worker failure",
-            false,
+            actor,
         )
         .unwrap();
-    assert!(!failed.validation.passed);
-    assert!(!failed.proof.verified);
-    assert!(failed.validation.kernel_receipt_sha256.is_none());
-    assert!(
-        failed
-            .validation
-            .failures
-            .iter()
-            .any(|failure| failure.contains("failed to spawn linked validation worker"))
-    );
+        assert_eq!(custody["assignee"], actor);
+        assert!(
+            pincher::kernel_adapter::read_canonical_validation_receipt(&wt.worktree_path)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            !native
+                .reconcile_run_authority(
+                    repo.path(),
+                    Some(&wt.worktree_path),
+                    Some(&task.task_id),
+                    None,
+                    None
+                )
+                .publication_ready
+        );
+        assert_eq!(std::env::var_os("DECAPOD_AGENT_ID"), ambient);
+        (
+            custody["lease_generation"].as_u64().unwrap(),
+            custody["lease_expires_at"].clone(),
+        )
+    };
+    let before = check_owner();
+    let worker = tempfile::NamedTempFile::new().unwrap();
+    let unavailable = native.clone().with_worker_binary(worker.path());
+    if same_actor {
+        worker.close().unwrap();
+        // Matching actors continue to use the in-process status path.
+        assert_eq!(
+            status(&unavailable).unwrap().pointer("/result/can_work"),
+            Some(&serde_json::json!(true))
+        );
+        assert_eq!(check_owner(), before);
+        return;
+    }
+
+    let check_refusal = || {
+        let error = status(&unavailable).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("failed to spawn actor-isolated workspace.status worker")
+        );
+        assert_eq!(check_owner(), before);
+        let failed = unavailable
+            .checkpoint_and_validate(
+                repo.path(),
+                &wt.worktree_path,
+                actor,
+                &task.task_id,
+                "unavailable worker",
+                "check isolated worker failure",
+                true,
+            )
+            .unwrap();
+        assert!(!failed.validation.passed && !failed.proof.verified);
+        assert!(!failed.validation.publication_ready && !failed.proof.publication_ready);
+        assert!(failed.validation.kernel_receipt_sha256.is_none());
+        assert!(failed.proof.kernel_receipt_sha256.is_none());
+        for cause in [
+            "failed to spawn linked validation worker",
+            "FAIL_SYNTHETIC_CHECK",
+        ] {
+            assert!(
+                failed
+                    .validation
+                    .failures
+                    .iter()
+                    .any(|failure| failure.contains(cause)),
+                "missing {cause}: {:?}",
+                failed.validation.failures
+            );
+        }
+        assert_eq!(check_owner(), before);
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            worker.as_file().metadata().unwrap().permissions().mode() & 0o111,
+            0
+        );
+        check_refusal();
+    }
+    worker.close().unwrap();
+    check_refusal();
 }
 
 // Keep unused imports clean if cfg(unix) toggles.

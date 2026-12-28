@@ -10,6 +10,7 @@
 - All configured `[[proof.commands]]` (`cargo-clippy`, `cargo-fmt`, `cargo-test`) and `decapod validate` pass on the exact candidate commit before PR creation or merge.
 
 ## Regression Guardrails
+- Worker isolation uses real task leases and worktrees in separate processes with absent, conflicting and matching host identities. Missing workers and Unix files without execute permission must report both launch and project proof failures when isolation is required. Check the owner, lease generation, expiry, host identity, canonical receipt and publication state before and after each refusal. The matching actor authenticates only inside the disposable fixture and can inspect status in process with an absent or unconfigured worker. Each child must report one passing test.
 - Secret redaction tests verify zero leakage of API keys or session tokens in `Debug`, `HostEvent`, HTTP responses, and error messages.
 - Negative confinement tests prove path traversal, symlink escape, `.decapod/` mutation, and destructive commands are denied before side effects.
 - Shared `fixtures/host_contract_v1/` files verify producer/consumer schema stability with Amnion.
@@ -48,7 +49,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b`
+- Repository signal fingerprint: `f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

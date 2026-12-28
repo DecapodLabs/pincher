@@ -1,8 +1,13 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "8ee8698bb671319a20b60eeb274ca9a9e9a13eb0",
+    "accepted_commit": "4867ca94d9eac09820a7015b0b1d9a4293e6d6ed",
     "unresolved": {
+      "claim:capacity": {
+        "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
+        "statement": "Local discovery cannot invent quota or redirect a bound run, and provider updates retain no credential across provider or endpoint changes.",
+        "status": "open"
+      },
       "claim:claim-pincher-51-routing": {
         "falsifier": "cargo test --test orchestration_routing_51 fails or rejects valid failover/envelope/lifecycle transitions or permits non-canonical bloat harnesses",
         "statement": "Pincher parses [agent.routing] from .decapod/config.toml with canonical 4-harness lineup (antigravity/claude/codex/pincher), accepts darkmatter.orchestration_envelope.v1 on /v1/intents without keyword heuristics, fails over primary->secondary->tertiary, surfaces usage/budget steering posture, and returns concise ack/question/result lifecycle responses",
@@ -29,6 +34,11 @@
       "claim:process-handoff": {
         "falsifier": "Absent rules hydrate, the wrong task is queried, partial evidence appears fresh, Unicode scanning fails or authority is granted.",
         "statement": "A bound process inquiry preserves a usable rule and open checks with independent repository identity and no readiness grant.",
+        "status": "open"
+      },
+      "claim:worker-launch": {
+        "falsifier": "A missing selected worker yields status or a verified validation receipt from the host actor.",
+        "statement": "An unavailable selected worker reports a launch failure on isolated status and validation.",
         "status": "open"
       },
       "history-recovery:03aff9234f7c0d2c4296a3de20a6cb9fba305c1a": {
@@ -125,46 +135,19 @@
     }
   },
   "change": {
-    "id": "change_01MAX6FQMM4X6FXP86293PZNC4",
-    "base_commit": "8ee8698bb671319a20b60eeb274ca9a9e9a13eb0",
+    "id": "change_01MAY2HAYPER9FSMGV8117WYXH",
+    "base_commit": "4867ca94d9eac09820a7015b0b1d9a4293e6d6ed",
     "target_base": "origin/main"
-  },
-  "claims": {
-    "capacity": {
-      "statement": "Local discovery cannot invent quota or redirect a bound run, and provider updates retain no credential across provider or endpoint changes.",
-      "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
-      "status": "open"
-    },
-    "worker-launch": {
-      "statement": "An unavailable selected worker reports a launch failure on isolated status and validation.",
-      "falsifier": "A missing selected worker yields status or a verified validation receipt from the host actor.",
-      "status": "open"
-    }
   },
   "checkpoints": [
     {
-      "id": "capacity-1",
-      "summary": "Preserve SDK steering while separating provider quota and account selection",
-      "input_digest": "sha256:9f4ab3ba9fe21eb6d8203e9f58a9569b279493e248d99ac70bbe9805d91bd723"
-    },
-    {
-      "id": "capacity-2",
-      "summary": "Reconcile reflection with reviewed capacity contracts",
-      "input_digest": "sha256:d2be354435147e59c620af3becf1c5db819047df13388dafb88106cda255510d"
-    },
-    {
-      "id": "capacity-4",
-      "summary": "Propagate configured worker failures during actor-isolated status and validation",
-      "input_digest": "sha256:fd8d2a4e801bd1037c16cab81864b6a897ff83858a430e22d9e6ee507dc79996"
-    },
-    {
-      "id": "capacity-5",
-      "summary": "Reconcile reflection with worker launch and routing contracts",
-      "input_digest": "sha256:2b3bd5195a48ea7f7da074e4dd5319021d60098fc16b456b6a4295af72982f4a"
+      "id": "worker-launch-89",
+      "summary": "Verify worker refusal leaves the claimed actor, lease and publication state unchanged across isolated host identities",
+      "input_digest": "sha256:6aa39afb5eaec0afa0c2c2731f529b382849be392b86a2c07590a9b171fa84ec"
     }
   ],
   "intents": {
-    "intent:change_01MAX6FQMM4X6FXP86293PZNC4": {
+    "intent:change_01MAY2HAYPER9FSMGV8117WYXH": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -174,14 +157,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
+      "id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Maintain SDK and wire compatibility for provider allowance and routing\n\nFollow up 1ebf946. Preserve the prior SDK steering contract, scope allowance to explicit provider reports, test status projection, provider binding and accepted integration behavior. The prior branch is retained with its original lease journal.",
-      "refined_intent": "Maintain SDK and wire compatibility for provider allowance and routing\n\nFollow up 1ebf946. Preserve the prior SDK steering contract, scope allowance to explicit provider reports, test status projection, provider binding and accepted integration behavior. The prior branch is retained with its original lease journal.",
+      "raw_intent": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes\n\nContinue the retained worker tests from test_01may0ann2t1kapx. Its same-generation heartbeat made reflection stale. Preserve the original journal and exercise the full matrix under a fresh claim.",
+      "refined_intent": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes\n\nContinue the retained worker tests from test_01may0ann2t1kapx. Its same-generation heartbeat made reflection stale. Preserve the original journal and exercise the full matrix under a fresh claim.",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -194,21 +177,21 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Maintain accepted SDK and wire budget semantics while keeping explicit observations tied to a single route. Port reviewed discovery, provider preset, binding and login protections and verify against both accepted and candidate contracts.",
+      "intent": "Test the unavailable worker with missing and conflicting identities, authenticated same-actor and explicit in-process status controls, retaining worker and project failures without transferring custody or publication authority.",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
       "reflection": {
-        "custody_digest": "sha256:0c3e76b8768e101a949dbcfe59a55910736a7c666ea3ebe856a495bf8f20b32b",
+        "custody_digest": "sha256:fca15abb83db2fe865687f0b6cfa3aa5e8be8874daf32b97505bcd7d4b80a982",
         "receipts": [
           {
             "evidence": [],
-            "input_digest": "sha256:3277dc589d613d5f5724f87302e4aabc882a8936e61ab5cb4771f8154bfee61e",
+            "input_digest": "sha256:247e08db8bfccea4f1286da537367744541b9a7d0f0ca9991034bd03459b00f2",
             "outcome": {
               "challenge": null,
               "completion_proven": false,
-              "context_digest": "sha256:a17642a7c9acda2bc67bf08dd8d10ae42a8ef0a4fcdafc3e12f63fe17712862a",
+              "context_digest": "sha256:a63df34561209fc86e8952102a2d3d1981c7cb9a9db51da27d833e7493b818b1",
               "disposition": "proceed",
               "execution_blocked": false,
               "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
@@ -218,244 +201,170 @@
               "round": 1,
               "schema_version": "decapod.reflection.v1",
               "terminal": false,
-              "token": "sha256:1d3fce8ff40335e78da465beda37f63a13ead993e6139193ea2d260ec89a09a6"
+              "token": "sha256:5ff2ae1e61ac7f0d01e5af0e4c8187cb4f5448d0c90a2aefebc33bcd70ca7fdf"
             },
             "pending_ids": [],
             "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
             "resolved_ids": [],
-            "submission_id": "capacity-review",
+            "submission_id": "pincher-worker-controls",
             "touched_paths": [
-              ".decapod/config.toml",
-              "src/main.rs",
-              "src/orchestration.rs",
-              "src/provider.rs",
-              "tests/orchestration_routing_51.rs",
+              ".decapod/managed/specs/validation.md",
               "tests/provider_and_init.rs"
             ]
           },
           {
             "evidence": [],
-            "input_digest": "sha256:f43bbe875dccd5ced7b271eccd6714a2b1bacc9ff96db6eb3444c008125442e0",
+            "input_digest": "sha256:11b0bf056303a6e55a270bc603be88f76e453d64d71b55e08e81b6b63b8f4a6d",
             "outcome": {
               "challenge": null,
               "completion_proven": false,
-              "context_digest": "sha256:41e259fa04420251855aa2fbda0e94b31ccad78f3eb39ca0900a1712b2715802",
-              "disposition": "proceed",
-              "execution_blocked": false,
-              "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
-              "progress": "narrowed_scope",
-              "reason": "no_outstanding_reflective_gap",
-              "remaining_rounds": 1,
-              "round": 2,
-              "schema_version": "decapod.reflection.v1",
-              "terminal": false,
-              "token": "sha256:538764cafb4ae62236ae723001b97a3134117f55956de509b8ef3cf8d8c15033"
-            },
-            "pending_ids": [],
-            "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-            "resolved_ids": [],
-            "submission_id": "capacity-review-2",
-            "touched_paths": [
-              "src/main.rs",
-              "src/orchestration.rs",
-              "src/provider.rs",
-              "tests/orchestration_routing_51.rs",
-              "tests/provider_and_init.rs"
-            ]
-          },
-          {
-            "evidence": [],
-            "input_digest": "sha256:cea73a455be2969116a50e42dfcb6e418d4d89b409f634068004eec48a8f6af8",
-            "outcome": {
-              "challenge": null,
-              "completion_proven": false,
-              "context_digest": "sha256:ec6e0179f28fc85c47eafd4eb9d834f1f1d249c69e59581ab178a0354f270899",
+              "context_digest": "sha256:286d0b2bccf17fcf4e459322d5cac0dd584cbb565327dd1f7d1f95b7cb69ecc7",
               "disposition": "proceed",
               "execution_blocked": false,
               "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
               "progress": "stagnant",
               "reason": "no_outstanding_reflective_gap",
-              "remaining_rounds": 0,
-              "round": 3,
+              "remaining_rounds": 1,
+              "round": 2,
               "schema_version": "decapod.reflection.v1",
               "terminal": false,
-              "token": "sha256:d1227754e4ba0796afe983df3e49e27f5e64aa34c1dffff277b170f37e9d6bc0"
+              "token": "sha256:ac96134076b5a3dd6895d9ff3fb58115d6450301d36b92094eda5c694d20f15e"
             },
             "pending_ids": [],
             "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
             "resolved_ids": [],
-            "submission_id": "capacity-review-5",
+            "submission_id": "pincher-proof89-final",
             "touched_paths": [
-              "src/kernel_adapter.rs",
-              "src/main.rs",
-              "src/orchestration.rs",
-              "src/provider.rs",
-              "tests/orchestration_routing_51.rs",
+              ".decapod/managed/specs/validation.md",
               "tests/provider_and_init.rs"
             ]
           }
         ],
-        "task_id": "code_01max6ev4qq80hxc"
+        "task_id": "secu_01may2ghbcvvsw5e"
       },
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed provider selection and profile precedence, update atomicity, revision checks and scoped quota handling against the accepted runtime. Checked native worker selection against the actor and CI dispatch conditions.",
-          "reviewed_code_fingerprint": "a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b",
-          "reviewed_diff_fingerprint": "efd6069365be82c3eb12e4a6474e384d938b2c91ed120a6354b7defbba6b4752",
+          "reason": "The native worker selection mechanism stays unchanged. Regression coverage now distinguishes absent, conflicting and matching hosts.",
+          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
+          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
           "spec_material_hash": "517ce863c595efb0e315f1998f6e3576ba9f13e4402ce622a26dcde41f833b61"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed the harnesses CLI and GET routing response against executable discovery, explicit sign-in status, provider-reported windows and unsupported telemetry. Compared status launch errors and failed validation receipts against #89.",
-          "reviewed_code_fingerprint": "a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b",
-          "reviewed_diff_fingerprint": "efd6069365be82c3eb12e4a6474e384d938b2c91ed120a6354b7defbba6b4752",
+          "reason": "Tests use existing adapter status, validation and reconciliation calls with unchanged responses.",
+          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
+          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
           "spec_material_hash": "708299c9548f13d76b1f32e41d6d4e301fdb2261b10fa1ac04cf1ae91c5db75f"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Checked all eight workflow, release and build inputs against the accepted dependency update. Confirmed the required commands and executions are unchanged.",
-          "reviewed_code_fingerprint": "a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b",
-          "reviewed_diff_fingerprint": "efd6069365be82c3eb12e4a6474e384d938b2c91ed120a6354b7defbba6b4752",
+          "reason": "The added controls run inside cargo-test on disposable worktrees with no new runner requirements.",
+          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
+          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
           "spec_material_hash": "e12e40e5c254536f68fdf7eb30c75b797a9cefb433f5ba353fdf4fbb3edb81ac"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed login check isolation, status-only reporting and the limits of source identity across provider updates. CLI status is never an account grant. Verified isolation cannot fall through to the host actor after a worker launch error.",
-          "reviewed_code_fingerprint": "a6005e017bb7e78bd1a744e7d59216270348dddce4a06e0607bc43ad7c37136b",
-          "reviewed_diff_fingerprint": "efd6069365be82c3eb12e4a6474e384d938b2c91ed120a6354b7defbba6b4752",
+          "reason": "Existing fail-closed isolation still applies. The new subprocess cases verify no transfer of ownership or publication rights.",
+          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
+          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
           "spec_material_hash": "370ae7795a918d3c94c733bee500fb71b3b77fba0c329387521c49f35e8aecc8"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Preserve the SDK steering estimate and scope explicit provider observations",
+      "title": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes",
       "todo_ids": [
-        "code_01max6ev4qq80hxc"
+        "secu_01may2ghbcvvsw5e"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798430080Z"
+      "updated_at": "1798453199Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:8f059647b2f47bec02b0154a9d6b98eafbc69a3ec7b6b23d8a62961bcc0e1b74",
+      "artifact_hash": "sha256:38935cfa59d459cfa7fbdca428e272827d208a7c47fffafeca95c2a0d9e45d74",
       "checks": [
         {
-          "name": "whitespace",
+          "name": "worker-selection-review",
           "status": "passed"
         }
       ],
-      "current_phase": "validation",
+      "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
+            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
+            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAX6FQV344ZC214QY0G9Z43Q",
+            "detail": "trajectory:branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
+            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
             "kind": "trajectory_step_recorded",
             "sequence": 4
-          },
-          {
-            "detail": "trajectory:branch_01MAX6FQV344ZC214QY0G9Z43Q",
-            "event_id": "event:5",
-            "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
-            "kind": "trajectory_step_recorded",
-            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAX6FQV344ZC214QY0G9Z43Q": {
+          "branch_01MAY2HB1B1RJMX2G3APS2JJKQ": {
             "evidence_only": true,
-            "id": "branch_01MAX6FQV344ZC214QY0G9Z43Q",
-            "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
+            "id": "branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
+            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
             "steps": [
               {
-                "action": "validation",
-                "command": "git diff --check",
+                "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
-                  "src/orchestration.rs",
-                  "src/provider.rs",
-                  "src/main.rs",
-                  "tests/orchestration_routing_51.rs",
+                  "src/kernel_adapter.rs",
+                  "tests/authority_parity.rs",
                   "tests/provider_and_init.rs",
-                  "Continue 1ebf946 on a new task after original reflection custody changed. Verified legacy steering remains a budget and incoming ambiguous values cannot authorize provider quota. Real agy usage JSON supplied multiple windows. The CLI tests cover missing executables, malformed reports and no credential output. Provider tests exercise local profile priority and atomic replacement."
+                  ".decapod/managed/specs/VALIDATION.md",
+                  "Native workspace.status and linked validation require isolation for conflicting or missing actors. Test both against unchanged leases and independently read back publication state."
                 ],
                 "proof_refs": [
-                  "whitespace"
+                  "worker-selection-review"
                 ],
                 "scope": [
                   "root"
                 ],
                 "sequence": 4,
                 "validation_findings": []
-              },
-              {
-                "action": "validation",
-                "command": "git diff --check",
-                "custody_event_id": "event:5",
-                "observations": [
-                  "src/orchestration.rs",
-                  "src/provider.rs",
-                  "src/main.rs",
-                  "tests/orchestration_routing_51.rs",
-                  "tests/provider_and_init.rs",
-                  "src/kernel_adapter.rs",
-                  "Pincher #89. Accepted tests passed, then validation reported a missing actor while the build target was absent. Removed both file probes and covered normal status and missing-worker status and validation in a real worktree fixture. The native parity test covers successful isolated validation."
-                ],
-                "proof_refs": [
-                  "whitespace"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 5,
-                "validation_findings": []
               }
             ]
           }
         }
       },
-      "declared_commands": [
-        "decapod rpc --op specs.refresh",
-        "git diff --check"
-      ],
+      "declared_commands": [],
       "destination": "pull request",
       "evidence": [
-        "Continue 1ebf946 on a new task after original reflection custody changed. Verified legacy steering remains a budget and incoming ambiguous values cannot authorize provider quota. Real agy usage JSON supplied multiple windows. The CLI tests cover missing executables, malformed reports and no credential output. Provider tests exercise local profile priority and atomic replacement.",
-        "Pincher #89. Accepted tests passed, then validation reported a missing actor while the build target was absent. Removed both file probes and covered normal status and missing-worker status and validation in a real worktree fixture. The native parity test covers successful isolated validation."
+        "Native workspace.status and linked validation require isolation for conflicting or missing actors. Test both against unchanged leases and independently read back publication state."
       ],
-      "inspected_files": [],
-      "intent_id": "intent:change_01MAX6FQMM4X6FXP86293PZNC4",
-      "modified_files": [
+      "inspected_files": [
         "src/kernel_adapter.rs",
-        "src/main.rs",
-        "src/orchestration.rs",
-        "src/provider.rs",
-        "tests/orchestration_routing_51.rs",
+        "tests/authority_parity.rs"
+      ],
+      "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+      "modified_files": [
+        ".decapod/managed/specs/VALIDATION.md",
         "tests/provider_and_init.rs"
       ],
       "next_transitions": [
@@ -464,10 +373,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAX6FQV344ZC214QY0G9Z43Q",
+      "run_id": "branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01max6ev4qq80hxc",
+      "task_id": "secu_01may2ghbcvvsw5e",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
