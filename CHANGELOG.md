@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.8](https://github.com/DecapodLabs/pincher/compare/v0.6.7...v0.6.8) - 2026-12-28
+
+### Other
+
+- Test worker isolation and custody across unavailable launches ([#89](https://github.com/DecapodLabs/pincher/pull/89))
+- Reconcile reflection with worker launch and routing contracts
+- Propagate configured worker failures during actor-isolated status and validation
+- Reconcile reflection with reviewed capacity contracts
+- Preserve SDK steering while separating provider quota and account selection
+
 ## [0.6.7](https://github.com/DecapodLabs/pincher/compare/v0.6.6...v0.6.7) - 2026-12-27
 
 ### Fixed
