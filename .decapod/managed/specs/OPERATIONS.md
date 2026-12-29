@@ -18,7 +18,7 @@
 - Prompt admission and local Decapod custody checks complete locally in-process; model requests enforce explicit HTTP timeouts and cooperative cancellation; tool commands enforce bounded timeouts and output caps.
 
 ## Monitoring
-- Run `pincher harnesses` for passive executable discovery. Only use `--check-login` with trusted local commands. Provider usage import is an explicit stdin operation with no background refresh. Preserve unknown status when a provider has no supported report.
+- Run `pincher harnesses` for passive executable discovery (documented in `README.md` under Quick Start and **The right to leave**). Only use `--check-login` with trusted local commands. Provider usage import is an explicit stdin operation with no background refresh. Preserve unknown status when a provider has no supported report, and keep unavailable or unsupported harness/account choices fail-closed without silent fallback.
 - The 0.6.7 Cargo manifest and lockfile use Decapod 0.205.0. The reviewed source inventory includes both files plus release configuration, workflow definitions and dependency update scripts. Recheck that inventory after each dependency or release bump. The required local commands remain formatting, Clippy and the Rust tests.
 - `pincher probe --repo <path> [--transport native|process] [--expected-kernel-range <semver>]` (`src/main.rs`, `ControlPlaneProbeReport` in `src/decapod/control_plane.rs`) performs strictly read-only repository discovery (`discover_project_library`) and compatibility negotiation (`negotiate_library_compatibility` / `interop.manifest`), emitting JSON `AdapterProvenance` (`transport`, `pincher_version`, `decapod_kernel_version`, `interop_profile_version`, `provider_kind`) and exiting non-zero on incompatible kernel ranges without mutating the repository.
 - `GET /v1/health` reports runtime version, embedded Decapod kernel version, protocol (`pincher.host.v1`), active transport (`native-library` | `process-cli-rpc`), and non-secret provider readiness.
@@ -64,7 +64,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52`
+- Repository signal fingerprint: `d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
