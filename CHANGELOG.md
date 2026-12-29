@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/DecapodLabs/pincher/compare/v0.6.8...v0.7.0) - 2026-12-29
+
+### Added
+
+- *(harnesses)* separate local harness discovery facets and enforce launch-time selection binding ([#88](https://github.com/DecapodLabs/pincher/pull/88))
+
+### Other
+
+- *(governance)* re-bind spec reviews to post-merge diff ([#88](https://github.com/DecapodLabs/pincher/pull/88))
+- *(merge)* reconcile origin/main (de70f41) into #88 harness selection branch
+- *(governance)* record spec reviews and checkpoint ([#88](https://github.com/DecapodLabs/pincher/pull/88))
+- keep README human-facing commands Decapod-CLI-free and reconcile v0.6.8 proof digest ([#88](https://github.com/DecapodLabs/pincher/pull/88))
+- add The right to leave operator example to README ([#88](https://github.com/DecapodLabs/pincher/pull/88))
+
 ## [0.6.8](https://github.com/DecapodLabs/pincher/compare/v0.6.7...v0.6.8) - 2026-12-28
 
 ### Other
