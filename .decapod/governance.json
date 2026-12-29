@@ -166,6 +166,11 @@
       "id": "chk:pincher-88-reconcile-main",
       "summary": "Reconcile origin/main (de70f41, PR #93) into #88 harness selection branch and re-bind canonical spec reviews",
       "input_digest": "sha256:a0734b94c4e0db48b18937e89443429fe467eaae00d45719d1c5f4a0075fe088"
+    },
+    {
+      "id": "chk:pincher-88-post-merge-spec-reviews",
+      "summary": "Re-bind canonical spec reviews to exact post-merge diff against origin/main (de70f41)",
+      "input_digest": "sha256:74073765619031eab5b4a3a1b2414410375f9fdfcf489e1a91ad10c2ab300963"
     }
   ],
   "intents": {
@@ -209,33 +214,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #88 separated offline local harness discovery (pincher.harness_discovery.v1), launch-time binding re-check (pincher.launch_binding.v1 on ResolvedRoute), and [agent.routing] account reuse in src/orchestration.rs (reconciled with origin/main de70f41)",
+          "reason": "Documented #88 separated offline local harness discovery (pincher.harness_discovery.v1), launch-time binding re-check (pincher.launch_binding.v1 on ResolvedRoute), and [agent.routing] account reuse in src/orchestration.rs (bound to post-merge diff vs origin/main de70f41)",
           "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
-          "reviewed_diff_fingerprint": "7670ab8a70feabc39da24e348ed5c101674f3961812f17dfc2a8e8bd7a847104",
+          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
           "spec_material_hash": "c2c368b0e99e510e0d842e134f961d0210bc8f78b332a5e3b8f911c45a88cf21"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #88 CLI flags on pincher harnesses/run/resume, Celestial Atelier render_harnesses presentation, and fail-closed launch binding fields while keeping RunDetail source-compatible (reconciled with origin/main de70f41)",
+          "reason": "Documented #88 CLI flags on pincher harnesses/run/resume, Celestial Atelier render_harnesses presentation, and fail-closed launch binding fields while keeping RunDetail source-compatible (bound to post-merge diff vs origin/main de70f41)",
           "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
-          "reviewed_diff_fingerprint": "7670ab8a70feabc39da24e348ed5c101674f3961812f17dfc2a8e8bd7a847104",
+          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
           "spec_material_hash": "5d1499c844d235cc7b84d3346d80496c8bc4695b24faa0f4d20908fa3710d992"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented #88 offline passive discovery, unknown preservation, launch-time re-verification, and live-CLI negative-control test coverage in tests/harness_selection_88.rs alongside PR #93 README right-to-leave reference (reconciled with origin/main de70f41)",
+          "reason": "Documented #88 offline passive discovery, unknown preservation, launch-time re-verification, and live-CLI negative-control test coverage in tests/harness_selection_88.rs alongside PR #93 README right-to-leave reference (bound to post-merge diff vs origin/main de70f41)",
           "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
-          "reviewed_diff_fingerprint": "7670ab8a70feabc39da24e348ed5c101674f3961812f17dfc2a8e8bd7a847104",
+          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
           "spec_material_hash": "cab3923810a8b6b0e9af68a137518a7ff53a914d492d900dd1a6ae8228dbe8bc"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented #88 zero-credential-read offline discovery, secret-shaped account label rejection, local-only egress isolation, no silent account switching, and running-session immutability (reconciled with origin/main de70f41)",
+          "reason": "Documented #88 zero-credential-read offline discovery, secret-shaped account label rejection, local-only egress isolation, no silent account switching, and running-session immutability (bound to post-merge diff vs origin/main de70f41)",
           "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
-          "reviewed_diff_fingerprint": "7670ab8a70feabc39da24e348ed5c101674f3961812f17dfc2a8e8bd7a847104",
+          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
           "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
         }
       ],
@@ -247,7 +252,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798539464Z"
+      "updated_at": "1798539571Z"
     },
     "trajectory": {
       "active_boundaries": [
