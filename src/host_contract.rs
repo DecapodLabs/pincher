@@ -329,12 +329,14 @@ pub struct ModelCatalogSnapshot {
     pub error: Option<ProviderErrorDetail>,
 }
 
-/// Effective inference configuration bound to a governed run/turn (#15).
-/// Active runs never silently switch providers, models, or egress scopes.
+/// Effective inference configuration bound to a governed run/turn (#15, #88).
+/// Active runs never silently switch providers, models, accounts, or egress scopes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunInferenceBinding {
     pub provider: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
     pub egress_scope: EgressScope,
@@ -6135,6 +6137,8 @@ pub struct DispatchTargetIdentity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todo_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
@@ -6219,6 +6223,14 @@ impl DispatchTargetIdentity {
         let model = resolved_route
             .map(|r| r.selected.model.clone())
             .or_else(|| summary.inference_binding.as_ref().map(|b| b.model.clone()));
+        let account = resolved_route
+            .and_then(|r| r.selected.account.clone())
+            .or_else(|| {
+                summary
+                    .inference_binding
+                    .as_ref()
+                    .and_then(|b| b.account.clone())
+            });
 
         let effective_scope = format_effective_scope(summary.request_mode, &summary.path_scope);
 
@@ -6262,6 +6274,7 @@ impl DispatchTargetIdentity {
             agent_id: (!summary.agent_id.trim().is_empty()).then(|| summary.agent_id.clone()),
             harness,
             model,
+            account,
             todo_id: summary.todo_id.clone(),
             run_id: Some(summary.run_id.clone()),
             work_unit_id: summary.work_unit_id.clone(),
@@ -6317,6 +6330,7 @@ impl DispatchTargetIdentity {
             agent_id,
             harness: harness.map(|h| h.trim().to_ascii_lowercase()),
             model: model.map(|m| m.trim().to_string()),
+            account: None,
             todo_id: todo_id.clone(),
             run_id,
             work_unit_id: todo_id.map(|t| format!("wu_{t}")),
@@ -6344,6 +6358,7 @@ impl DispatchTargetIdentity {
             agent_id: None,
             harness: None,
             model: None,
+            account: None,
             todo_id: None,
             run_id: None,
             work_unit_id: None,
@@ -6371,6 +6386,7 @@ impl DispatchTargetIdentity {
             agent_id: None,
             harness: None,
             model: None,
+            account: None,
             todo_id: None,
             run_id: None,
             work_unit_id: None,
@@ -6383,6 +6399,17 @@ impl DispatchTargetIdentity {
         };
         target.recompute_derived();
         target
+    }
+
+    /// Attach an explicit non-secret account label and recompute derived target bindings (#88).
+    pub fn with_account(mut self, account: Option<String>) -> Self {
+        self.account = account
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        self.recompute_derived();
+        self
     }
 
     /// Transition a target to `Stale` with an explicit drift reason.
@@ -6419,21 +6446,31 @@ impl DispatchTargetIdentity {
             hasher.update(field.as_bytes());
             hasher.update(b"|");
         }
+        if let Some(ref account) = self.account {
+            hasher.update(b"account:");
+            hasher.update(account.as_bytes());
+            hasher.update(b"|");
+        }
         format!("{:x}", hasher.finalize())
     }
 
     /// Compact, single-line human-readable header for outside-the-transcript host/TUI chrome.
     pub fn format_compact_label(&self) -> String {
         let tag = self.binding_state.short_tag();
+        let account_suffix = self
+            .account
+            .as_deref()
+            .map(|a| format!("@{a}"))
+            .unwrap_or_default();
         let actor = match (
             self.harness.as_deref(),
             self.model.as_deref(),
             self.agent_id.as_deref(),
         ) {
-            (Some(h), Some(m), Some(a)) => format!("{h}/{m} ({a})"),
-            (Some(h), Some(m), None) => format!("{h}/{m}"),
-            (None, Some(m), Some(a)) => format!("{m} ({a})"),
-            (None, None, Some(a)) => a.to_string(),
+            (Some(h), Some(m), Some(a)) => format!("{h}/{m}{account_suffix} ({a})"),
+            (Some(h), Some(m), None) => format!("{h}/{m}{account_suffix}"),
+            (None, Some(m), Some(a)) => format!("{m}{account_suffix} ({a})"),
+            (None, None, Some(a)) => format!("{a}{account_suffix}"),
             _ => "agent:unknown".to_string(),
         };
         let repo = self.repo_identity.as_deref().unwrap_or("repo:unresolved");
@@ -6511,6 +6548,8 @@ pub struct CompositionTargetBinding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_todo_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_run_id: Option<String>,
@@ -6553,6 +6592,7 @@ impl CompositionTargetBinding {
             expected_agent_id: target.agent_id.clone(),
             expected_harness: target.harness.clone(),
             expected_model: target.model.clone(),
+            expected_account: target.account.clone(),
             expected_todo_id: target.todo_id.clone(),
             expected_run_id: target.run_id.clone(),
             expected_binding_fingerprint: (!allow_fallback_route
@@ -6655,6 +6695,12 @@ impl CompositionTargetBinding {
             {
                 mismatched.push("model".to_string());
             }
+        }
+        if let Some(ref exp) = self.expected_account
+            && actual.account.as_deref() != Some(exp.as_str())
+        {
+            // Never silently change the selected account, even on failover (#88).
+            mismatched.push("account".to_string());
         }
         if let Some(ref exp) = self.expected_todo_id
             && actual.todo_id.as_deref() != Some(exp.as_str())

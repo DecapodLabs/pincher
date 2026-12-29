@@ -75,18 +75,23 @@ pub use maintenance_fleet::{
 };
 
 pub use orchestration::{
-    ActiveWorkstreamRef, AgentRoutingConfig, AuthorizedRepoEntry, AvailableHarness,
-    BudgetSteeringAction, CANONICAL_HARNESS_IDS, CONCISE_LIFECYCLE_SCHEMA_V1, CanonicalHarness,
-    ConciseLifecycleResponse, ConciseLifecycleState, ESTATE_ROUTING_SCHEMA_V1,
+    AccountAvailabilityState, ActiveWorkstreamRef, AgentRoutingConfig, AuthorizedRepoEntry,
+    AvailableHarness, BudgetSteeringAction, CANONICAL_HARNESS_IDS, CONCISE_LIFECYCLE_SCHEMA_V1,
+    CanonicalHarness, ConciseLifecycleResponse, ConciseLifecycleState, ESTATE_ROUTING_SCHEMA_V1,
     EstateAdmissionRecheck, EstateDispatchIdempotencyCache, EstateDispatchRecord,
-    EstateRoutingDecision, EstateRoutingDisposition, EstateRoutingRequest, HarnessRoute,
-    IntentScopeKind, MAX_ESTATE_IDEMPOTENCY_ENTRIES, ORCHESTRATION_ENVELOPE_SCHEMA_V1,
-    OrchestrationEnvelope, OrchestratorPolicy, PromptSource, QuotaPressure, RecentIntentRef,
-    ResolvedRoute, RouteFailoverAttempt, RouteSource, RoutingConfigError, THREAD_ZERO_ID,
-    UsageBudgetPosture, canonical_available_harnesses, derive_stable_correlation_id,
-    derive_stable_idempotency_key, is_canonical_harness, load_repo_agent_routing,
-    parse_agent_routing_toml, recheck_estate_admission, resolve_estate_routing,
-    resolve_route_with_failover,
+    EstateRoutingDecision, EstateRoutingDisposition, EstateRoutingRequest,
+    HARNESS_DISCOVERY_SCHEMA_V1, HarnessAccountAvailability, HarnessAccountListing,
+    HarnessCapabilities, HarnessDiscoveryEntry, HarnessDiscoveryOptions, HarnessDiscoveryReport,
+    HarnessExecutableInfo, HarnessObservedFreshness, HarnessRoute, HarnessSelectionBinding,
+    IntentScopeKind, LAUNCH_BINDING_SCHEMA_V1, LaunchBindingCheck, LaunchBindingDenial,
+    LaunchBindingDenialCode, LaunchSelectionRequest, MAX_ESTATE_IDEMPOTENCY_ENTRIES,
+    ORCHESTRATION_ENVELOPE_SCHEMA_V1, OrchestrationEnvelope, OrchestratorPolicy, PromptSource,
+    QuotaPressure, RecentIntentRef, ResolvedRoute, RouteFailoverAttempt, RouteSource,
+    RoutingConfigError, THREAD_ZERO_ID, UsageBudgetPosture, canonical_available_harnesses,
+    derive_stable_correlation_id, derive_stable_idempotency_key, discover_local_harnesses,
+    is_canonical_harness, load_repo_agent_routing, parse_agent_routing_toml,
+    parse_authorized_account_declarations, recheck_estate_admission, resolve_estate_routing,
+    resolve_route_with_failover, validate_account_label, verify_launch_binding,
 };
 
 pub use governed_run::{

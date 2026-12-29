@@ -135,29 +135,46 @@
     }
   },
   "change": {
-    "id": "change_01MB0CWYS2FS9HX85QBZ98NH1H",
+    "id": "change_01MB076F4ERDG0ABTJSE0PC4SG",
     "base_commit": "f5e6c943e8873611417312476ef2437c0532df41",
     "target_base": "origin/main"
   },
+  "claims": {
+    "claim:pincher-88-harness-selection": {
+      "statement": "Pincher separates installed executable, supported capabilities, account availability (preserving unknown when unlisted), and observed freshness offline without reading credentials or signing in across Atelier text and JSON outputs, reuses [agent.routing] for explicit harness/model/account selection, re-checks bindings live at launch, and fails closed with zero dispatch on missing CLI, unsupported model, unavailable account, local-only remote routing, running-session mutation, or discovery-to-launch selection drift",
+      "falsifier": "Any passive discovery invokes a CLI or reads credentials, leaks secret/session canaries, drops unknown status, silently switches accounts, routes local-only input to a remote harness, mutates a running session, or allows any of the 5 negative/drift cases in tests/harness_selection_88.rs to dispatch",
+      "status": "open"
+    }
+  },
   "checkpoints": [
     {
-      "id": "cp-right-to-leave-docs-88",
-      "summary": "Document The right to leave operator example in README.md with living spec updates (#88)",
-      "input_digest": "sha256:9e1ece03bbb3cfd8c3402f7a9d5f0814307118fbe6e000480a96493a9b088998"
+      "id": "chk:pincher-88-harness-selection",
+      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch, and 7 end-to-end/negative-control binary tests",
+      "input_digest": "sha256:82a79e990976fb2262b9d0bb371a0eb9ffc5f4986d4d8001412ba52c7a32a39a"
     },
     {
-      "id": "cp-right-to-leave-docs-88-final",
-      "summary": "Approve plan, reconcile v0.6.8 reviewed_sources_digest, and keep README human-facing commands Decapod-CLI-free (#88)",
-      "input_digest": "sha256:90eb4a8004200a76d83bac9c0a56fb612910b3a80b3fcdcb4d308870e1748771"
+      "id": "chk:pincher-88-harness-selection-v2",
+      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch, 7 end-to-end/negative-control binary tests, and reconciled v0.206.2 reviewed_sources_digest",
+      "input_digest": "sha256:0dd6e35690dab468744958b7277079818b89e57da992065e7e1961ab6328c686"
     },
     {
-      "id": "cp-right-to-leave-docs-88-reviewed",
-      "summary": "Record spec reviews for INTERFACES, ARCHITECTURE, SECURITY, and OPERATIONS specs (#88)",
-      "input_digest": "sha256:0b1b6321ec343e650c875d6d6fad3d918486f43adda5354abdd0edb475262369"
+      "id": "chk:pincher-88-harness-selection-v3",
+      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch on ResolvedRoute (zero breaking changes to RunDetail or existing tests), 7 end-to-end/negative-control binary tests, and reconciled v0.206.2 reviewed_sources_digest",
+      "input_digest": "sha256:0383d0807d6c5adb96131d514541d744fd26b4a14c2f50a3d84d386d9876e775"
+    },
+    {
+      "id": "chk:pincher-88-reconcile-main",
+      "summary": "Reconcile origin/main (de70f41, PR #93) into #88 harness selection branch and re-bind canonical spec reviews",
+      "input_digest": "sha256:a0734b94c4e0db48b18937e89443429fe467eaae00d45719d1c5f4a0075fe088"
+    },
+    {
+      "id": "chk:pincher-88-post-merge-spec-reviews",
+      "summary": "Re-bind canonical spec reviews to exact post-merge diff against origin/main (de70f41)",
+      "input_digest": "sha256:74073765619031eab5b4a3a1b2414410375f9fdfcf489e1a91ad10c2ab300963"
     }
   ],
   "intents": {
-    "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H": {
+    "intent:change_01MB076F4ERDG0ABTJSE0PC4SG": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -167,14 +184,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H",
+      "id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Document The right to leave operator example in README (#88)",
-      "refined_intent": "Document The right to leave operator example in README (#88)",
+      "raw_intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
+      "refined_intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -187,7 +204,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Document The right to leave operator example in README (#88)",
+      "intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -195,91 +212,226 @@
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documentation-only README update for The right to leave (#88); runtime architecture remains unchanged.",
-          "reviewed_code_fingerprint": "d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9",
-          "reviewed_diff_fingerprint": "bc8c8dfa3dfb52ab6b002a967b6af5cb898e92ac7ed5eb74bea8a50cfc12c102",
-          "spec_material_hash": "517ce863c595efb0e315f1998f6e3576ba9f13e4402ce622a26dcde41f833b61"
+          "reason": "Documented #88 separated offline local harness discovery (pincher.harness_discovery.v1), launch-time binding re-check (pincher.launch_binding.v1 on ResolvedRoute), and [agent.routing] account reuse in src/orchestration.rs (bound to post-merge diff vs origin/main de70f41)",
+          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
+          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
+          "spec_material_hash": "c2c368b0e99e510e0d842e134f961d0210bc8f78b332a5e3b8f911c45a88cf21"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documentation-only README update for The right to leave (#88); CLI, HTTP, and library interfaces on origin/main remain unchanged.",
-          "reviewed_code_fingerprint": "d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9",
-          "reviewed_diff_fingerprint": "bc8c8dfa3dfb52ab6b002a967b6af5cb898e92ac7ed5eb74bea8a50cfc12c102",
-          "spec_material_hash": "708299c9548f13d76b1f32e41d6d4e301fdb2261b10fa1ac04cf1ae91c5db75f"
+          "reason": "Documented #88 CLI flags on pincher harnesses/run/resume, Celestial Atelier render_harnesses presentation, and fail-closed launch binding fields while keeping RunDetail source-compatible (bound to post-merge diff vs origin/main de70f41)",
+          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
+          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
+          "spec_material_hash": "5d1499c844d235cc7b84d3346d80496c8bc4695b24faa0f4d20908fa3710d992"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Updated OPERATIONS.md monitoring section to reflect The right to leave passive harness discovery documentation in README.md (#88).",
-          "reviewed_code_fingerprint": "d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9",
-          "reviewed_diff_fingerprint": "bc8c8dfa3dfb52ab6b002a967b6af5cb898e92ac7ed5eb74bea8a50cfc12c102",
-          "spec_material_hash": "3742d961c255194acf7099a2c6bf0d1f5801e8ba1de8c2a84e1b15928b09ccbd"
+          "reason": "Documented #88 offline passive discovery, unknown preservation, launch-time re-verification, and live-CLI negative-control test coverage in tests/harness_selection_88.rs alongside PR #93 README right-to-leave reference (bound to post-merge diff vs origin/main de70f41)",
+          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
+          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
+          "spec_material_hash": "cab3923810a8b6b0e9af68a137518a7ff53a914d492d900dd1a6ae8228dbe8bc"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documentation-only README update for The right to leave (#88); security policy and confinement controls remain unchanged.",
-          "reviewed_code_fingerprint": "d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9",
-          "reviewed_diff_fingerprint": "bc8c8dfa3dfb52ab6b002a967b6af5cb898e92ac7ed5eb74bea8a50cfc12c102",
-          "spec_material_hash": "370ae7795a918d3c94c733bee500fb71b3b77fba0c329387521c49f35e8aecc8"
+          "reason": "Documented #88 zero-credential-read offline discovery, secret-shaped account label rejection, local-only egress isolation, no silent account switching, and running-session immutability (bound to post-merge diff vs origin/main de70f41)",
+          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
+          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
+          "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Document The right to leave operator example in README (#88)",
+      "title": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
       "todo_ids": [
-        "docs_01mb0cphkvpa3q0a"
+        "code_01mb06ychz36sfvt"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798531853Z"
+      "updated_at": "1798539571Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:9a582c94a9f36894949ee799cfd40220ea84508ced8f1eb4e2deb818b919eb5e",
-      "checks": [],
-      "current_phase": "intent",
+      "artifact_hash": "sha256:5ad91d041f74b9301100e8e50dcd6819f3c347e45b6eee4738f455ba35428139",
+      "checks": [
+        {
+          "name": "active_dispatch_target_58",
+          "status": "passed"
+        },
+        {
+          "name": "harness_selection_88",
+          "status": "passed"
+        },
+        {
+          "name": "merge-reconcile-origin-main",
+          "status": "passed"
+        },
+        {
+          "name": "orchestration_routing_51",
+          "status": "passed"
+        },
+        {
+          "name": "render_harnesses",
+          "status": "passed"
+        }
+      ],
+      "current_phase": "verify",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01MB076G413EBQW3R7CMXTHZHA",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MB076G413EBQW3R7CMXTHZHA",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01MB076G413EBQW3R7CMXTHZHA": {
+            "evidence_only": true,
+            "id": "branch_01MB076G413EBQW3R7CMXTHZHA",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
+            "steps": [
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:4",
+                "observations": [
+                  ".decapod/config.toml",
+                  "src/orchestration.rs",
+                  "src/main.rs",
+                  "src/cli_fmt.rs",
+                  "src/host_contract.rs",
+                  "src/provider.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/orchestration.rs",
+                  "src/host_contract.rs",
+                  "src/provider.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/cli_fmt.rs",
+                  "src/main.rs",
+                  "src/lib.rs",
+                  "tests/harness_selection_88.rs",
+                  "tests/decision_recovery.rs",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "Targeted tests passed: harness_selection_88 (7/7), render_harnesses (1/1), orchestration_routing_51 (5/5), active_dispatch_target_58 (7/7), targeted clippy -D warnings (0 warnings), cargo fmt --check (clean)"
+                ],
+                "proof_refs": [
+                  "harness_selection_88",
+                  "render_harnesses",
+                  "orchestration_routing_51",
+                  "active_dispatch_target_58"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              },
+              {
+                "action": "verify",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "README.md",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "Merged origin/main (de70f41, PR #93) cleanly into #88 branch, preserved README.md and INTENT/OPERATIONS right-to-leave prose alongside #88 living specs, refreshed 0.206.2 projections and canonical spec reviews (repo_signal_fingerprint=014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de)"
+                ],
+                "proof_refs": [
+                  "merge-reconcile-origin-main"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [],
-      "intent_id": "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H",
-      "modified_files": [],
+      "evidence": [
+        "Merged origin/main (de70f41, PR #93) cleanly into #88 branch, preserved README.md and INTENT/OPERATIONS right-to-leave prose alongside #88 living specs, refreshed 0.206.2 projections and canonical spec reviews (repo_signal_fingerprint=014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de)",
+        "Targeted tests passed: harness_selection_88 (7/7), render_harnesses (1/1), orchestration_routing_51 (5/5), active_dispatch_target_58 (7/7), targeted clippy -D warnings (0 warnings), cargo fmt --check (clean)"
+      ],
+      "inspected_files": [
+        ".decapod/config.toml",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        "README.md",
+        "src/cli_fmt.rs",
+        "src/host_contract.rs",
+        "src/main.rs",
+        "src/orchestration.rs",
+        "src/provider.rs",
+        "src/runtime.rs",
+        "src/server.rs"
+      ],
+      "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
+      "modified_files": [
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        ".decapod/managed/specs/SECURITY.md",
+        "src/cli_fmt.rs",
+        "src/host_contract.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/orchestration.rs",
+        "src/provider.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "tests/decision_recovery.rs",
+        "tests/harness_selection_88.rs"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MB0CWZBPQD7DK022XDMKFA5Y",
+      "run_id": "branch_01MB076G413EBQW3R7CMXTHZHA",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "docs_01mb0cphkvpa3q0a",
+      "task_id": "code_01mb06ychz36sfvt",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

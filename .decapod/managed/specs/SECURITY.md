@@ -7,7 +7,7 @@
 - **Credential Exposure:** Eliminated legacy `session.token` INFO logging and `Debug`/`Serialize` leaks across `src/decapod/{mod,session,agent}.rs`; `SecretString` redacts API keys and bearer tokens across `Debug`, `Display`, events, and sanitized HTTP errors.
 
 ## Authentication
-- `pincher harnesses --check-login` invokes only the installed CLI status commands, with an allowlisted child environment and null standard streams. This opt-in check uses exit status, never exports account identities or credentials, and cannot approve a run. The provider still owns the active CLI login. Use a trusted PATH.
+- `pincher harnesses` (`#88`, `discover_local_harnesses` and `verify_launch_binding` in `src/orchestration.rs`) performs passive discovery strictly offline by stat-checking absolute `PATH` entries without spawning CLIs, reading credential files, reading secret env vars, or signing anyone in (`credentials_read == false`, `sign_in_attempted == false`, `grants_task_authority == false`). Opt-in `--check-login` invokes only the installed CLI status commands with an allowlisted child environment and null standard streams, using exit status only. `validate_account_label` rejects secret/credential/JWT-shaped strings from `[agent.routing]`, CLI `--account`, and HTTP bodies (`INVALID_ACCOUNT_LABEL`) without echoing the rejected value. Launch-time re-verification fails closed with zero dispatch on missing executables (`HARNESS_CLI_MISSING`), unsupported models (`UNSUPPORTED_MODEL`), unavailable or unlisted accounts (`ACCOUNT_UNAVAILABLE`, never silently switching accounts), discovery-to-launch selection drift (`SELECTION_CHANGED_BEFORE_LAUNCH`), local-only egress routed to remote harnesses or hosted endpoints (`LOCAL_ONLY_EGRESS_VIOLATION`), or attempts to mutate a running session's bound `(harness, model, account)` (`RUNNING_SESSION_SELECTION_IMMUTABLE` / `TARGET_BINDING_MISMATCH` on `CompositionTargetBinding.expected_account`, enforced even when `allow_fallback_route == true`). Use a trusted `PATH`.
 - `ProviderConfig` clears the old key on changes to provider or endpoint and validates a proposed update before installing it. A new runtime key rotates the configuration revision. Bound calls refuse a changed revision, and the provider HTTP client does not follow redirects.
 - `pincher serve` reads its bearer token exclusively from stdin (`--auth-token-stdin`) and verifies `Authorization: Bearer` in constant time (`constant_time_eq`) on every request, rejecting unauthenticated calls with `401`.
 
@@ -54,7 +54,7 @@ Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, 
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
+- Repository signal fingerprint: `014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (28 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

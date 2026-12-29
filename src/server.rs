@@ -16,12 +16,15 @@ use crate::host_contract::{
 use crate::kernel_adapter::{CloudDecisionEvidence, validate_decapod_todo_id};
 use crate::orchestration::{
     ActiveWorkstreamRef, AuthorizedRepoEntry, CANONICAL_HARNESS_IDS, CONCISE_LIFECYCLE_SCHEMA_V1,
-    ConciseLifecycleResponse, ESTATE_ROUTING_SCHEMA_V1, EstateDispatchIdempotencyCache,
-    EstateDispatchRecord, EstateRoutingDisposition, EstateRoutingRequest, IntentScopeKind,
+    CanonicalHarness, ConciseLifecycleResponse, ESTATE_ROUTING_SCHEMA_V1,
+    EstateDispatchIdempotencyCache, EstateDispatchRecord, EstateRoutingDisposition,
+    EstateRoutingRequest, HarnessAccountListing, HarnessDiscoveryOptions, HarnessRoute,
+    IntentScopeKind, LaunchBindingDenial, LaunchBindingDenialCode, LaunchSelectionRequest,
     ORCHESTRATION_ENVELOPE_SCHEMA_V1, OrchestrationEnvelope, RoutingConfigError, THREAD_ZERO_ID,
     canonical_available_harnesses, derive_stable_correlation_id, derive_stable_idempotency_key,
-    load_repo_agent_routing, recheck_estate_admission, resolve_estate_routing,
-    resolve_route_with_failover,
+    discover_local_harnesses, load_repo_agent_routing, recheck_estate_admission,
+    resolve_estate_routing, resolve_route_with_failover, validate_account_label,
+    verify_launch_binding,
 };
 use crate::provider::{
     OpenAiCompatibleProvider, ProviderStatus, ProviderUpdateRequest, SecretString,
@@ -280,6 +283,25 @@ impl ApiError {
         }
     }
 
+    fn from_launch_denial(denial: LaunchBindingDenial) -> Self {
+        let status = match denial.code {
+            LaunchBindingDenialCode::SelectionChangedBeforeLaunch
+            | LaunchBindingDenialCode::RunningSessionSelectionImmutable => StatusCode::CONFLICT,
+            LaunchBindingDenialCode::HarnessCliMissing
+            | LaunchBindingDenialCode::AccountUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            LaunchBindingDenialCode::LocalOnlyEgressViolation => StatusCode::FORBIDDEN,
+            LaunchBindingDenialCode::UnsupportedHarness
+            | LaunchBindingDenialCode::UnsupportedModel
+            | LaunchBindingDenialCode::InvalidAccountLabel => StatusCode::BAD_REQUEST,
+        };
+        Self {
+            status,
+            code: Some(denial.code.as_str().to_string()),
+            message: denial.message.clone(),
+            extra: serde_json::to_value(&denial).ok(),
+        }
+    }
+
     fn from_routing_error(err: RoutingConfigError) -> Self {
         match err {
             RoutingConfigError::AllRoutesUnavailable { .. } => {
@@ -423,6 +445,14 @@ struct SubmitIntentBody {
     plan_approved: bool,
     #[serde(default)]
     model: Option<String>,
+    #[serde(default)]
+    harness: Option<String>,
+    #[serde(default)]
+    account: Option<String>,
+    #[serde(default)]
+    expected_binding: Option<String>,
+    #[serde(default)]
+    available_accounts: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     reasoning_effort: Option<String>,
     #[serde(default)]
@@ -724,6 +754,7 @@ async fn handle_get_routing(
             "selected_target": selected_target,
             "canonical_harnesses": CANONICAL_HARNESS_IDS,
             "available_harnesses": canonical_available_harnesses(),
+            "harness_discovery": discover_local_harnesses(&HarnessDiscoveryOptions::passive_from_env()),
             "routing": repo_routing,
             "fallback_chain": fallback_chain,
         })));
@@ -786,6 +817,7 @@ async fn handle_get_routing(
         "repo_identities": inventory_identities,
         "canonical_harnesses": CANONICAL_HARNESS_IDS,
         "available_harnesses": canonical_available_harnesses(),
+        "harness_discovery": discover_local_harnesses(&HarnessDiscoveryOptions::passive_from_env()),
         "authorized_inventory": authorized_inventory,
     })))
 }
@@ -1187,18 +1219,107 @@ async fn handle_submit_intent(
         .clone()
         .or_else(|| resolved_route.as_ref().map(|r| r.selected.model.clone()));
     let provider_status = state.runtime.provider().status();
-    let effective_harness = resolved_route
-        .as_ref()
-        .map(|r| r.selected.harness.clone())
+    let effective_harness = body
+        .harness
+        .clone()
+        .or_else(|| resolved_route.as_ref().map(|r| r.selected.harness.clone()))
         .or_else(|| Some(provider_status.provider_name.to_ascii_lowercase()));
     let effective_model_for_target = effective_model
         .clone()
         .or_else(|| Some(provider_status.model.clone()));
+    let effective_account = body
+        .account
+        .clone()
+        .filter(|a| !a.trim().is_empty())
+        .or_else(|| {
+            resolved_route
+                .as_ref()
+                .and_then(|r| r.selected.account.clone())
+        });
     let fallback_applied = resolved_route.as_ref().is_some_and(|r| r.failed_over);
 
-    // Composition target binding guard (#58): fail closed before execution if
+    // Launch-time harness/model/account binding re-check (#88): fail closed with
+    // zero dispatch when an explicit harness, account, or expected binding is
+    // requested and cannot be verified live.
+    let mut launch_binding = None;
+    let should_verify_launch = body.harness.is_some()
+        || body.account.is_some()
+        || body.expected_binding.is_some()
+        || !body.available_accounts.is_empty();
+    if should_verify_launch {
+        let mut declared_accounts = BTreeMap::new();
+        for (raw_h, accts) in &body.available_accounts {
+            let Some(h) = CanonicalHarness::parse(raw_h) else {
+                return Err(ApiError::bad_request_with_code(
+                    "UNSUPPORTED_HARNESS",
+                    format!("unsupported harness `{raw_h}` in available_accounts"),
+                ));
+            };
+            let mut clean = Vec::new();
+            for raw_a in accts {
+                clean.push(validate_account_label(raw_a).map_err(ApiError::from_routing_error)?);
+            }
+            declared_accounts.insert(
+                h,
+                HarnessAccountListing {
+                    available_accounts: clean,
+                    selected_account: None,
+                },
+            );
+        }
+        let active_session_binding = body.target_run_id.as_deref().and_then(|rid| {
+            state
+                .runtime
+                .get_run_detail(&repo, rid)
+                .ok()
+                .flatten()
+                .and_then(|d| {
+                    d.orchestration_route.map(|r| {
+                        if let Some(b) = r.launch_binding {
+                            let mut route = HarnessRoute::new(b.harness, b.model);
+                            route.account = b.account;
+                            route
+                        } else {
+                            r.selected
+                        }
+                    })
+                })
+        });
+        let mut disc_opts = HarnessDiscoveryOptions::passive_from_env();
+        disc_opts.declared_accounts = declared_accounts;
+        disc_opts.pincher_configured_model = Some(provider_status.model.clone());
+        let discovery = discover_local_harnesses(&disc_opts);
+        let repo_routing_live =
+            load_repo_agent_routing(&repo).map_err(ApiError::from_routing_error)?;
+        let check = verify_launch_binding(
+            &LaunchSelectionRequest {
+                repo_routing: repo_routing_live,
+                explicit_harness: body.harness.clone(),
+                explicit_model: body.model.clone(),
+                explicit_account: body.account.clone(),
+                required_egress_scope: body.egress_scope,
+                pincher_provider_egress: Some(provider_status.egress_scope),
+                pincher_configured_model: Some(provider_status.model.clone()),
+                expected_binding_fingerprint: body.expected_binding.clone(),
+                expected_route: None,
+                active_session_binding,
+            },
+            &discovery,
+        );
+        if !check.allowed {
+            let denial = check.denial.unwrap_or(LaunchBindingDenial {
+                code: LaunchBindingDenialCode::AccountUnavailable,
+                message: "launch binding verification denied".to_string(),
+                mismatched_fields: Vec::new(),
+            });
+            return Err(ApiError::from_launch_denial(denial));
+        }
+        launch_binding = check.binding;
+    }
+
+    // Composition target binding guard (#58, #88): fail closed before execution if
     // the prompt was composed for a different repo, worktree, agent, harness,
-    // model, todo, or run. Preserves the draft with zero silent retargeting.
+    // model, account, todo, or run. Preserves the draft with zero silent retargeting.
     if let Some(ref binding) = body.composition_binding {
         let existing_wt = body.target_run_id.as_deref().and_then(|rid| {
             state
@@ -1220,7 +1341,8 @@ async fn handle_submit_intent(
             body.target_run_id.clone(),
             effective_request_mode,
             body.path_scope.clone(),
-        );
+        )
+        .with_account(effective_account.clone());
         binding
             .verify_against(&candidate_target, fallback_applied)
             .map_err(ApiError::from_target_mismatch)?;
@@ -1242,6 +1364,7 @@ async fn handle_submit_intent(
         comparison_context: body.comparison_context,
         plan_approved: body.plan_approved,
         model: effective_model,
+        account: effective_account,
         reasoning_effort: body.reasoning_effort,
         required_egress_scope: body.egress_scope,
         expected_base: body.expected_base,
@@ -1253,6 +1376,7 @@ async fn handle_submit_intent(
         tool_discovery_policy: None,
         orchestration_envelope: effective_orchestration_envelope,
         resolved_route: resolved_route.clone(),
+        launch_binding,
     };
     let mut detail = if body.synchronous {
         state

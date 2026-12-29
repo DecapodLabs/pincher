@@ -36,7 +36,9 @@ use crate::kernel_adapter::{
     verify_effective_backend_parity, verify_expected_base_matches,
     verify_validation_outcome_freshness,
 };
-use crate::orchestration::{ConciseLifecycleResponse, OrchestrationEnvelope, ResolvedRoute};
+use crate::orchestration::{
+    ConciseLifecycleResponse, HarnessSelectionBinding, OrchestrationEnvelope, ResolvedRoute,
+};
 use crate::provider::{
     ChatMessage, CompletionOptions, DeltaCallback, ModelProvider, ModelToolCall, ProviderCallError,
 };
@@ -219,6 +221,8 @@ pub struct StartIntentOptions {
     pub plan_approved: bool,
     /// Optional per-run model override bound at run start (#15).
     pub model: Option<String>,
+    /// Optional explicit non-secret account label bound at run start (#88).
+    pub account: Option<String>,
     /// Optional per-run reasoning effort control bound at run start (#15).
     pub reasoning_effort: Option<String>,
     /// Optional required egress scope (e.g., `Some(EgressScope::LocalOnly)` refuses hosted providers) (#15).
@@ -244,6 +248,8 @@ pub struct StartIntentOptions {
     pub orchestration_envelope: Option<OrchestrationEnvelope>,
     /// Optional resolved harness+model route with failover audit trail (#51).
     pub resolved_route: Option<ResolvedRoute>,
+    /// Optional launch-time verified harness/model/account binding (#88).
+    pub launch_binding: Option<HarnessSelectionBinding>,
 }
 
 impl StartIntentOptions {
@@ -264,6 +270,7 @@ impl StartIntentOptions {
             // opt into an interactive plan review gate.
             plan_approved: true,
             model: None,
+            account: None,
             reasoning_effort: None,
             required_egress_scope: None,
             expected_base: None,
@@ -275,6 +282,7 @@ impl StartIntentOptions {
             tool_discovery_policy: None,
             orchestration_envelope: None,
             resolved_route: None,
+            launch_binding: None,
         }
     }
 
@@ -2928,9 +2936,20 @@ impl PincherRuntime {
             .clone()
             .filter(|r| !r.trim().is_empty())
             .or_else(|| provider_status.reasoning_effort.clone());
+        let effective_account = opts
+            .account
+            .clone()
+            .filter(|a| !a.trim().is_empty())
+            .or_else(|| opts.launch_binding.as_ref().and_then(|b| b.account.clone()))
+            .or_else(|| {
+                opts.resolved_route
+                    .as_ref()
+                    .and_then(|r| r.selected.account.clone())
+            });
         let inference_binding = RunInferenceBinding {
             provider: provider_status.provider_name.clone(),
             model: effective_model,
+            account: effective_account,
             reasoning_effort: effective_reasoning,
             egress_scope: provider_status.egress_scope,
             config_revision: provider_status.config_revision.clone(),
@@ -2945,6 +2964,30 @@ impl PincherRuntime {
                     .as_ref()
                     .and_then(|e| e.usage_posture.clone())
             });
+        let effective_orchestration_route =
+            match (opts.resolved_route.clone(), opts.launch_binding.clone()) {
+                (Some(mut route), Some(binding)) => {
+                    route.launch_binding = Some(binding);
+                    Some(route)
+                }
+                (Some(route), None) => Some(route),
+                (None, Some(binding)) => {
+                    let mut selected =
+                        crate::orchestration::HarnessRoute::new(&binding.harness, &binding.model);
+                    selected.account = binding.account.clone();
+                    Some(ResolvedRoute {
+                        selected,
+                        route_source: binding.route_source,
+                        orchestrator_policy: crate::orchestration::OrchestratorPolicy::ExplicitOnly,
+                        failed_over: false,
+                        failover_attempts: Vec::new(),
+                        remaining_fallback_chain: Vec::new(),
+                        usage_posture: crate::orchestration::UsageBudgetPosture::default(),
+                        launch_binding: Some(binding),
+                    })
+                }
+                (None, None) => None,
+            };
         let mut detail = RunDetail {
             summary: RunSummary {
                 schema_version: HOST_CONTRACT_SCHEMA_VERSION.to_string(),
@@ -3011,7 +3054,7 @@ impl PincherRuntime {
             resource_meters: Vec::new(),
             tool_guard_audits: Vec::new(),
             tool_effect_receipts: Vec::new(),
-            orchestration_route: opts.resolved_route.clone(),
+            orchestration_route: effective_orchestration_route,
             concise_lifecycle: None,
             usage_posture: initial_usage_posture,
             session_observation: None,

@@ -4,12 +4,17 @@ use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
 use cli_fmt::{ServeSummary, StyleMode};
 use pincher::{
-    GovernanceTransport, HOST_CONTRACT_SCHEMA_VERSION, NativeDecapodControlPlane,
-    OpenAiCompatibleProvider, PincherRuntime, ProcessDecapodControlPlane, ProviderUpdateRequest,
-    RequestMode, RunEventStore, SecretString, StartIntentOptions, build_governance_kernel,
+    CanonicalHarness, EgressScope, GovernanceTransport, HOST_CONTRACT_SCHEMA_VERSION,
+    HarnessDiscoveryOptions, HarnessRoute, LaunchSelectionRequest, NativeDecapodControlPlane,
+    OpenAiCompatibleProvider, OrchestratorPolicy, PincherRuntime, ProcessDecapodControlPlane,
+    ProviderConfig, ProviderUpdateRequest, RequestMode, ResolvedRoute, RunEventStore, SecretString,
+    StartIntentOptions, UsageBudgetPosture, build_governance_kernel, discover_local_harnesses,
+    load_repo_agent_routing, parse_authorized_account_declarations,
     server::{ServerState, serve_on_listener},
+    verify_launch_binding,
 };
-use std::io::Read;
+use std::collections::BTreeMap;
+use std::io::{IsTerminal, Read};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -29,8 +34,9 @@ interface directly with Pincher or through Amnion and Darkmatter.";
 
 const CLI_AFTER_HELP: &str = "\
 Examples:
-  Inspect runtime and embedded Decapod kernel provenance
+  Inspect runtime, local harnesses, and embedded Decapod kernel provenance
     pincher version
+    pincher harnesses --human
     pincher probe --repo .
 
   Execute a governed run or inspect repository run history
@@ -39,6 +45,13 @@ Examples:
 
   Start the authenticated loopback host server for Amnion or Darkmatter
     printf '%s' \"$PINCHER_TOKEN\" | pincher serve --listen 127.0.0.1:7433 --auth-token-stdin";
+
+const HARNESSES_AFTER_HELP: &str = "\
+Examples:
+  pincher harnesses --human
+  pincher harnesses --json
+  pincher harnesses --repo . --verify-launch --json
+  pincher harnesses --check-login --human";
 
 const PROBE_AFTER_HELP: &str = "\
 Examples:
@@ -92,7 +105,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Discover local harnesses without running agents or reading their credentials.
+    /// Discover local harnesses offline without running agents or reading credentials.
+    #[command(after_help = HARNESSES_AFTER_HELP)]
     Harnesses {
         /// Ask installed CLIs about the active login. Only the exit status is used.
         #[arg(long)]
@@ -100,6 +114,36 @@ enum Commands {
         /// Read one bounded provider report from `agy usage --json` on stdin.
         #[arg(long)]
         agy_usage_stdin: bool,
+        /// Emit machine-readable JSON (`pincher.harness_discovery.v1`).
+        #[arg(long, conflicts_with = "human")]
+        json: bool,
+        /// Emit human-readable Celestial Atelier text output.
+        #[arg(long, alias = "text", conflicts_with = "json")]
+        human: bool,
+        /// Optional repository path whose `.decapod/config.toml` `[agent.routing]` is inspected.
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        /// Optional explicit harness selection (`antigravity`, `claude`, `codex`, `pincher`).
+        #[arg(long)]
+        harness: Option<String>,
+        /// Optional explicit model selection.
+        #[arg(long)]
+        model: Option<String>,
+        /// Optional explicit non-secret account label selection.
+        #[arg(long)]
+        account: Option<String>,
+        /// Require strict `local_only` egress (forbids remote harnesses or hosted endpoints).
+        #[arg(long)]
+        local_only: bool,
+        /// Optional repeatable authorized non-secret account listing (`HARNESS=ACCOUNT`).
+        #[arg(long = "available-account")]
+        available_accounts: Vec<String>,
+        /// Expected launch binding fingerprint captured at discovery time (detects selection drift).
+        #[arg(long)]
+        expected_binding: Option<String>,
+        /// Perform fail-closed launch-time binding re-check (exits non-zero when denied).
+        #[arg(long)]
+        verify_launch: bool,
     },
     /// Show Pincher version, embedded Decapod kernel version, and host protocol.
     Version {
@@ -135,6 +179,24 @@ enum Commands {
         /// Override the configured model identifier for this run.
         #[arg(long)]
         model: Option<String>,
+        /// Explicit canonical harness selection (`antigravity`, `claude`, `codex`, `pincher`).
+        #[arg(long)]
+        harness: Option<String>,
+        /// Explicit non-secret account label selection (never a credential value).
+        #[arg(long)]
+        account: Option<String>,
+        /// Require strict `local_only` egress (never moves local input to a remote service).
+        #[arg(long)]
+        local_only: bool,
+        /// Expected launch binding fingerprint captured at discovery time (fail closed if changed).
+        #[arg(long)]
+        expected_binding: Option<String>,
+        /// Ask installed CLIs about active login during launch re-check (exit status only).
+        #[arg(long)]
+        check_login: bool,
+        /// Optional repeatable authorized non-secret account listing (`HARNESS=ACCOUNT`).
+        #[arg(long = "available-account")]
+        available_accounts: Vec<String>,
         /// Decapod control-plane transport.
         #[arg(long, value_enum, default_value_t = TransportArg::Native)]
         transport: TransportArg,
@@ -165,6 +227,15 @@ enum Commands {
         /// Optional follow-up guidance for the resumed turn.
         #[arg(long)]
         message: Option<String>,
+        /// Optional expected harness (fail closed if different from the running session's binding).
+        #[arg(long)]
+        harness: Option<String>,
+        /// Optional expected model (fail closed if different from the running session's binding).
+        #[arg(long)]
+        model: Option<String>,
+        /// Optional expected account label (fail closed if different from the running session's binding).
+        #[arg(long)]
+        account: Option<String>,
         /// Decapod control-plane transport.
         #[arg(long, value_enum, default_value_t = TransportArg::Native)]
         transport: TransportArg,
@@ -374,8 +445,8 @@ fn agy_quota_buckets(input: impl Read) -> Result<Vec<serde_json::Value>> {
     Ok(buckets)
 }
 
-async fn login_status(harness: pincher::CanonicalHarness) -> Option<bool> {
-    use pincher::CanonicalHarness::*;
+async fn login_status(harness: CanonicalHarness) -> Option<bool> {
+    use CanonicalHarness::*;
     use std::process::Stdio;
     let args = match harness {
         Antigravity => &["login", "--status"][..],
@@ -422,24 +493,106 @@ async fn async_main() -> Result<()> {
         Commands::Harnesses {
             check_login,
             agy_usage_stdin,
+            json,
+            human,
+            repo,
+            harness,
+            model,
+            account,
+            local_only,
+            available_accounts,
+            expected_binding,
+            verify_launch,
         } => {
             let buckets = agy_usage_stdin
                 .then(|| agy_quota_buckets(std::io::stdin()))
                 .transpose()?;
-            let mut signed_in = std::collections::BTreeMap::new();
+            let declared_accounts = parse_authorized_account_declarations(&available_accounts)
+                .map_err(|e| anyhow!("{e}"))?;
+            let mut login_probes = BTreeMap::new();
             if check_login {
-                for harness in pincher::CanonicalHarness::all() {
-                    signed_in.insert(harness.as_str(), login_status(harness).await);
+                for h in CanonicalHarness::all() {
+                    login_probes.insert(h, login_status(h).await);
                 }
             }
-            println!(
-                "{}",
-                serde_json::json!({
-                    "available_harnesses": pincher::canonical_available_harnesses(),
-                    "signed_in": signed_in,
-                    "quota_buckets": buckets,
-                })
-            );
+            let mut opts = HarnessDiscoveryOptions::passive_from_env();
+            opts.login_probes = login_probes;
+            opts.declared_accounts = declared_accounts;
+            if let Some(ref b) = buckets {
+                opts.quota_buckets = Some(b.clone());
+                opts.usage_source = Some("agy_usage_stdin".to_string());
+                opts.usage_observed_at = Some(opts.observed_at);
+            }
+            let mut report = discover_local_harnesses(&opts);
+
+            let should_check_selection = verify_launch
+                || repo.is_some()
+                || harness.is_some()
+                || model.is_some()
+                || account.is_some()
+                || local_only
+                || expected_binding.is_some();
+            if should_check_selection {
+                let repo_routing = match repo.as_deref() {
+                    Some(path) => load_repo_agent_routing(path).map_err(|e| anyhow!("{e}"))?,
+                    None => None,
+                };
+                let pincher_egress = std::env::var("PINCHER_PROVIDER")
+                    .ok()
+                    .filter(|p| p.trim().eq_ignore_ascii_case("ollama"))
+                    .map(|_| EgressScope::LocalOnly)
+                    .or_else(|| {
+                        std::env::var("PINCHER_PROVIDER_URL")
+                            .ok()
+                            .filter(|u| !u.trim().is_empty())
+                            .map(|u| pincher::derive_egress_scope("custom", &u))
+                    });
+                let pincher_model = std::env::var("PINCHER_MODEL")
+                    .ok()
+                    .map(|m| m.trim().to_string())
+                    .filter(|m| !m.is_empty());
+                let check = verify_launch_binding(
+                    &LaunchSelectionRequest {
+                        repo_routing,
+                        explicit_harness: harness,
+                        explicit_model: model,
+                        explicit_account: account,
+                        required_egress_scope: local_only.then_some(EgressScope::LocalOnly),
+                        pincher_provider_egress: pincher_egress,
+                        pincher_configured_model: pincher_model,
+                        expected_binding_fingerprint: expected_binding,
+                        expected_route: None,
+                        active_session_binding: None,
+                    },
+                    &report,
+                );
+                report.selection_check = Some(check);
+            }
+
+            let emit_human = if human {
+                true
+            } else if json || agy_usage_stdin {
+                false
+            } else {
+                std::io::stdout().is_terminal()
+            };
+
+            if emit_human {
+                println!(
+                    "{}",
+                    cli_fmt::render_harnesses(&report, StyleMode::detect_stdout())
+                );
+            } else {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            }
+
+            if verify_launch
+                && let Some(ref check) = report.selection_check
+                && !check.allowed
+                && let Some(ref denial) = check.denial
+            {
+                return Err(anyhow!("{}: {}", denial.code.as_str(), denial.message));
+            }
             Ok(())
         }
         Commands::Version { json } => {
@@ -502,6 +655,12 @@ async fn async_main() -> Result<()> {
             repo,
             intent,
             model,
+            harness,
+            account,
+            local_only,
+            expected_binding,
+            check_login,
+            available_accounts,
             transport,
             agent_id,
             events_jsonl,
@@ -512,10 +671,115 @@ async fn async_main() -> Result<()> {
             if let Some(ref raw_todo) = todo_id {
                 pincher::validate_decapod_todo_id(raw_todo)?;
             }
-            let (runtime, _) = build_runtime(transport.into(), model, agent_id.clone())?;
+            let repo_routing = load_repo_agent_routing(&repo).map_err(|e| anyhow!("{e}"))?;
+            let has_explicit_selection = harness.is_some()
+                || account.is_some()
+                || expected_binding.is_some()
+                || local_only
+                || check_login
+                || !available_accounts.is_empty()
+                || repo_routing.is_some();
+
+            let mut verified_launch_binding = None;
+            let mut resolved_route = None;
+            let mut effective_model_for_provider = model.clone();
+            let mut effective_account = account.clone();
+
+            if has_explicit_selection {
+                let declared_accounts = parse_authorized_account_declarations(&available_accounts)
+                    .map_err(|e| anyhow!("{e}"))?;
+                let mut login_probes = BTreeMap::new();
+                if check_login {
+                    for h in CanonicalHarness::all() {
+                        login_probes.insert(h, login_status(h).await);
+                    }
+                }
+                let effective_harness_hint = harness
+                    .as_deref()
+                    .or_else(|| {
+                        repo_routing
+                            .as_ref()
+                            .and_then(|r| r.primary.as_ref())
+                            .map(|p| p.harness.as_str())
+                    })
+                    .unwrap_or("pincher");
+                let (pincher_egress, pincher_model) = if effective_harness_hint
+                    .trim()
+                    .eq_ignore_ascii_case("pincher")
+                {
+                    let cfg = ProviderConfig::from_env();
+                    (
+                        cfg.as_ref().map(|c| c.egress_scope),
+                        cfg.as_ref().map(|c| c.model.clone()),
+                    )
+                } else {
+                    (None, None)
+                };
+                let mut disc_opts = HarnessDiscoveryOptions::passive_from_env();
+                disc_opts.login_probes = login_probes;
+                disc_opts.declared_accounts = declared_accounts;
+                disc_opts.pincher_configured_model = pincher_model.clone();
+                let discovery = discover_local_harnesses(&disc_opts);
+
+                let check = verify_launch_binding(
+                    &LaunchSelectionRequest {
+                        repo_routing: repo_routing.clone(),
+                        explicit_harness: harness,
+                        explicit_model: model.clone(),
+                        explicit_account: account,
+                        required_egress_scope: local_only.then_some(EgressScope::LocalOnly),
+                        pincher_provider_egress: pincher_egress,
+                        pincher_configured_model: pincher_model,
+                        expected_binding_fingerprint: expected_binding,
+                        expected_route: None,
+                        active_session_binding: None,
+                    },
+                    &discovery,
+                );
+                if !check.allowed {
+                    let denial = check
+                        .denial
+                        .expect("denied LaunchBindingCheck must carry denial detail");
+                    return Err(anyhow!("{}: {}", denial.code.as_str(), denial.message));
+                }
+                if let Some(binding) = check.binding {
+                    let mut route = HarnessRoute::new(&binding.harness, &binding.model);
+                    route.account = binding.account.clone();
+                    effective_account = binding.account.clone();
+                    if binding.harness == "pincher" && effective_model_for_provider.is_none() {
+                        effective_model_for_provider = Some(binding.model.clone());
+                    }
+                    resolved_route = Some(ResolvedRoute {
+                        selected: route,
+                        route_source: binding.route_source,
+                        orchestrator_policy: repo_routing
+                            .as_ref()
+                            .map(|r| r.orchestrator_policy)
+                            .unwrap_or(OrchestratorPolicy::ExplicitOnly),
+                        failed_over: false,
+                        failover_attempts: Vec::new(),
+                        remaining_fallback_chain: Vec::new(),
+                        usage_posture: UsageBudgetPosture::default(),
+                        launch_binding: Some(binding.clone()),
+                    });
+                    verified_launch_binding = Some(binding);
+                }
+            }
+
+            let (runtime, _) = build_runtime(
+                transport.into(),
+                effective_model_for_provider,
+                agent_id.clone(),
+            )?;
             let mut opts = StartIntentOptions::new(&repo, intent);
             opts.agent_id = agent_id;
             opts.todo_id = todo_id;
+            opts.account = effective_account;
+            opts.resolved_route = resolved_route;
+            opts.launch_binding = verified_launch_binding;
+            if local_only {
+                opts.required_egress_scope = Some(EgressScope::LocalOnly);
+            }
             if read_only {
                 opts.request_mode = RequestMode::ReadOnly;
             }
@@ -534,9 +798,66 @@ async fn async_main() -> Result<()> {
             repo,
             run_id,
             message,
+            harness,
+            model,
+            account,
             transport,
         } => {
             let (runtime, _) = build_runtime(transport.into(), None, None)?;
+            if harness.is_some() || model.is_some() || account.is_some() {
+                let existing = runtime
+                    .get_run_detail(&repo, &run_id)?
+                    .ok_or_else(|| anyhow!("run `{run_id}` not found"))?;
+                let active_route = existing
+                    .orchestration_route
+                    .as_ref()
+                    .and_then(|r| r.launch_binding.as_ref())
+                    .map(|b| {
+                        let mut r = HarnessRoute::new(&b.harness, &b.model);
+                        r.account = b.account.clone();
+                        r
+                    })
+                    .or_else(|| {
+                        existing
+                            .orchestration_route
+                            .as_ref()
+                            .map(|r| r.selected.clone())
+                    })
+                    .or_else(|| {
+                        existing.summary.inference_binding.as_ref().map(|b| {
+                            let h = CanonicalHarness::parse(&b.provider)
+                                .map(|c| c.as_str())
+                                .unwrap_or("pincher");
+                            let mut r = HarnessRoute::new(h, &b.model);
+                            r.account = b.account.clone();
+                            r
+                        })
+                    });
+                if let Some(active) = active_route {
+                    let discovery =
+                        discover_local_harnesses(&HarnessDiscoveryOptions::passive_from_env());
+                    let check = verify_launch_binding(
+                        &LaunchSelectionRequest {
+                            repo_routing: None,
+                            explicit_harness: harness.or_else(|| Some(active.harness.clone())),
+                            explicit_model: model.or_else(|| Some(active.model.clone())),
+                            explicit_account: account.or_else(|| active.account.clone()),
+                            required_egress_scope: None,
+                            pincher_provider_egress: None,
+                            pincher_configured_model: Some(active.model.clone()),
+                            expected_binding_fingerprint: None,
+                            expected_route: None,
+                            active_session_binding: Some(active),
+                        },
+                        &discovery,
+                    );
+                    if !check.allowed
+                        && let Some(denial) = check.denial
+                    {
+                        return Err(anyhow!("{}: {}", denial.code.as_str(), denial.message));
+                    }
+                }
+            }
             let detail = runtime
                 .resume_run(&repo, &run_id, message.as_deref())
                 .await?;
