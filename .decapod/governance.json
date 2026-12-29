@@ -144,6 +144,11 @@
       "id": "cp-right-to-leave-docs-88",
       "summary": "Document The right to leave operator example in README.md with living spec updates (#88)",
       "input_digest": "sha256:9e1ece03bbb3cfd8c3402f7a9d5f0814307118fbe6e000480a96493a9b088998"
+    },
+    {
+      "id": "cp-right-to-leave-docs-88-final",
+      "summary": "Approve plan, reconcile v0.6.8 reviewed_sources_digest, and keep README human-facing commands Decapod-CLI-free (#88)",
+      "input_digest": "sha256:90eb4a8004200a76d83bac9c0a56fb612910b3a80b3fcdcb4d308870e1748771"
     }
   ],
   "intents": {
@@ -171,18 +176,27 @@
   },
   "sections": {
     "plan": {
-      "constraints": {},
+      "constraints": {
+        "file_touch_budget": null,
+        "forbidden_paths": []
+      },
+      "deferred_questions": [],
+      "human_questions": [],
       "intent": "Document The right to leave operator example in README (#88)",
+      "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
       "schema_version": "1.1.0",
-      "state": "DRAFT",
+      "state": "APPROVED",
+      "stop_conditions": [],
       "title": "Document The right to leave operator example in README (#88)",
       "todo_ids": [
         "docs_01mb0cphkvpa3q0a"
       ],
-      "updated_at": "1798531087Z"
+      "unknowns": [],
+      "unresolved_contradictions": [],
+      "updated_at": "1798531671Z"
     },
     "trajectory": {
       "active_boundaries": [

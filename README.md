@@ -68,7 +68,7 @@ Pincher implements [The right to leave](https://decapodlabs.ai/#right-to-leave):
    - An unsupported harness fails closed with `UnsupportedHarness`; a missing, relative, or provider-mismatched `PINCHER_PROVIDER_CONFIG` is refused rather than silently falling back to ambient environment keys; and an unavailable route fails closed (`ALL_ROUTES_UNAVAILABLE` / non-zero exit) with zero dispatch.
 
 4. **What stays in the project vs. what requires a new sign-in:**
-   - **Remains in the project:** committed code, Decapod governance state, recorded decisions, and validation/proof evidence.
+   - **Remains in the project:** committed code, Decapod governance state, recorded decisions, and validation/proof evidence (managed autonomously by agents through Decapod under the hood — humans operate `pincher` or `amnion`, never typing `decapod` CLI commands directly).
    - **Requires a new sign-in:** the new provider's session, credentials, and account authorization. Pincher never moves an in-flight provider session or credentials across providers.
 
 ## Governed-Run Engine (`pincher.governed-run` v1.0.0)
@@ -136,11 +136,9 @@ Within the current `pincher.governed-run` v1 contract:
 cargo fmt --check
 cargo test
 cargo clippy --all-targets -- -D warnings
-decapod validate --refresh-specs
-decapod validate
 ```
 
-The repository is Decapod-managed. Implementations run inside a claimed isolated Decapod workspace, and generated spec attestations are refreshed through `decapod rpc --op specs.refresh` or `decapod validate --refresh-specs`.
+The repository is Decapod-managed: coding agents operate the Decapod governance kernel autonomously under the hood (workspace isolation, spec attestation refresh, and validation) while humans run `cargo` and `pincher` directly.
 
 ## License
 
