@@ -42,14 +42,14 @@ These declarations select authoring and proof obligations; they do not attest im
 ## Codebase Contract Snapshot
 
 - CI workflows (3): `.github/workflows/cascade-upgrade.yml`, `.github/workflows/decapod-validate.yml`, `.github/workflows/release.yml`
-- Integration test targets (27): `tests/active_dispatch_target_58.rs`, `tests/adapter_envelope_conformance.rs`, `tests/authority_parity.rs`, `tests/bounded_governed_intent_31.rs`, `tests/cli_human_surface.rs`, `tests/comparison_turn_30.rs`, `tests/concurrent_tool_identity_48.rs`, `tests/decision_recovery.rs`, `tests/delivery_remediation_sidecar_41.rs`, `tests/estate_routing_53.rs`, `tests/evidence_integrity_audit.rs`, `tests/evidence_progress_renewal_33.rs`, `tests/formal_benchmark_44.rs`, `tests/governed_run_contract.rs`, `tests/hosted_config_and_observation_32_33.rs`, `tests/inquisition_handoff_40.rs`, (+11 more)
+- Integration test targets (28): `tests/active_dispatch_target_58.rs`, `tests/adapter_envelope_conformance.rs`, `tests/authority_parity.rs`, `tests/bounded_governed_intent_31.rs`, `tests/cli_human_surface.rs`, `tests/comparison_turn_30.rs`, `tests/concurrent_tool_identity_48.rs`, `tests/decision_recovery.rs`, `tests/delivery_remediation_sidecar_41.rs`, `tests/estate_routing_53.rs`, `tests/evidence_integrity_audit.rs`, `tests/evidence_progress_renewal_33.rs`, `tests/formal_benchmark_44.rs`, `tests/governed_run_contract.rs`, `tests/harness_selection_88.rs`, `tests/hosted_config_and_observation_32_33.rs`, (+12 more)
 <!-- decapod:codebase-contract:end -->
 
 <!-- decapod:codebase-attestation:start -->
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (27 files)
+- Repository signal fingerprint: `cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (28 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

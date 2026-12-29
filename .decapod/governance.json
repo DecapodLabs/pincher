@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "4867ca94d9eac09820a7015b0b1d9a4293e6d6ed",
+    "accepted_commit": "f5e6c943e8873611417312476ef2437c0532df41",
     "unresolved": {
       "claim:capacity": {
         "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
@@ -135,19 +135,36 @@
     }
   },
   "change": {
-    "id": "change_01MAY2HAYPER9FSMGV8117WYXH",
-    "base_commit": "4867ca94d9eac09820a7015b0b1d9a4293e6d6ed",
+    "id": "change_01MB076F4ERDG0ABTJSE0PC4SG",
+    "base_commit": "f5e6c943e8873611417312476ef2437c0532df41",
     "target_base": "origin/main"
+  },
+  "claims": {
+    "claim:pincher-88-harness-selection": {
+      "statement": "Pincher separates installed executable, supported capabilities, account availability (preserving unknown when unlisted), and observed freshness offline without reading credentials or signing in across Atelier text and JSON outputs, reuses [agent.routing] for explicit harness/model/account selection, re-checks bindings live at launch, and fails closed with zero dispatch on missing CLI, unsupported model, unavailable account, local-only remote routing, running-session mutation, or discovery-to-launch selection drift",
+      "falsifier": "Any passive discovery invokes a CLI or reads credentials, leaks secret/session canaries, drops unknown status, silently switches accounts, routes local-only input to a remote harness, mutates a running session, or allows any of the 5 negative/drift cases in tests/harness_selection_88.rs to dispatch",
+      "status": "open"
+    }
   },
   "checkpoints": [
     {
-      "id": "worker-launch-89",
-      "summary": "Verify worker refusal leaves the claimed actor, lease and publication state unchanged across isolated host identities",
-      "input_digest": "sha256:6aa39afb5eaec0afa0c2c2731f529b382849be392b86a2c07590a9b171fa84ec"
+      "id": "chk:pincher-88-harness-selection",
+      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch, and 7 end-to-end/negative-control binary tests",
+      "input_digest": "sha256:82a79e990976fb2262b9d0bb371a0eb9ffc5f4986d4d8001412ba52c7a32a39a"
+    },
+    {
+      "id": "chk:pincher-88-harness-selection-v2",
+      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch, 7 end-to-end/negative-control binary tests, and reconciled v0.206.2 reviewed_sources_digest",
+      "input_digest": "sha256:0dd6e35690dab468744958b7277079818b89e57da992065e7e1961ab6328c686"
+    },
+    {
+      "id": "chk:pincher-88-harness-selection-v3",
+      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch on ResolvedRoute (zero breaking changes to RunDetail or existing tests), 7 end-to-end/negative-control binary tests, and reconciled v0.206.2 reviewed_sources_digest",
+      "input_digest": "sha256:0383d0807d6c5adb96131d514541d744fd26b4a14c2f50a3d84d386d9876e775"
     }
   ],
   "intents": {
-    "intent:change_01MAY2HAYPER9FSMGV8117WYXH": {
+    "intent:change_01MB076F4ERDG0ABTJSE0PC4SG": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -157,14 +174,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+      "id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes\n\nContinue the retained worker tests from test_01may0ann2t1kapx. Its same-generation heartbeat made reflection stale. Preserve the original journal and exercise the full matrix under a fresh claim.",
-      "refined_intent": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes\n\nContinue the retained worker tests from test_01may0ann2t1kapx. Its same-generation heartbeat made reflection stale. Preserve the original journal and exercise the full matrix under a fresh claim.",
+      "raw_intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
+      "refined_intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -177,124 +194,76 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Test the unavailable worker with missing and conflicting identities, authenticated same-actor and explicit in-process status controls, retaining worker and project failures without transferring custody or publication authority.",
+      "intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
       ],
-      "reflection": {
-        "custody_digest": "sha256:fca15abb83db2fe865687f0b6cfa3aa5e8be8874daf32b97505bcd7d4b80a982",
-        "receipts": [
-          {
-            "evidence": [],
-            "input_digest": "sha256:247e08db8bfccea4f1286da537367744541b9a7d0f0ca9991034bd03459b00f2",
-            "outcome": {
-              "challenge": null,
-              "completion_proven": false,
-              "context_digest": "sha256:a63df34561209fc86e8952102a2d3d1981c7cb9a9db51da27d833e7493b818b1",
-              "disposition": "proceed",
-              "execution_blocked": false,
-              "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
-              "progress": "initial",
-              "reason": "no_outstanding_reflective_gap",
-              "remaining_rounds": 2,
-              "round": 1,
-              "schema_version": "decapod.reflection.v1",
-              "terminal": false,
-              "token": "sha256:5ff2ae1e61ac7f0d01e5af0e4c8187cb4f5448d0c90a2aefebc33bcd70ca7fdf"
-            },
-            "pending_ids": [],
-            "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-            "resolved_ids": [],
-            "submission_id": "pincher-worker-controls",
-            "touched_paths": [
-              ".decapod/managed/specs/validation.md",
-              "tests/provider_and_init.rs"
-            ]
-          },
-          {
-            "evidence": [],
-            "input_digest": "sha256:11b0bf056303a6e55a270bc603be88f76e453d64d71b55e08e81b6b63b8f4a6d",
-            "outcome": {
-              "challenge": null,
-              "completion_proven": false,
-              "context_digest": "sha256:286d0b2bccf17fcf4e459322d5cac0dd584cbb565327dd1f7d1f95b7cb69ecc7",
-              "disposition": "proceed",
-              "execution_blocked": false,
-              "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
-              "progress": "stagnant",
-              "reason": "no_outstanding_reflective_gap",
-              "remaining_rounds": 1,
-              "round": 2,
-              "schema_version": "decapod.reflection.v1",
-              "terminal": false,
-              "token": "sha256:ac96134076b5a3dd6895d9ff3fb58115d6450301d36b92094eda5c694d20f15e"
-            },
-            "pending_ids": [],
-            "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-            "resolved_ids": [],
-            "submission_id": "pincher-proof89-final",
-            "touched_paths": [
-              ".decapod/managed/specs/validation.md",
-              "tests/provider_and_init.rs"
-            ]
-          }
-        ],
-        "task_id": "secu_01may2ghbcvvsw5e"
-      },
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "The native worker selection mechanism stays unchanged. Regression coverage now distinguishes absent, conflicting and matching hosts.",
-          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
-          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
-          "spec_material_hash": "517ce863c595efb0e315f1998f6e3576ba9f13e4402ce622a26dcde41f833b61"
+          "reason": "Documented #88 separated offline local harness discovery (pincher.harness_discovery.v1), launch-time binding re-check (pincher.launch_binding.v1 on ResolvedRoute), and [agent.routing] account reuse in src/orchestration.rs",
+          "reviewed_code_fingerprint": "cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73",
+          "reviewed_diff_fingerprint": "8d30fe01b4800cc3a2faf2e1dc83594a5265fca787e574ca2f07e962d0a2dd11",
+          "spec_material_hash": "c2c368b0e99e510e0d842e134f961d0210bc8f78b332a5e3b8f911c45a88cf21"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Tests use existing adapter status, validation and reconciliation calls with unchanged responses.",
-          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
-          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
-          "spec_material_hash": "708299c9548f13d76b1f32e41d6d4e301fdb2261b10fa1ac04cf1ae91c5db75f"
+          "reason": "Documented #88 CLI flags on pincher harnesses/run/resume, Celestial Atelier render_harnesses presentation, and fail-closed launch binding fields while keeping RunDetail source-compatible",
+          "reviewed_code_fingerprint": "cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73",
+          "reviewed_diff_fingerprint": "8d30fe01b4800cc3a2faf2e1dc83594a5265fca787e574ca2f07e962d0a2dd11",
+          "spec_material_hash": "5d1499c844d235cc7b84d3346d80496c8bc4695b24faa0f4d20908fa3710d992"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "The added controls run inside cargo-test on disposable worktrees with no new runner requirements.",
-          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
-          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
-          "spec_material_hash": "e12e40e5c254536f68fdf7eb30c75b797a9cefb433f5ba353fdf4fbb3edb81ac"
+          "reason": "Documented #88 offline passive discovery, unknown preservation, launch-time re-verification, and live-CLI negative-control test coverage in tests/harness_selection_88.rs",
+          "reviewed_code_fingerprint": "cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73",
+          "reviewed_diff_fingerprint": "8d30fe01b4800cc3a2faf2e1dc83594a5265fca787e574ca2f07e962d0a2dd11",
+          "spec_material_hash": "1ea1602b2a1a21b513ce6a26bacbd71c5c298fd00033b728acc9b68247f2e7da"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Existing fail-closed isolation still applies. The new subprocess cases verify no transfer of ownership or publication rights.",
-          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
-          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
-          "spec_material_hash": "370ae7795a918d3c94c733bee500fb71b3b77fba0c329387521c49f35e8aecc8"
+          "reason": "Documented #88 zero-credential-read offline discovery, secret-shaped account label rejection, local-only egress isolation, no silent account switching, and running-session immutability",
+          "reviewed_code_fingerprint": "cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73",
+          "reviewed_diff_fingerprint": "8d30fe01b4800cc3a2faf2e1dc83594a5265fca787e574ca2f07e962d0a2dd11",
+          "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes",
+      "title": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
       "todo_ids": [
-        "secu_01may2ghbcvvsw5e"
+        "code_01mb06ychz36sfvt"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798453199Z"
+      "updated_at": "1798528465Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:38935cfa59d459cfa7fbdca428e272827d208a7c47fffafeca95c2a0d9e45d74",
+      "artifact_hash": "sha256:20e72f874a40f8624816e7bebb5acbae9ab6fcd429972c518b3073d226882011",
       "checks": [
         {
-          "name": "worker-selection-review",
+          "name": "active_dispatch_target_58",
+          "status": "passed"
+        },
+        {
+          "name": "harness_selection_88",
+          "status": "passed"
+        },
+        {
+          "name": "orchestration_routing_51",
+          "status": "passed"
+        },
+        {
+          "name": "render_harnesses",
           "status": "passed"
         }
       ],
@@ -303,20 +272,20 @@
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
+            "detail": "trajectory:branch_01MB076G413EBQW3R7CMXTHZHA",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           }
@@ -325,23 +294,44 @@
         "next_sequence": 4,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MAY2HB1B1RJMX2G3APS2JJKQ": {
+          "branch_01MB076G413EBQW3R7CMXTHZHA": {
             "evidence_only": true,
-            "id": "branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
-            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+            "id": "branch_01MB076G413EBQW3R7CMXTHZHA",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
             "steps": [
               {
                 "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
-                  "src/kernel_adapter.rs",
-                  "tests/authority_parity.rs",
-                  "tests/provider_and_init.rs",
-                  ".decapod/managed/specs/VALIDATION.md",
-                  "Native workspace.status and linked validation require isolation for conflicting or missing actors. Test both against unchanged leases and independently read back publication state."
+                  ".decapod/config.toml",
+                  "src/orchestration.rs",
+                  "src/main.rs",
+                  "src/cli_fmt.rs",
+                  "src/host_contract.rs",
+                  "src/provider.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/orchestration.rs",
+                  "src/host_contract.rs",
+                  "src/provider.rs",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/cli_fmt.rs",
+                  "src/main.rs",
+                  "src/lib.rs",
+                  "tests/harness_selection_88.rs",
+                  "tests/decision_recovery.rs",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "Targeted tests passed: harness_selection_88 (7/7), render_harnesses (1/1), orchestration_routing_51 (5/5), active_dispatch_target_58 (7/7), targeted clippy -D warnings (0 warnings), cargo fmt --check (clean)"
                 ],
                 "proof_refs": [
-                  "worker-selection-review"
+                  "harness_selection_88",
+                  "render_harnesses",
+                  "orchestration_routing_51",
+                  "active_dispatch_target_58"
                 ],
                 "scope": [
                   "root"
@@ -356,16 +346,34 @@
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [
-        "Native workspace.status and linked validation require isolation for conflicting or missing actors. Test both against unchanged leases and independently read back publication state."
+        "Targeted tests passed: harness_selection_88 (7/7), render_harnesses (1/1), orchestration_routing_51 (5/5), active_dispatch_target_58 (7/7), targeted clippy -D warnings (0 warnings), cargo fmt --check (clean)"
       ],
       "inspected_files": [
-        "src/kernel_adapter.rs",
-        "tests/authority_parity.rs"
+        ".decapod/config.toml",
+        "src/cli_fmt.rs",
+        "src/host_contract.rs",
+        "src/main.rs",
+        "src/orchestration.rs",
+        "src/provider.rs",
+        "src/runtime.rs",
+        "src/server.rs"
       ],
-      "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+      "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
       "modified_files": [
-        ".decapod/managed/specs/VALIDATION.md",
-        "tests/provider_and_init.rs"
+        ".decapod/managed/specs/ARCHITECTURE.md",
+        ".decapod/managed/specs/INTERFACES.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        ".decapod/managed/specs/SECURITY.md",
+        "src/cli_fmt.rs",
+        "src/host_contract.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/orchestration.rs",
+        "src/provider.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "tests/decision_recovery.rs",
+        "tests/harness_selection_88.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -373,10 +381,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
+      "run_id": "branch_01MB076G413EBQW3R7CMXTHZHA",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "secu_01may2ghbcvvsw5e",
+      "task_id": "code_01mb06ychz36sfvt",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

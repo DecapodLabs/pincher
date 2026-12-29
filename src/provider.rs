@@ -264,6 +264,7 @@ impl ProviderConfig {
         RunInferenceBinding {
             provider: self.provider_name.clone(),
             model: self.model.clone(),
+            account: None,
             reasoning_effort: self.reasoning_effort.clone(),
             egress_scope: self.egress_scope,
             config_revision: self.config_revision(),

@@ -17,7 +17,10 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use clap::builder::styling::{Color, Effects, RgbColor, Style, Styles};
-use pincher::{AuthorityStatus, GovernanceTransport, HostRunState, RunSummary, redact_secrets};
+use pincher::{
+    AccountAvailabilityState, AuthorityStatus, GovernanceTransport, HarnessDiscoveryReport,
+    HostFreshness, HostRunState, RunSummary, redact_secrets,
+};
 
 // Calibrated Celestial Atelier / Molecular Continuity ANSI truecolor palette
 // harmonized with Decapod Labs Obsidian & Gallery Paper design tokens.
@@ -490,6 +493,270 @@ pub fn render_serve_ready(summary: &ServeSummary<'_>, mode: StyleMode) -> String
     out
 }
 
+/// Render human-readable Celestial Atelier output for `pincher harnesses` (#88).
+///
+/// Keeps installed executable, supported capabilities, account availability, and
+/// observed freshness visually distinct. Never emits credentials or raw sessions.
+pub fn render_harnesses(report: &HarnessDiscoveryReport, mode: StyleMode) -> String {
+    let mut out = String::new();
+    let installed_count = report
+        .harnesses
+        .iter()
+        .filter(|h| h.executable.installed)
+        .count();
+    let mode_label = if report.login_probe_performed {
+        "explicit login probe"
+    } else {
+        "offline passive"
+    };
+
+    let _ = writeln!(
+        out,
+        "{} {} {} {} {} {}",
+        mode.brand_mark(),
+        mode.paint(IVORY, true, "pincher harnesses"),
+        mode.dot(),
+        mode.paint(
+            CELESTIAL,
+            false,
+            &format!("{installed_count}/{} installed", report.harnesses.len())
+        ),
+        mode.dot(),
+        mode.paint(MUTED, false, mode_label),
+    );
+    let _ = writeln!(
+        out,
+        "  {}",
+        mode.paint(
+            PLATINUM,
+            false,
+            "credentials_read=false · sign_in_attempted=false · presence/login is never a task grant",
+        ),
+    );
+    out.push('\n');
+
+    for (idx, h) in report.harnesses.iter().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let (badge_glyph, badge_text, badge_rgb, badge_bold) = if h.executable.installed {
+            ("●", "installed", JADE, true)
+        } else {
+            ("○", "missing", MUTED, false)
+        };
+        let _ = writeln!(
+            out,
+            "  {} {} {} {} {}",
+            mode.paint(badge_rgb, false, badge_glyph),
+            mode.paint(IVORY, true, &sanitize_preserve_length(&h.id)),
+            mode.paint(
+                PLATINUM,
+                false,
+                &format!("({})", sanitize_preserve_length(&h.label))
+            ),
+            mode.dot(),
+            mode.paint(badge_rgb, badge_bold, badge_text),
+        );
+
+        // 1. Installed executable
+        let exec_text = if h.executable.builtin {
+            match h.executable.resolved_path.as_deref() {
+                Some(path) => format!("built-in ({})", sanitize_preserve_length(path)),
+                None => "built-in runtime".to_string(),
+            }
+        } else if h.executable.installed {
+            sanitize_preserve_length(
+                h.executable
+                    .resolved_path
+                    .as_deref()
+                    .or(h.executable.binary_name.as_deref())
+                    .unwrap_or("installed"),
+            )
+        } else {
+            sanitize_preserve_length(
+                h.executable
+                    .reason
+                    .as_deref()
+                    .unwrap_or("CLI not found on PATH"),
+            )
+        };
+        let exec_rgb = if h.executable.installed { IVORY } else { MUTED };
+        let _ = writeln!(
+            out,
+            "    {} {}",
+            mode.label("executable"),
+            mode.paint(exec_rgb, false, &exec_text),
+        );
+
+        // 2. Supported capabilities
+        let egress_cap = if h.capabilities.supports_local_only_egress {
+            "local_only + hosted"
+        } else {
+            "hosted remote only"
+        };
+        let listing_cap = if h.capabilities.supports_authorized_account_listing {
+            "authorized account listing"
+        } else {
+            "no authorized account listing"
+        };
+        let models_display = sanitize_preserve_length(&h.capabilities.supported_models.join(", "));
+        let caps_text = format!("models=[{models_display}] · egress={egress_cap} · {listing_cap}");
+        let _ = writeln!(
+            out,
+            "    {} {}",
+            mode.label("capabilities"),
+            mode.paint(PLATINUM, false, &caps_text),
+        );
+
+        // 3. Account availability
+        let (acct_state, acct_rgb) = match h.account_availability.state {
+            AccountAvailabilityState::Available => ("available", JADE),
+            AccountAvailabilityState::Unavailable => ("unavailable", VERMILION),
+            AccountAvailabilityState::Unconfigured => ("unconfigured", GOLD),
+            AccountAvailabilityState::Unknown => ("unknown", MUTED),
+        };
+        let mut acct_detail = acct_state.to_string();
+        if !h.account_availability.available_accounts.is_empty() {
+            let safe_accounts =
+                sanitize_preserve_length(&h.account_availability.available_accounts.join(", "));
+            let _ = write!(acct_detail, " [accounts: {safe_accounts}]");
+        }
+        if let Some(ref reason) = h.account_availability.reason {
+            let clean_reason = sanitize_preserve_length(&redact_secrets(reason));
+            let _ = write!(acct_detail, " — {clean_reason}");
+        }
+        let _ = writeln!(
+            out,
+            "    {} {}",
+            mode.label("account"),
+            mode.paint(acct_rgb, false, &acct_detail),
+        );
+
+        // 4. Observed freshness
+        let observed_str = h
+            .freshness
+            .observed_at
+            .format("%Y-%m-%d %H:%M:%S UTC")
+            .to_string();
+        let usage_note = match h.freshness.usage_source.as_deref() {
+            Some(src) => format!(
+                "{} ({})",
+                freshness_label(h.freshness.usage_freshness),
+                sanitize_preserve_length(src)
+            ),
+            None => freshness_label(h.freshness.usage_freshness).to_string(),
+        };
+        let freshness_text = format!(
+            "executable={} · account={} · usage={} · observed={} ({})",
+            freshness_label(h.freshness.executable_freshness),
+            freshness_label(h.freshness.account_freshness),
+            usage_note,
+            observed_str,
+            sanitize_preserve_length(&h.freshness.discovery_mode),
+        );
+        let _ = writeln!(
+            out,
+            "    {} {}",
+            mode.label("freshness"),
+            mode.paint(MUTED, false, &freshness_text),
+        );
+    }
+
+    if let Some(ref buckets) = report.quota_buckets
+        && !buckets.is_empty()
+    {
+        out.push('\n');
+        let _ = writeln!(
+            out,
+            "  {}",
+            mode.paint(IVORY, true, "observed usage windows (#60)"),
+        );
+        for b in buckets {
+            let harness = sanitize_preserve_length(b["harness"].as_str().unwrap_or("unknown"));
+            let id = sanitize_preserve_length(b["id"].as_str().unwrap_or("window"));
+            let rem = match b["remaining_fraction"].as_f64() {
+                Some(v) => format!("{:.0}%", v * 100.0),
+                None => "unknown".to_string(),
+            };
+            let reset = b["reset_time"].as_str().unwrap_or("unknown");
+            let _ = writeln!(
+                out,
+                "    {} {} {} remaining={} {} reset={}",
+                mode.paint(CELESTIAL, false, &harness),
+                mode.paint(IVORY, false, &id),
+                mode.dot(),
+                mode.paint(PLATINUM, false, &rem),
+                mode.dot(),
+                mode.paint(MUTED, false, &sanitize_preserve_length(reset)),
+            );
+        }
+    }
+
+    if let Some(ref check) = report.selection_check {
+        out.push('\n');
+        let _ = writeln!(
+            out,
+            "  {}",
+            mode.paint(IVORY, true, "launch selection binding check"),
+        );
+        if check.allowed
+            && let Some(ref binding) = check.binding
+        {
+            let acct_suffix = binding
+                .account
+                .as_deref()
+                .map(|a| format!("@{}", sanitize_preserve_length(a)))
+                .unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "    {} {} {}/{}{} {} egress={} {} binding={}",
+                mode.paint(JADE, false, "●"),
+                mode.paint(JADE, true, "runnable"),
+                mode.paint(IVORY, false, &sanitize_preserve_length(&binding.harness)),
+                mode.paint(IVORY, false, &sanitize_preserve_length(&binding.model)),
+                mode.paint(CELESTIAL, false, &acct_suffix),
+                mode.dot(),
+                mode.paint(PLATINUM, false, binding.egress_scope.as_str()),
+                mode.dot(),
+                mode.paint(MUTED, false, &binding.binding_fingerprint),
+            );
+            let _ = write!(
+                out,
+                "    {}",
+                mode.paint(
+                    MUTED,
+                    false,
+                    "re-checked again at launch; grants_task_authority=false",
+                ),
+            );
+        } else if let Some(ref denial) = check.denial {
+            let _ = write!(
+                out,
+                "    {} {} [{}] {}",
+                mode.paint(VERMILION, false, "▲"),
+                mode.paint(VERMILION, true, "denied"),
+                mode.paint(GOLD, false, denial.code.as_str()),
+                mode.paint(
+                    IVORY,
+                    false,
+                    &sanitize_preserve_length(&redact_secrets(&denial.message)),
+                ),
+            );
+        }
+    }
+
+    out.trim_end_matches('\n').to_string()
+}
+
+fn freshness_label(f: HostFreshness) -> &'static str {
+    match f {
+        HostFreshness::Fresh => "fresh",
+        HostFreshness::Stale => "stale",
+        HostFreshness::Unavailable => "unavailable",
+        HostFreshness::Unknown => "unknown",
+    }
+}
+
 /// Render crisp, human-respectful top-level error diagnostics without noisy `Error: ` framing.
 pub fn render_error(err: &anyhow::Error, mode: StyleMode) -> String {
     let raw_primary = redact_secrets(&err.to_string());
@@ -695,6 +962,7 @@ mod tests {
             agent_id: Some("pincher-runtime".to_string()),
             harness: Some("pincher".to_string()),
             model: Some("nvidia/nemotron-3-ultra-550b-a55b".to_string()),
+            account: None,
             todo_id: Some("feat_01test".to_string()),
             run_id: Some(run_id.to_string()),
             work_unit_id: Some("wu_feat_01test".to_string()),
@@ -930,5 +1198,25 @@ mod tests {
         assert!(
             strip_ansi_sequences(&styled).starts_with("◆ pincher: failed to admit governed run")
         );
+    }
+
+    #[test]
+    fn render_harnesses_separates_facets_and_preserves_ansi_parity() {
+        let mut opts = pincher::HarnessDiscoveryOptions::passive_from_env();
+        opts.path_env = None;
+        let report = pincher::discover_local_harnesses(&opts);
+
+        let plain = render_harnesses(&report, StyleMode::Plain);
+        let styled = render_harnesses(&report, StyleMode::Styled);
+
+        assert!(!plain.contains('\x1b'));
+        assert_eq!(strip_ansi_sequences(&styled), plain);
+        assert!(plain.contains("pincher harnesses"));
+        assert!(plain.contains("executable"));
+        assert!(plain.contains("capabilities"));
+        assert!(plain.contains("account"));
+        assert!(plain.contains("freshness"));
+        assert!(plain.contains("unknown"));
+        assert!(plain.contains("credentials_read=false"));
     }
 }

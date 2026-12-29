@@ -10,18 +10,23 @@
 //! absorb, delegate, reroute, or spawn an isolated Decapod todo + worktree.
 
 use crate::host_contract::{
-    DispatchTargetIdentity, HostRunState, RunDetail, redact_secrets, repo_cache_hash,
+    DispatchTargetIdentity, EgressScope, HostFreshness, HostRunState, RunDetail, redact_secrets,
+    repo_cache_hash,
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub const ORCHESTRATION_ENVELOPE_SCHEMA_V1: &str = "darkmatter.orchestration_envelope.v1";
 pub const CONCISE_LIFECYCLE_SCHEMA_V1: &str = "darkmatter.lifecycle_card.v1";
 pub const ESTATE_ROUTING_SCHEMA_V1: &str = "darkmatter.estate_routing.v1";
+pub const HARNESS_DISCOVERY_SCHEMA_V1: &str = "pincher.harness_discovery.v1";
+pub const LAUNCH_BINDING_SCHEMA_V1: &str = "pincher.launch_binding.v1";
 pub const THREAD_ZERO_ID: &str = "thread_0";
 pub const MAX_ESTATE_IDEMPOTENCY_ENTRIES: usize = 512;
 
@@ -31,7 +36,7 @@ pub const MAX_ESTATE_IDEMPOTENCY_ENTRIES: usize = 512;
 pub const CANONICAL_HARNESS_IDS: [&str; 4] = ["antigravity", "claude", "codex", "pincher"];
 
 /// Canonical agent harness identifiers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CanonicalHarness {
     Antigravity,
@@ -87,16 +92,87 @@ impl CanonicalHarness {
         [Self::Antigravity, Self::Claude, Self::Codex, Self::Pincher]
     }
 
+    pub const fn executable_name(self) -> Option<&'static str> {
+        match self {
+            Self::Antigravity => Some("agy"),
+            Self::Claude => Some("claude"),
+            Self::Codex => Some("codex"),
+            Self::Pincher => None,
+        }
+    }
+
+    /// Supported model identifiers accepted for explicit selection on this harness.
+    pub const fn supported_models(self) -> &'static [&'static str] {
+        match self {
+            Self::Antigravity => &[
+                "latest",
+                "gemini-2.5-pro",
+                "gemini-2.5-flash",
+                "gemini-3-pro",
+                "gemini-3-flash",
+            ],
+            Self::Claude => &[
+                "latest",
+                "claude-sonnet-4-5",
+                "claude-opus-4-1",
+                "claude-sonnet-4",
+                "claude-haiku-4-5",
+            ],
+            Self::Codex => &[
+                "latest",
+                "gpt-5",
+                "gpt-5-codex",
+                "gpt-5.2-codex",
+                "gpt-5.3-codex",
+                "gpt-5.4",
+                "o3",
+                "o4-mini",
+            ],
+            Self::Pincher => &[
+                "nvidia/nemotron-3-ultra-550b-a55b",
+                "mistralai/mistral-large-4-1t-a52b",
+                "qwen/qwen4-35b-a3b",
+                "meta/llama-3.3-70b-instruct",
+                "gpt-4.1",
+                "anthropic/claude-sonnet-4",
+                "llama3.2",
+                "qwen2.5-coder",
+            ],
+        }
+    }
+
+    /// Returns true if `model` is supported by this harness's declared capability set.
+    pub fn supports_model(self, model: &str) -> bool {
+        let trimmed = model.trim();
+        !trimmed.is_empty() && self.supported_models().contains(&trimmed)
+    }
+
+    /// Returns true if `model` is supported by either canonical capabilities or an
+    /// explicit extra supported model list (for example, an active local Pincher provider).
+    pub fn supports_model_with_extras(self, model: &str, extra_supported: &[String]) -> bool {
+        let trimmed = model.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        self.supports_model(trimmed) || extra_supported.iter().any(|m| m.trim() == trimmed)
+    }
+
+    /// External harnesses invoke hosted remote services; only Pincher supports
+    /// strict `local_only` execution (e.g. loopback Ollama / local endpoints).
+    pub const fn supports_local_only_egress(self) -> bool {
+        matches!(self, Self::Pincher)
+    }
+
     /// Locate an external CLI without starting it, reading credentials or
     /// treating a relative PATH entry as an installed program.
-    pub fn executable(self) -> Option<std::path::PathBuf> {
-        let name = match self {
-            Self::Antigravity => "agy",
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Pincher => return None,
-        };
-        std::env::split_paths(&std::env::var_os("PATH")?)
+    pub fn executable(self) -> Option<PathBuf> {
+        self.executable_in_path(std::env::var_os("PATH").as_deref())
+    }
+
+    /// Pure offline PATH scan using an explicit `PATH` value (absolute entries only).
+    pub fn executable_in_path(self, path_env: Option<&OsStr>) -> Option<PathBuf> {
+        let name = self.executable_name()?;
+        std::env::split_paths(path_env?)
             .filter(|dir| dir.is_absolute())
             .map(|dir| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
             .find(|path| {
@@ -216,10 +292,65 @@ impl RouteSource {
     }
 }
 
+/// Validate a non-secret account label for explicit route selection (#88).
+///
+/// Rejects empty values, control/whitespace characters, overlong strings, and
+/// credential/raw-session shaped values so secrets never enter route config,
+/// CLI output, or persisted evidence.
+pub fn validate_account_label(raw: &str) -> Result<String, RoutingConfigError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err(RoutingConfigError::InvalidRouting(
+            "account selection must be a non-empty non-secret label (1..=64 ASCII chars)"
+                .to_string(),
+        ));
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'@' | b':' | b'/'))
+    {
+        return Err(RoutingConfigError::InvalidRouting(
+            "account selection contains disallowed characters; use a short non-secret label"
+                .to_string(),
+        ));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let looks_secret = lower.starts_with("sk-")
+        || lower.starts_with("nvapi-")
+        || lower.starts_with("ghp_")
+        || lower.starts_with("gho_")
+        || lower.starts_with("ghu_")
+        || lower.starts_with("github_pat_")
+        || lower.starts_with("glpat-")
+        || lower.starts_with("xoxb-")
+        || lower.starts_with("xoxp-")
+        || lower.starts_with("aiza")
+        || trimmed.starts_with("eyJ")
+        || lower.starts_with("bearer")
+        || lower.contains("api_key")
+        || lower.contains("apikey")
+        || lower.contains("password")
+        || lower.contains("secret")
+        || lower.contains("session_token")
+        || lower.contains("access_token")
+        || lower.contains("refresh_token")
+        || lower.contains("cookie")
+        || redact_secrets(trimmed) != trimmed;
+    if looks_secret {
+        return Err(RoutingConfigError::InvalidRouting(
+            "account selection must be a non-secret account label, never a credential value or raw session token"
+                .to_string(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct HarnessRoute {
     pub harness: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 impl HarnessRoute {
@@ -227,7 +358,14 @@ impl HarnessRoute {
         Self {
             harness: harness.into().trim().to_ascii_lowercase(),
             model: model.into().trim().to_string(),
+            account: None,
         }
+    }
+
+    pub fn with_account(mut self, account: impl Into<String>) -> Self {
+        let trimmed = account.into().trim().to_string();
+        self.account = (!trimmed.is_empty()).then_some(trimmed);
+        self
     }
 
     pub fn validate(&self) -> Result<CanonicalHarness, RoutingConfigError> {
@@ -242,6 +380,9 @@ impl HarnessRoute {
                 canonical.as_str()
             )));
         }
+        if let Some(ref account) = self.account {
+            validate_account_label(account)?;
+        }
         Ok(canonical)
     }
 
@@ -249,6 +390,12 @@ impl HarnessRoute {
         Self {
             harness: self.harness.trim().to_ascii_lowercase(),
             model: self.model.trim().to_string(),
+            account: self
+                .account
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
         }
     }
 }
@@ -286,11 +433,11 @@ fn parse_route_table(
 ) -> Result<HarnessRoute, RoutingConfigError> {
     let table = value.as_table().ok_or_else(|| {
         RoutingConfigError::InvalidRouting(format!(
-            "`[agent.routing.{slot_name}]` must be a TOML table with `harness` and `model`"
+            "`[agent.routing.{slot_name}]` must be a TOML table with `harness`, `model`, and optional `account`"
         ))
     })?;
     for key in table.keys() {
-        if key != "harness" && key != "model" {
+        if key != "harness" && key != "model" && key != "account" {
             return Err(RoutingConfigError::InvalidRouting(format!(
                 "unknown key `{key}` in `[agent.routing.{slot_name}]`"
             )));
@@ -312,7 +459,19 @@ fn parse_route_table(
                 "`[agent.routing.{slot_name}].model` must be a string"
             ))
         })?;
-    let route = HarnessRoute::new(harness, model);
+    let account = match table.get("account") {
+        Some(v) => {
+            let raw = v.as_str().ok_or_else(|| {
+                RoutingConfigError::InvalidRouting(format!(
+                    "`[agent.routing.{slot_name}].account` must be a string"
+                ))
+            })?;
+            Some(validate_account_label(raw)?)
+        }
+        None => None,
+    };
+    let mut route = HarnessRoute::new(harness, model);
+    route.account = account;
     route.validate()?;
     Ok(route)
 }
@@ -822,6 +981,8 @@ pub struct ResolvedRoute {
     pub remaining_fallback_chain: Vec<HarnessRoute>,
     #[serde(default)]
     pub usage_posture: UsageBudgetPosture,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_binding: Option<HarnessSelectionBinding>,
 }
 
 fn check_route_availability(
@@ -897,13 +1058,17 @@ pub fn resolve_route_with_failover(
 
     // Build ordered deduplicated candidates with tier labels.
     let mut candidates: Vec<(String, HarnessRoute)> = Vec::new();
-    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut seen: BTreeSet<(String, String, Option<String>)> = BTreeSet::new();
     let push_candidate = |candidates: &mut Vec<(String, HarnessRoute)>,
-                          seen: &mut BTreeSet<(String, String)>,
+                          seen: &mut BTreeSet<(String, String, Option<String>)>,
                           tier: &str,
                           route: HarnessRoute| {
         let norm = route.normalized();
-        if seen.insert((norm.harness.clone(), norm.model.clone())) {
+        if seen.insert((
+            norm.harness.clone(),
+            norm.model.clone(),
+            norm.account.clone(),
+        )) {
             candidates.push((tier.to_string(), norm));
         }
     };
@@ -1004,6 +1169,7 @@ pub fn resolve_route_with_failover(
                     failover_attempts,
                     remaining_fallback_chain,
                     usage_posture,
+                    launch_binding: None,
                 });
             }
             Err(reason) => {
@@ -2246,5 +2412,931 @@ impl EstateDispatchIdempotencyCache {
             self.entries.remove(&first_key);
         }
         self.entries.insert(rec.idempotency_key.clone(), rec);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Offline local harness discovery, separated capability/account/freshness
+// reporting, and launch-time binding re-check (#88).
+// ---------------------------------------------------------------------------
+
+/// Installed executable status observed offline without spawning the CLI or
+/// reading credentials (#88).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessExecutableInfo {
+    pub installed: bool,
+    pub builtin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Declared capabilities for a canonical harness (#88).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessCapabilities {
+    #[serde(default)]
+    pub supported_models: Vec<String>,
+    pub supports_explicit_model_selection: bool,
+    pub supports_account_selection: bool,
+    pub supports_authorized_account_listing: bool,
+    pub supports_login_status_probe: bool,
+    pub supports_local_only_egress: bool,
+    pub supports_remote_egress: bool,
+}
+
+/// Account availability state kept strictly separate from executable presence
+/// and task authorization (#88).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountAvailabilityState {
+    Available,
+    Unavailable,
+    Unconfigured,
+    #[default]
+    Unknown,
+}
+
+impl AccountAvailabilityState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::Unavailable => "unavailable",
+            Self::Unconfigured => "unconfigured",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Non-secret account availability projection for a canonical harness (#88).
+///
+/// Preserves `unknown` whenever the harness offers no authorized account
+/// listing. Neither executable presence nor a positive login check is ever a
+/// task grant (`grants_task_authority` is always `false`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessAccountAvailability {
+    pub state: AccountAvailabilityState,
+    pub listing_supported: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub available_accounts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_account: Option<String>,
+    pub login_probe_performed: bool,
+    pub grants_task_authority: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Observed freshness across executable scan, account status, and usage (#88, #60).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessObservedFreshness {
+    pub executable_freshness: HostFreshness,
+    pub account_freshness: HostFreshness,
+    pub usage_freshness: HostFreshness,
+    pub observed_at: DateTime<Utc>,
+    pub discovery_mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_observed_at: Option<DateTime<Utc>>,
+}
+
+/// Per-harness discovery record keeping executable, capabilities, account
+/// availability, and observed freshness strictly separate (#88).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessDiscoveryEntry {
+    pub id: String,
+    pub label: String,
+    pub executable: HarnessExecutableInfo,
+    pub capabilities: HarnessCapabilities,
+    pub account_availability: HarnessAccountAvailability,
+    pub freshness: HarnessObservedFreshness,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_remaining_pct: Option<u8>,
+}
+
+/// Optional authorized non-secret account listing supplied by a host/caller
+/// without Pincher reading credentials or raw user sessions (#88).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct HarnessAccountListing {
+    #[serde(default)]
+    pub available_accounts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_account: Option<String>,
+}
+
+/// Inputs for deterministic offline local harness discovery (#88).
+#[derive(Debug, Clone)]
+pub struct HarnessDiscoveryOptions {
+    pub path_env: Option<OsString>,
+    pub login_probes: BTreeMap<CanonicalHarness, Option<bool>>,
+    pub declared_accounts: BTreeMap<CanonicalHarness, HarnessAccountListing>,
+    pub quota_buckets: Option<Vec<serde_json::Value>>,
+    pub usage_source: Option<String>,
+    pub usage_observed_at: Option<DateTime<Utc>>,
+    pub pincher_configured_model: Option<String>,
+    pub observed_at: DateTime<Utc>,
+}
+
+impl HarnessDiscoveryOptions {
+    /// Passive offline discovery using current `PATH` without spawning CLIs,
+    /// reading credentials, or signing anyone in.
+    pub fn passive_from_env() -> Self {
+        Self {
+            path_env: std::env::var_os("PATH"),
+            login_probes: BTreeMap::new(),
+            declared_accounts: BTreeMap::new(),
+            quota_buckets: None,
+            usage_source: None,
+            usage_observed_at: None,
+            pincher_configured_model: None,
+            observed_at: Utc::now(),
+        }
+    }
+}
+
+/// Typed fail-closed denial codes for launch-time selection verification (#88).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LaunchBindingDenialCode {
+    HarnessCliMissing,
+    UnsupportedHarness,
+    UnsupportedModel,
+    AccountUnavailable,
+    InvalidAccountLabel,
+    SelectionChangedBeforeLaunch,
+    LocalOnlyEgressViolation,
+    RunningSessionSelectionImmutable,
+}
+
+impl LaunchBindingDenialCode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HarnessCliMissing => "HARNESS_CLI_MISSING",
+            Self::UnsupportedHarness => "UNSUPPORTED_HARNESS",
+            Self::UnsupportedModel => "UNSUPPORTED_MODEL",
+            Self::AccountUnavailable => "ACCOUNT_UNAVAILABLE",
+            Self::InvalidAccountLabel => "INVALID_ACCOUNT_LABEL",
+            Self::SelectionChangedBeforeLaunch => "SELECTION_CHANGED_BEFORE_LAUNCH",
+            Self::LocalOnlyEgressViolation => "LOCAL_ONLY_EGRESS_VIOLATION",
+            Self::RunningSessionSelectionImmutable => "RUNNING_SESSION_SELECTION_IMMUTABLE",
+        }
+    }
+}
+
+/// Structured fail-closed denial emitted when launch-time re-check refuses
+/// execution with zero dispatch (#88).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchBindingDenial {
+    pub code: LaunchBindingDenialCode,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mismatched_fields: Vec<String>,
+}
+
+/// Verified non-secret binding for an explicit `(harness, model, account)`
+/// selection re-checked at launch time (#88).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessSelectionBinding {
+    pub schema_version: String,
+    pub harness: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable_path: Option<String>,
+    pub egress_scope: EgressScope,
+    pub route_source: RouteSource,
+    pub binding_fingerprint: String,
+    pub observed_at: DateTime<Utc>,
+    /// Presence or verified binding never grants Decapod task authority.
+    pub grants_task_authority: bool,
+}
+
+impl HarnessSelectionBinding {
+    pub fn compute_fingerprint(
+        harness: &str,
+        model: &str,
+        account: Option<&str>,
+        executable_path: Option<&str>,
+        egress_scope: EgressScope,
+    ) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(b"pincher.launch_binding_fp.v1|");
+        hasher.update(harness.trim().to_ascii_lowercase().as_bytes());
+        hasher.update(b"|");
+        hasher.update(model.trim().as_bytes());
+        hasher.update(b"|");
+        hasher.update(account.unwrap_or("").trim().as_bytes());
+        hasher.update(b"|");
+        hasher.update(executable_path.unwrap_or("").trim().as_bytes());
+        hasher.update(b"|");
+        hasher.update(egress_scope.as_str().as_bytes());
+        let hex = format!("{:x}", hasher.finalize());
+        format!("lb_{}", &hex[..24])
+    }
+}
+
+/// Result of checking or re-checking an explicit harness/model/account binding (#88).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchBindingCheck {
+    pub schema_version: String,
+    pub allowed: bool,
+    pub grants_task_authority: bool,
+    pub checked_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<HarnessSelectionBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denial: Option<LaunchBindingDenial>,
+}
+
+/// Explicit selection inputs evaluated against live discovery at launch time (#88).
+#[derive(Debug, Clone, Default)]
+pub struct LaunchSelectionRequest {
+    pub repo_routing: Option<AgentRoutingConfig>,
+    pub explicit_harness: Option<String>,
+    pub explicit_model: Option<String>,
+    pub explicit_account: Option<String>,
+    pub required_egress_scope: Option<EgressScope>,
+    pub pincher_provider_egress: Option<EgressScope>,
+    pub pincher_configured_model: Option<String>,
+    pub expected_binding_fingerprint: Option<String>,
+    pub expected_route: Option<HarnessRoute>,
+    pub active_session_binding: Option<HarnessRoute>,
+}
+
+/// Full offline discovery report returned by `pincher harnesses` and
+/// `/v1/orchestration`, backwards-compatible with `available_harnesses`,
+/// `signed_in`, and `quota_buckets` (#88, #60).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessDiscoveryReport {
+    pub schema_version: String,
+    pub observed_at: DateTime<Utc>,
+    pub offline: bool,
+    pub credentials_read: bool,
+    pub sign_in_attempted: bool,
+    pub login_probe_performed: bool,
+    pub harnesses: Vec<HarnessDiscoveryEntry>,
+    pub available_harnesses: Vec<AvailableHarness>,
+    pub signed_in: BTreeMap<String, Option<bool>>,
+    pub quota_buckets: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_check: Option<LaunchBindingCheck>,
+}
+
+/// Parse repeatable `HARNESS=ACCOUNT` non-secret authorized account listings
+/// (used by CLI/API callers that already hold an authorized account catalog).
+pub fn parse_authorized_account_declarations(
+    specs: &[String],
+) -> Result<BTreeMap<CanonicalHarness, HarnessAccountListing>, RoutingConfigError> {
+    let mut map: BTreeMap<CanonicalHarness, HarnessAccountListing> = BTreeMap::new();
+    for raw in specs {
+        let Some((raw_harness, raw_account)) = raw.split_once('=') else {
+            return Err(RoutingConfigError::InvalidRouting(
+                "authorized account declaration must use `HARNESS=ACCOUNT` format".to_string(),
+            ));
+        };
+        let Some(harness) = CanonicalHarness::parse(raw_harness) else {
+            return Err(RoutingConfigError::UnsupportedHarness {
+                harness: raw_harness.trim().to_string(),
+            });
+        };
+        let account = validate_account_label(raw_account)?;
+        let entry = map.entry(harness).or_default();
+        if !entry.available_accounts.contains(&account) {
+            entry.available_accounts.push(account);
+        }
+    }
+    Ok(map)
+}
+
+/// Discover all canonical local harnesses strictly offline without reading
+/// credentials or signing anyone in (#88).
+pub fn discover_local_harnesses(options: &HarnessDiscoveryOptions) -> HarnessDiscoveryReport {
+    let login_probe_performed = !options.login_probes.is_empty();
+    let discovery_mode = if login_probe_performed {
+        "explicit_login_probe".to_string()
+    } else {
+        "offline_passive".to_string()
+    };
+
+    let mut harnesses = Vec::with_capacity(CanonicalHarness::all().len());
+    let mut available_harnesses = Vec::with_capacity(CanonicalHarness::all().len());
+    let mut signed_in = BTreeMap::new();
+
+    for harness in CanonicalHarness::all() {
+        let executable = if harness == CanonicalHarness::Pincher {
+            HarnessExecutableInfo {
+                installed: true,
+                builtin: true,
+                binary_name: Some("pincher".to_string()),
+                resolved_path: std::env::current_exe()
+                    .ok()
+                    .map(|p| p.display().to_string()),
+                reason: None,
+            }
+        } else {
+            let resolved = harness.executable_in_path(options.path_env.as_deref());
+            let installed = resolved.is_some();
+            let bin_name = harness.executable_name().map(str::to_string);
+            HarnessExecutableInfo {
+                installed,
+                builtin: false,
+                binary_name: bin_name.clone(),
+                resolved_path: resolved.map(|p| p.display().to_string()),
+                reason: (!installed).then(|| {
+                    format!(
+                        "CLI `{}` not found on absolute PATH",
+                        bin_name.as_deref().unwrap_or(harness.as_str())
+                    )
+                }),
+            }
+        };
+
+        let mut supported_models: Vec<String> = harness
+            .supported_models()
+            .iter()
+            .map(|m| (*m).to_string())
+            .collect();
+        if harness == CanonicalHarness::Pincher
+            && let Some(ref configured) = options.pincher_configured_model
+        {
+            let trimmed = configured.trim();
+            if !trimmed.is_empty() && !supported_models.iter().any(|m| m == trimmed) {
+                supported_models.push(trimmed.to_string());
+            }
+        }
+
+        let declared_listing = options.declared_accounts.get(&harness);
+        let listing_supported = declared_listing.is_some();
+        let probe_entry = options.login_probes.get(&harness).copied();
+        if let Some(status) = probe_entry {
+            signed_in.insert(harness.as_str().to_string(), status);
+        }
+
+        let account_availability = if let Some(listing) = declared_listing {
+            let valid_accounts: Vec<String> = listing
+                .available_accounts
+                .iter()
+                .filter_map(|a| validate_account_label(a).ok())
+                .collect();
+            let valid_selected = listing
+                .selected_account
+                .as_deref()
+                .and_then(|a| validate_account_label(a).ok());
+            let (state, reason) = if !executable.installed {
+                (
+                    AccountAvailabilityState::Unavailable,
+                    Some("CLI executable is not installed on PATH".to_string()),
+                )
+            } else if probe_entry == Some(Some(false)) {
+                (
+                    AccountAvailabilityState::Unconfigured,
+                    Some(
+                        "CLI is installed but login status probe reported signed out or unconfigured"
+                            .to_string(),
+                    ),
+                )
+            } else if valid_accounts.is_empty() {
+                (
+                    AccountAvailabilityState::Unavailable,
+                    Some("authorized account listing contains no available accounts".to_string()),
+                )
+            } else {
+                (
+                    AccountAvailabilityState::Available,
+                    Some(
+                        "authorized non-secret account listing supplied; neither listing nor login status is a task grant"
+                            .to_string(),
+                    ),
+                )
+            };
+            HarnessAccountAvailability {
+                state,
+                listing_supported: true,
+                available_accounts: valid_accounts,
+                selected_account: valid_selected,
+                login_probe_performed: probe_entry.is_some(),
+                grants_task_authority: false,
+                reason,
+            }
+        } else {
+            let (state, reason) = match probe_entry {
+                None => (
+                    AccountAvailabilityState::Unknown,
+                    Some(if executable.installed {
+                        "harness offers no authorized offline account listing; passive discovery does not read credentials or sign in"
+                            .to_string()
+                    } else {
+                        "CLI not installed on PATH; account availability unknown without reading credentials"
+                            .to_string()
+                    }),
+                ),
+                Some(Some(true)) => (
+                    AccountAvailabilityState::Available,
+                    Some(
+                        "active login observed via exit status only; harness offers no authorized account listing and login status is not a task grant"
+                            .to_string(),
+                    ),
+                ),
+                Some(Some(false)) => (
+                    AccountAvailabilityState::Unconfigured,
+                    Some(
+                        "CLI is installed but unconfigured or signed out (login status exited non-zero)"
+                            .to_string(),
+                    ),
+                ),
+                Some(None) => (
+                    AccountAvailabilityState::Unknown,
+                    Some(if executable.installed {
+                        "harness offers no authorized account listing or login probe was inconclusive; preserving unknown"
+                            .to_string()
+                    } else {
+                        "CLI not installed on PATH; login status not probed".to_string()
+                    }),
+                ),
+            };
+            HarnessAccountAvailability {
+                state,
+                listing_supported: false,
+                available_accounts: Vec::new(),
+                selected_account: None,
+                login_probe_performed: probe_entry.is_some(),
+                grants_task_authority: false,
+                reason,
+            }
+        };
+
+        let has_usage_bucket = options.quota_buckets.as_ref().is_some_and(|buckets| {
+            buckets
+                .iter()
+                .any(|b| b.get("harness").and_then(|v| v.as_str()) == Some(harness.as_str()))
+        });
+        let account_freshness = if account_availability.listing_supported
+            || account_availability.login_probe_performed
+        {
+            HostFreshness::Fresh
+        } else {
+            HostFreshness::Unknown
+        };
+        let usage_freshness = if has_usage_bucket {
+            HostFreshness::Fresh
+        } else {
+            HostFreshness::Unknown
+        };
+
+        let freshness = HarnessObservedFreshness {
+            executable_freshness: HostFreshness::Fresh,
+            account_freshness,
+            usage_freshness,
+            observed_at: options.observed_at,
+            discovery_mode: discovery_mode.clone(),
+            usage_source: has_usage_bucket
+                .then(|| options.usage_source.clone())
+                .flatten(),
+            usage_observed_at: has_usage_bucket
+                .then(|| options.usage_observed_at.unwrap_or(options.observed_at)),
+        };
+
+        let capabilities = HarnessCapabilities {
+            supported_models,
+            supports_explicit_model_selection: true,
+            supports_account_selection: true,
+            supports_authorized_account_listing: listing_supported,
+            supports_login_status_probe: harness != CanonicalHarness::Pincher,
+            supports_local_only_egress: harness.supports_local_only_egress(),
+            supports_remote_egress: true,
+        };
+
+        available_harnesses.push(AvailableHarness {
+            id: harness.as_str().to_string(),
+            label: harness.label().to_string(),
+            models: harness
+                .default_models()
+                .iter()
+                .map(|m| (*m).to_string())
+                .collect(),
+            available: executable.installed,
+            unavailable_reason: (!executable.installed).then(|| "CLI not found on PATH".into()),
+            quota_remaining_pct: None,
+        });
+
+        harnesses.push(HarnessDiscoveryEntry {
+            id: harness.as_str().to_string(),
+            label: harness.label().to_string(),
+            executable,
+            capabilities,
+            account_availability,
+            freshness,
+            quota_remaining_pct: None,
+        });
+    }
+
+    HarnessDiscoveryReport {
+        schema_version: HARNESS_DISCOVERY_SCHEMA_V1.to_string(),
+        observed_at: options.observed_at,
+        offline: !login_probe_performed,
+        credentials_read: false,
+        sign_in_attempted: false,
+        login_probe_performed,
+        harnesses,
+        available_harnesses,
+        signed_in,
+        quota_buckets: options.quota_buckets.clone(),
+        selection_check: None,
+    }
+}
+
+fn deny_launch(
+    checked_at: DateTime<Utc>,
+    code: LaunchBindingDenialCode,
+    message: impl Into<String>,
+    mismatched_fields: Vec<String>,
+) -> LaunchBindingCheck {
+    LaunchBindingCheck {
+        schema_version: LAUNCH_BINDING_SCHEMA_V1.to_string(),
+        allowed: false,
+        grants_task_authority: false,
+        checked_at,
+        binding: None,
+        denial: Some(LaunchBindingDenial {
+            code,
+            message: redact_secrets(&message.into()),
+            mismatched_fields,
+        }),
+    }
+}
+
+/// Re-verify an explicit `(harness, model, account)` selection against live
+/// discovery at launch time (#88).
+///
+/// Fails closed with a clear, actionable reason and zero dispatch on:
+/// - unsupported harness or secret-shaped account label
+/// - attempted mutation of an active running session's binding
+/// - local-only egress routed to a remote harness or hosted endpoint
+/// - missing CLI executable on `PATH`
+/// - unsupported model for the selected harness
+/// - unavailable or unverifiable explicit account (never silently switches accounts)
+/// - selection changed between discovery and launch (`expected_route` / `expected_binding_fingerprint`)
+pub fn verify_launch_binding(
+    request: &LaunchSelectionRequest,
+    discovery: &HarnessDiscoveryReport,
+) -> LaunchBindingCheck {
+    let checked_at = discovery.observed_at;
+    let primary = request
+        .repo_routing
+        .as_ref()
+        .and_then(|r| r.primary.as_ref());
+
+    let explicit_harness = request
+        .explicit_harness
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let explicit_model = request
+        .explicit_model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let explicit_account = request
+        .explicit_account
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let (raw_harness, route_source) = if let Some(h) = explicit_harness {
+        (h.to_string(), RouteSource::ExplicitRequest)
+    } else if let Some(p) = primary {
+        (p.harness.clone(), RouteSource::RepoConfig)
+    } else {
+        ("pincher".to_string(), RouteSource::Default)
+    };
+
+    let Some(canonical) = CanonicalHarness::parse(&raw_harness) else {
+        return deny_launch(
+            checked_at,
+            LaunchBindingDenialCode::UnsupportedHarness,
+            format!(
+                "unsupported harness `{}` (canonical lineup: antigravity, claude, codex, pincher)",
+                raw_harness
+            ),
+            vec!["harness".to_string()],
+        );
+    };
+
+    let same_as_primary =
+        primary.is_some_and(|p| CanonicalHarness::parse(&p.harness) == Some(canonical));
+
+    let model = if let Some(m) = explicit_model {
+        m.to_string()
+    } else if same_as_primary {
+        primary
+            .map(|p| p.model.trim().to_string())
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| canonical.default_models()[0].to_string())
+    } else if canonical == CanonicalHarness::Pincher {
+        request
+            .pincher_configured_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .unwrap_or(canonical.default_models()[0])
+            .to_string()
+    } else {
+        canonical.default_models()[0].to_string()
+    };
+
+    let raw_account = if let Some(a) = explicit_account {
+        Some(a.to_string())
+    } else if same_as_primary {
+        primary.and_then(|p| p.account.clone())
+    } else {
+        None
+    };
+
+    let account = match raw_account {
+        Some(raw) => match validate_account_label(&raw) {
+            Ok(clean) => Some(clean),
+            Err(err) => {
+                return deny_launch(
+                    checked_at,
+                    LaunchBindingDenialCode::InvalidAccountLabel,
+                    err.to_string(),
+                    vec!["account".to_string()],
+                );
+            }
+        },
+        None => None,
+    };
+
+    // Never mutate an active running session's harness, model, or account.
+    if let Some(ref active) = request.active_session_binding {
+        let mut mismatched = Vec::new();
+        if !active.harness.eq_ignore_ascii_case(canonical.as_str()) {
+            mismatched.push("harness".to_string());
+        }
+        if active.model.trim() != model {
+            mismatched.push("model".to_string());
+        }
+        if active.account.as_deref() != account.as_deref() {
+            mismatched.push("account".to_string());
+        }
+        if !mismatched.is_empty() {
+            return deny_launch(
+                checked_at,
+                LaunchBindingDenialCode::RunningSessionSelectionImmutable,
+                format!(
+                    "cannot mutate running session binding on [{}]; active session remains bound to {}/{}{}",
+                    mismatched.join(", "),
+                    active.harness,
+                    active.model,
+                    active
+                        .account
+                        .as_deref()
+                        .map(|a| format!("@{a}"))
+                        .unwrap_or_default()
+                ),
+                mismatched,
+            );
+        }
+    }
+
+    // Never move local-only input to a remote harness or hosted endpoint.
+    let egress_scope = if canonical == CanonicalHarness::Pincher {
+        request
+            .pincher_provider_egress
+            .unwrap_or(EgressScope::Hosted)
+    } else {
+        EgressScope::Hosted
+    };
+    if request.required_egress_scope == Some(EgressScope::LocalOnly) {
+        if !canonical.supports_local_only_egress() {
+            return deny_launch(
+                checked_at,
+                LaunchBindingDenialCode::LocalOnlyEgressViolation,
+                format!(
+                    "refusing to move local-only input to remote harness `{}`; use local-only `pincher` with a loopback endpoint",
+                    canonical.as_str()
+                ),
+                vec!["egress_scope".to_string(), "harness".to_string()],
+            );
+        }
+        if egress_scope != EgressScope::LocalOnly {
+            return deny_launch(
+                checked_at,
+                LaunchBindingDenialCode::LocalOnlyEgressViolation,
+                format!(
+                    "refusing to move local-only input to hosted provider endpoint (egress_scope={})",
+                    egress_scope.as_str()
+                ),
+                vec!["egress_scope".to_string()],
+            );
+        }
+    }
+
+    let Some(entry) = discovery
+        .harnesses
+        .iter()
+        .find(|h| CanonicalHarness::parse(&h.id) == Some(canonical))
+    else {
+        return deny_launch(
+            checked_at,
+            LaunchBindingDenialCode::HarnessCliMissing,
+            format!(
+                "harness `{}` is missing from live discovery",
+                canonical.as_str()
+            ),
+            vec!["harness".to_string()],
+        );
+    };
+
+    // 1. Live executable presence check.
+    if !entry.executable.installed {
+        let bin = entry
+            .executable
+            .binary_name
+            .as_deref()
+            .unwrap_or(canonical.as_str());
+        return deny_launch(
+            checked_at,
+            LaunchBindingDenialCode::HarnessCliMissing,
+            format!(
+                "harness `{}` executable `{bin}` is not installed on absolute PATH; install `{bin}` or select an installed harness",
+                canonical.as_str()
+            ),
+            vec!["executable".to_string()],
+        );
+    }
+
+    // 2. Supported model check.
+    let mut extra_models = Vec::new();
+    if canonical == CanonicalHarness::Pincher
+        && let Some(ref configured) = request.pincher_configured_model
+        && !configured.trim().is_empty()
+    {
+        extra_models.push(configured.trim().to_string());
+    }
+    let model_supported = entry
+        .capabilities
+        .supported_models
+        .iter()
+        .any(|m| m == &model)
+        || canonical.supports_model_with_extras(&model, &extra_models);
+    if !model_supported {
+        return deny_launch(
+            checked_at,
+            LaunchBindingDenialCode::UnsupportedModel,
+            format!(
+                "model `{model}` is not supported by harness `{}` (supported models: {})",
+                canonical.as_str(),
+                entry.capabilities.supported_models.join(", ")
+            ),
+            vec!["model".to_string()],
+        );
+    }
+
+    // 3. Explicit account availability & signed-out check (never silently switches accounts).
+    if let Some(ref requested_account) = account {
+        if !entry.account_availability.listing_supported {
+            return deny_launch(
+                checked_at,
+                LaunchBindingDenialCode::AccountUnavailable,
+                format!(
+                    "account `{requested_account}` cannot be verified for harness `{}` because account availability is `{}` (no authorized account listing); refusing to assume availability or silently switch accounts",
+                    canonical.as_str(),
+                    entry.account_availability.state.as_str()
+                ),
+                vec!["account".to_string()],
+            );
+        }
+        if !entry
+            .account_availability
+            .available_accounts
+            .iter()
+            .any(|a| a == requested_account)
+        {
+            let avail_summary = if entry.account_availability.available_accounts.is_empty() {
+                "none".to_string()
+            } else {
+                entry.account_availability.available_accounts.join(", ")
+            };
+            return deny_launch(
+                checked_at,
+                LaunchBindingDenialCode::AccountUnavailable,
+                format!(
+                    "requested account `{requested_account}` is unavailable for harness `{}` (available accounts: {avail_summary}); refusing to silently switch accounts",
+                    canonical.as_str()
+                ),
+                vec!["account".to_string()],
+            );
+        }
+        if matches!(
+            entry.account_availability.state,
+            AccountAvailabilityState::Unavailable | AccountAvailabilityState::Unconfigured
+        ) {
+            return deny_launch(
+                checked_at,
+                LaunchBindingDenialCode::AccountUnavailable,
+                format!(
+                    "account `{requested_account}` on harness `{}` is {}: {}",
+                    canonical.as_str(),
+                    entry.account_availability.state.as_str(),
+                    entry
+                        .account_availability
+                        .reason
+                        .as_deref()
+                        .unwrap_or("account is not ready to run")
+                ),
+                vec!["account".to_string()],
+            );
+        }
+    } else if matches!(
+        entry.account_availability.state,
+        AccountAvailabilityState::Unavailable | AccountAvailabilityState::Unconfigured
+    ) {
+        return deny_launch(
+            checked_at,
+            LaunchBindingDenialCode::AccountUnavailable,
+            format!(
+                "harness `{}` is installed but {}: {}",
+                canonical.as_str(),
+                entry.account_availability.state.as_str(),
+                entry
+                    .account_availability
+                    .reason
+                    .as_deref()
+                    .unwrap_or("no active account available")
+            ),
+            vec!["account".to_string()],
+        );
+    }
+
+    let executable_path = entry.executable.resolved_path.clone();
+    let binding_fingerprint = HarnessSelectionBinding::compute_fingerprint(
+        canonical.as_str(),
+        &model,
+        account.as_deref(),
+        executable_path.as_deref(),
+        egress_scope,
+    );
+
+    // 4. Changed selection between discovery and launch.
+    let mut drift_fields = Vec::new();
+    if let Some(ref expected) = request.expected_route {
+        if !expected.harness.eq_ignore_ascii_case(canonical.as_str()) {
+            drift_fields.push("harness".to_string());
+        }
+        if expected.model.trim() != model {
+            drift_fields.push("model".to_string());
+        }
+        if expected.account.as_deref() != account.as_deref() {
+            drift_fields.push("account".to_string());
+        }
+    }
+    if let Some(ref exp_fp) = request.expected_binding_fingerprint {
+        let trimmed = exp_fp.trim();
+        if !trimmed.is_empty() && trimmed != binding_fingerprint {
+            drift_fields.push("binding_fingerprint".to_string());
+        }
+    }
+    if !drift_fields.is_empty() {
+        return deny_launch(
+            checked_at,
+            LaunchBindingDenialCode::SelectionChangedBeforeLaunch,
+            format!(
+                "selection changed between discovery and launch on [{}] (current binding: {}/{}{} -> {}); re-discover and confirm selection before launching",
+                drift_fields.join(", "),
+                canonical.as_str(),
+                model,
+                account
+                    .as_deref()
+                    .map(|a| format!("@{a}"))
+                    .unwrap_or_default(),
+                binding_fingerprint
+            ),
+            drift_fields,
+        );
+    }
+
+    LaunchBindingCheck {
+        schema_version: LAUNCH_BINDING_SCHEMA_V1.to_string(),
+        allowed: true,
+        grants_task_authority: false,
+        checked_at,
+        binding: Some(HarnessSelectionBinding {
+            schema_version: LAUNCH_BINDING_SCHEMA_V1.to_string(),
+            harness: canonical.as_str().to_string(),
+            model,
+            account,
+            executable_path,
+            egress_scope,
+            route_source,
+            binding_fingerprint,
+            observed_at: checked_at,
+            grants_task_authority: false,
+        }),
+        denial: None,
     }
 }
