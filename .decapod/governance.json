@@ -161,6 +161,11 @@
       "id": "chk:pincher-88-harness-selection-v3",
       "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch on ResolvedRoute (zero breaking changes to RunDetail or existing tests), 7 end-to-end/negative-control binary tests, and reconciled v0.206.2 reviewed_sources_digest",
       "input_digest": "sha256:0383d0807d6c5adb96131d514541d744fd26b4a14c2f50a3d84d386d9876e775"
+    },
+    {
+      "id": "chk:pincher-88-reconcile-main",
+      "summary": "Reconcile origin/main (de70f41, PR #93) into #88 harness selection branch and re-bind canonical spec reviews",
+      "input_digest": "sha256:a0734b94c4e0db48b18937e89443429fe467eaae00d45719d1c5f4a0075fe088"
     }
   ],
   "intents": {
@@ -204,33 +209,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #88 separated offline local harness discovery (pincher.harness_discovery.v1), launch-time binding re-check (pincher.launch_binding.v1 on ResolvedRoute), and [agent.routing] account reuse in src/orchestration.rs",
-          "reviewed_code_fingerprint": "cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73",
-          "reviewed_diff_fingerprint": "8d30fe01b4800cc3a2faf2e1dc83594a5265fca787e574ca2f07e962d0a2dd11",
+          "reason": "Documented #88 separated offline local harness discovery (pincher.harness_discovery.v1), launch-time binding re-check (pincher.launch_binding.v1 on ResolvedRoute), and [agent.routing] account reuse in src/orchestration.rs (reconciled with origin/main de70f41)",
+          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
+          "reviewed_diff_fingerprint": "7670ab8a70feabc39da24e348ed5c101674f3961812f17dfc2a8e8bd7a847104",
           "spec_material_hash": "c2c368b0e99e510e0d842e134f961d0210bc8f78b332a5e3b8f911c45a88cf21"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #88 CLI flags on pincher harnesses/run/resume, Celestial Atelier render_harnesses presentation, and fail-closed launch binding fields while keeping RunDetail source-compatible",
-          "reviewed_code_fingerprint": "cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73",
-          "reviewed_diff_fingerprint": "8d30fe01b4800cc3a2faf2e1dc83594a5265fca787e574ca2f07e962d0a2dd11",
+          "reason": "Documented #88 CLI flags on pincher harnesses/run/resume, Celestial Atelier render_harnesses presentation, and fail-closed launch binding fields while keeping RunDetail source-compatible (reconciled with origin/main de70f41)",
+          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
+          "reviewed_diff_fingerprint": "7670ab8a70feabc39da24e348ed5c101674f3961812f17dfc2a8e8bd7a847104",
           "spec_material_hash": "5d1499c844d235cc7b84d3346d80496c8bc4695b24faa0f4d20908fa3710d992"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented #88 offline passive discovery, unknown preservation, launch-time re-verification, and live-CLI negative-control test coverage in tests/harness_selection_88.rs",
-          "reviewed_code_fingerprint": "cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73",
-          "reviewed_diff_fingerprint": "8d30fe01b4800cc3a2faf2e1dc83594a5265fca787e574ca2f07e962d0a2dd11",
-          "spec_material_hash": "1ea1602b2a1a21b513ce6a26bacbd71c5c298fd00033b728acc9b68247f2e7da"
+          "reason": "Documented #88 offline passive discovery, unknown preservation, launch-time re-verification, and live-CLI negative-control test coverage in tests/harness_selection_88.rs alongside PR #93 README right-to-leave reference (reconciled with origin/main de70f41)",
+          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
+          "reviewed_diff_fingerprint": "7670ab8a70feabc39da24e348ed5c101674f3961812f17dfc2a8e8bd7a847104",
+          "spec_material_hash": "cab3923810a8b6b0e9af68a137518a7ff53a914d492d900dd1a6ae8228dbe8bc"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented #88 zero-credential-read offline discovery, secret-shaped account label rejection, local-only egress isolation, no silent account switching, and running-session immutability",
-          "reviewed_code_fingerprint": "cf5d3cbcd73e0a3048dd841cff74e0fe7804de99ec38a9db9680f6b695100f73",
-          "reviewed_diff_fingerprint": "8d30fe01b4800cc3a2faf2e1dc83594a5265fca787e574ca2f07e962d0a2dd11",
+          "reason": "Documented #88 zero-credential-read offline discovery, secret-shaped account label rejection, local-only egress isolation, no silent account switching, and running-session immutability (reconciled with origin/main de70f41)",
+          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
+          "reviewed_diff_fingerprint": "7670ab8a70feabc39da24e348ed5c101674f3961812f17dfc2a8e8bd7a847104",
           "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
         }
       ],
@@ -242,13 +247,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798528465Z"
+      "updated_at": "1798539464Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:20e72f874a40f8624816e7bebb5acbae9ab6fcd429972c518b3073d226882011",
+      "artifact_hash": "sha256:5ad91d041f74b9301100e8e50dcd6819f3c347e45b6eee4738f455ba35428139",
       "checks": [
         {
           "name": "active_dispatch_target_58",
@@ -256,6 +261,10 @@
         },
         {
           "name": "harness_selection_88",
+          "status": "passed"
+        },
+        {
+          "name": "merge-reconcile-origin-main",
           "status": "passed"
         },
         {
@@ -267,7 +276,7 @@
           "status": "passed"
         }
       ],
-      "current_phase": "intent",
+      "current_phase": "verify",
       "custody": {
         "events": [
           {
@@ -288,10 +297,17 @@
             "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MB076G413EBQW3R7CMXTHZHA",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB076G413EBQW3R7CMXTHZHA": {
@@ -338,6 +354,28 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "verify",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "README.md",
+                  ".decapod/managed/specs/INTENT.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/ARCHITECTURE.md",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  ".decapod/managed/specs/OPERATIONS.md",
+                  ".decapod/managed/specs/SECURITY.md",
+                  "Merged origin/main (de70f41, PR #93) cleanly into #88 branch, preserved README.md and INTENT/OPERATIONS right-to-leave prose alongside #88 living specs, refreshed 0.206.2 projections and canonical spec reviews (repo_signal_fingerprint=014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de)"
+                ],
+                "proof_refs": [
+                  "merge-reconcile-origin-main"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
@@ -346,10 +384,14 @@
       "declared_commands": [],
       "destination": "pull request",
       "evidence": [
+        "Merged origin/main (de70f41, PR #93) cleanly into #88 branch, preserved README.md and INTENT/OPERATIONS right-to-leave prose alongside #88 living specs, refreshed 0.206.2 projections and canonical spec reviews (repo_signal_fingerprint=014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de)",
         "Targeted tests passed: harness_selection_88 (7/7), render_harnesses (1/1), orchestration_routing_51 (5/5), active_dispatch_target_58 (7/7), targeted clippy -D warnings (0 warnings), cargo fmt --check (clean)"
       ],
       "inspected_files": [
         ".decapod/config.toml",
+        ".decapod/managed/specs/INTENT.md",
+        ".decapod/managed/specs/OPERATIONS.md",
+        "README.md",
         "src/cli_fmt.rs",
         "src/host_contract.rs",
         "src/main.rs",
