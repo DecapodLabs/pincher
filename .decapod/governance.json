@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "4867ca94d9eac09820a7015b0b1d9a4293e6d6ed",
+    "accepted_commit": "f5e6c943e8873611417312476ef2437c0532df41",
     "unresolved": {
       "claim:capacity": {
         "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
@@ -135,19 +135,19 @@
     }
   },
   "change": {
-    "id": "change_01MAY2HAYPER9FSMGV8117WYXH",
-    "base_commit": "4867ca94d9eac09820a7015b0b1d9a4293e6d6ed",
+    "id": "change_01MB0CWYS2FS9HX85QBZ98NH1H",
+    "base_commit": "f5e6c943e8873611417312476ef2437c0532df41",
     "target_base": "origin/main"
   },
   "checkpoints": [
     {
-      "id": "worker-launch-89",
-      "summary": "Verify worker refusal leaves the claimed actor, lease and publication state unchanged across isolated host identities",
-      "input_digest": "sha256:6aa39afb5eaec0afa0c2c2731f529b382849be392b86a2c07590a9b171fa84ec"
+      "id": "cp-right-to-leave-docs-88",
+      "summary": "Document The right to leave operator example in README.md with living spec updates (#88)",
+      "input_digest": "sha256:9e1ece03bbb3cfd8c3402f7a9d5f0814307118fbe6e000480a96493a9b088998"
     }
   ],
   "intents": {
-    "intent:change_01MAY2HAYPER9FSMGV8117WYXH": {
+    "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -157,226 +157,76 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+      "id": "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes\n\nContinue the retained worker tests from test_01may0ann2t1kapx. Its same-generation heartbeat made reflection stale. Preserve the original journal and exercise the full matrix under a fresh claim.",
-      "refined_intent": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes\n\nContinue the retained worker tests from test_01may0ann2t1kapx. Its same-generation heartbeat made reflection stale. Preserve the original journal and exercise the full matrix under a fresh claim.",
+      "raw_intent": "Document The right to leave operator example in README (#88)",
+      "refined_intent": "Document The right to leave operator example in README (#88)",
       "status": "refined",
       "updated_sequence": 3
     }
   },
   "sections": {
     "plan": {
-      "constraints": {
-        "file_touch_budget": null,
-        "forbidden_paths": []
-      },
-      "deferred_questions": [],
-      "human_questions": [],
-      "intent": "Test the unavailable worker with missing and conflicting identities, authenticated same-actor and explicit in-process status controls, retaining worker and project failures without transferring custody or publication authority.",
-      "phases": [],
+      "constraints": {},
+      "intent": "Document The right to leave operator example in README (#88)",
       "proof_hooks": [
         "decapod validate"
       ],
-      "reflection": {
-        "custody_digest": "sha256:fca15abb83db2fe865687f0b6cfa3aa5e8be8874daf32b97505bcd7d4b80a982",
-        "receipts": [
-          {
-            "evidence": [],
-            "input_digest": "sha256:247e08db8bfccea4f1286da537367744541b9a7d0f0ca9991034bd03459b00f2",
-            "outcome": {
-              "challenge": null,
-              "completion_proven": false,
-              "context_digest": "sha256:a63df34561209fc86e8952102a2d3d1981c7cb9a9db51da27d833e7493b818b1",
-              "disposition": "proceed",
-              "execution_blocked": false,
-              "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
-              "progress": "initial",
-              "reason": "no_outstanding_reflective_gap",
-              "remaining_rounds": 2,
-              "round": 1,
-              "schema_version": "decapod.reflection.v1",
-              "terminal": false,
-              "token": "sha256:5ff2ae1e61ac7f0d01e5af0e4c8187cb4f5448d0c90a2aefebc33bcd70ca7fdf"
-            },
-            "pending_ids": [],
-            "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-            "resolved_ids": [],
-            "submission_id": "pincher-worker-controls",
-            "touched_paths": [
-              ".decapod/managed/specs/validation.md",
-              "tests/provider_and_init.rs"
-            ]
-          },
-          {
-            "evidence": [],
-            "input_digest": "sha256:11b0bf056303a6e55a270bc603be88f76e453d64d71b55e08e81b6b63b8f4a6d",
-            "outcome": {
-              "challenge": null,
-              "completion_proven": false,
-              "context_digest": "sha256:286d0b2bccf17fcf4e459322d5cac0dd584cbb565327dd1f7d1f95b7cb69ecc7",
-              "disposition": "proceed",
-              "execution_blocked": false,
-              "next_action": "Reflection has no current gap. Check existing plan approval, custody, scope and execution gates; implement and independently validate before claiming completion.",
-              "progress": "stagnant",
-              "reason": "no_outstanding_reflective_gap",
-              "remaining_rounds": 1,
-              "round": 2,
-              "schema_version": "decapod.reflection.v1",
-              "terminal": false,
-              "token": "sha256:ac96134076b5a3dd6895d9ff3fb58115d6450301d36b92094eda5c694d20f15e"
-            },
-            "pending_ids": [],
-            "progress_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-            "resolved_ids": [],
-            "submission_id": "pincher-proof89-final",
-            "touched_paths": [
-              ".decapod/managed/specs/validation.md",
-              "tests/provider_and_init.rs"
-            ]
-          }
-        ],
-        "task_id": "secu_01may2ghbcvvsw5e"
-      },
       "schema_version": "1.1.0",
-      "spec_reviews": [
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "The native worker selection mechanism stays unchanged. Regression coverage now distinguishes absent, conflicting and matching hosts.",
-          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
-          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
-          "spec_material_hash": "517ce863c595efb0e315f1998f6e3576ba9f13e4402ce622a26dcde41f833b61"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Tests use existing adapter status, validation and reconciliation calls with unchanged responses.",
-          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
-          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
-          "spec_material_hash": "708299c9548f13d76b1f32e41d6d4e301fdb2261b10fa1ac04cf1ae91c5db75f"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "The added controls run inside cargo-test on disposable worktrees with no new runner requirements.",
-          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
-          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
-          "spec_material_hash": "e12e40e5c254536f68fdf7eb30c75b797a9cefb433f5ba353fdf4fbb3edb81ac"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Existing fail-closed isolation still applies. The new subprocess cases verify no transfer of ownership or publication rights.",
-          "reviewed_code_fingerprint": "f9eef8838a8bafb1416a698abc0afb69966299ff1e736ba8927cba5db7614f52",
-          "reviewed_diff_fingerprint": "d9e55f5916d729e928a4720e402bb7fb3eb0af4534bb3b3080f881189c388bd2",
-          "spec_material_hash": "370ae7795a918d3c94c733bee500fb71b3b77fba0c329387521c49f35e8aecc8"
-        }
-      ],
-      "state": "APPROVED",
-      "stop_conditions": [],
-      "title": "Pincher #89 authenticate the disposable matching actor and verify isolation across all host modes",
+      "state": "DRAFT",
+      "title": "Document The right to leave operator example in README (#88)",
       "todo_ids": [
-        "secu_01may2ghbcvvsw5e"
+        "docs_01mb0cphkvpa3q0a"
       ],
-      "unknowns": [],
-      "unresolved_contradictions": [],
-      "updated_at": "1798453199Z"
+      "updated_at": "1798531087Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:38935cfa59d459cfa7fbdca428e272827d208a7c47fffafeca95c2a0d9e45d74",
-      "checks": [
-        {
-          "name": "worker-selection-review",
-          "status": "passed"
-        }
-      ],
+      "artifact_hash": "sha256:9a582c94a9f36894949ee799cfd40220ea84508ced8f1eb4e2deb818b919eb5e",
+      "checks": [],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+            "intent_id": "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
+            "intent_id": "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H",
             "kind": "refined",
             "sequence": 3
-          },
-          {
-            "detail": "trajectory:branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
-            "event_id": "event:4",
-            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
-            "kind": "trajectory_step_recorded",
-            "sequence": 4
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 3,
         "schema_version": "1.1.0",
-        "trajectories": {
-          "branch_01MAY2HB1B1RJMX2G3APS2JJKQ": {
-            "evidence_only": true,
-            "id": "branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
-            "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
-            "steps": [
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:4",
-                "observations": [
-                  "src/kernel_adapter.rs",
-                  "tests/authority_parity.rs",
-                  "tests/provider_and_init.rs",
-                  ".decapod/managed/specs/VALIDATION.md",
-                  "Native workspace.status and linked validation require isolation for conflicting or missing actors. Test both against unchanged leases and independently read back publication state."
-                ],
-                "proof_refs": [
-                  "worker-selection-review"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              }
-            ]
-          }
-        }
+        "trajectories": {}
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "Native workspace.status and linked validation require isolation for conflicting or missing actors. Test both against unchanged leases and independently read back publication state."
-      ],
-      "inspected_files": [
-        "src/kernel_adapter.rs",
-        "tests/authority_parity.rs"
-      ],
-      "intent_id": "intent:change_01MAY2HAYPER9FSMGV8117WYXH",
-      "modified_files": [
-        ".decapod/managed/specs/VALIDATION.md",
-        "tests/provider_and_init.rs"
-      ],
+      "evidence": [],
+      "inspected_files": [],
+      "intent_id": "intent:change_01MB0CWYS2FS9HX85QBZ98NH1H",
+      "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MAY2HB1B1RJMX2G3APS2JJKQ",
+      "run_id": "branch_01MB0CWZBPQD7DK022XDMKFA5Y",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "secu_01may2ghbcvvsw5e",
+      "task_id": "docs_01mb0cphkvpa3q0a",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
