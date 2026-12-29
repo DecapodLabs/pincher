@@ -149,6 +149,11 @@
       "id": "cp-right-to-leave-docs-88-final",
       "summary": "Approve plan, reconcile v0.6.8 reviewed_sources_digest, and keep README human-facing commands Decapod-CLI-free (#88)",
       "input_digest": "sha256:90eb4a8004200a76d83bac9c0a56fb612910b3a80b3fcdcb4d308870e1748771"
+    },
+    {
+      "id": "cp-right-to-leave-docs-88-reviewed",
+      "summary": "Record spec reviews for INTERFACES, ARCHITECTURE, SECURITY, and OPERATIONS specs (#88)",
+      "input_digest": "sha256:0b1b6321ec343e650c875d6d6fad3d918486f43adda5354abdd0edb475262369"
     }
   ],
   "intents": {
@@ -188,6 +193,40 @@
         "decapod validate"
       ],
       "schema_version": "1.1.0",
+      "spec_reviews": [
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/ARCHITECTURE.md",
+          "reason": "Documentation-only README update for The right to leave (#88); runtime architecture remains unchanged.",
+          "reviewed_code_fingerprint": "d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9",
+          "reviewed_diff_fingerprint": "bc8c8dfa3dfb52ab6b002a967b6af5cb898e92ac7ed5eb74bea8a50cfc12c102",
+          "spec_material_hash": "517ce863c595efb0e315f1998f6e3576ba9f13e4402ce622a26dcde41f833b61"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Documentation-only README update for The right to leave (#88); CLI, HTTP, and library interfaces on origin/main remain unchanged.",
+          "reviewed_code_fingerprint": "d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9",
+          "reviewed_diff_fingerprint": "bc8c8dfa3dfb52ab6b002a967b6af5cb898e92ac7ed5eb74bea8a50cfc12c102",
+          "spec_material_hash": "708299c9548f13d76b1f32e41d6d4e301fdb2261b10fa1ac04cf1ae91c5db75f"
+        },
+        {
+          "disposition": "updated",
+          "path": ".decapod/managed/specs/OPERATIONS.md",
+          "reason": "Updated OPERATIONS.md monitoring section to reflect The right to leave passive harness discovery documentation in README.md (#88).",
+          "reviewed_code_fingerprint": "d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9",
+          "reviewed_diff_fingerprint": "bc8c8dfa3dfb52ab6b002a967b6af5cb898e92ac7ed5eb74bea8a50cfc12c102",
+          "spec_material_hash": "3742d961c255194acf7099a2c6bf0d1f5801e8ba1de8c2a84e1b15928b09ccbd"
+        },
+        {
+          "disposition": "unchanged_with_reason",
+          "path": ".decapod/managed/specs/SECURITY.md",
+          "reason": "Documentation-only README update for The right to leave (#88); security policy and confinement controls remain unchanged.",
+          "reviewed_code_fingerprint": "d4a1e8dda739d0e6a56c05015104abd59aedc09af04e0b6dc5e12779cf71def9",
+          "reviewed_diff_fingerprint": "bc8c8dfa3dfb52ab6b002a967b6af5cb898e92ac7ed5eb74bea8a50cfc12c102",
+          "spec_material_hash": "370ae7795a918d3c94c733bee500fb71b3b77fba0c329387521c49f35e8aecc8"
+        }
+      ],
       "state": "APPROVED",
       "stop_conditions": [],
       "title": "Document The right to leave operator example in README (#88)",
@@ -196,7 +235,7 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798531671Z"
+      "updated_at": "1798531853Z"
     },
     "trajectory": {
       "active_boundaries": [
