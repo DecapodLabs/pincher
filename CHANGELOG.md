@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/DecapodLabs/pincher/compare/v0.7.0...v0.7.1) - 2026-12-30
+
+### Other
+
+- *(release)* degrade gracefully when cascade GitHub App installation returns 404
+
 ## [0.7.0](https://github.com/DecapodLabs/pincher/compare/v0.6.8...v0.7.0) - 2026-12-29
 
 ### Added
