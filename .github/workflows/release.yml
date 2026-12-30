@@ -399,6 +399,7 @@ jobs:
       - name: Mint org GitHub App token (CASCADE_APP)
         id: cascade_app_token
         if: ${{ steps.creds.outputs.source == 'cascade_app' }}
+        continue-on-error: true
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ secrets.CASCADE_APP_ID }}
@@ -411,6 +412,7 @@ jobs:
       - name: Mint org GitHub App token (GH_APP fallback)
         id: gh_app_token
         if: ${{ steps.creds.outputs.source == 'gh_app' }}
+        continue-on-error: true
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ secrets.GH_APP_ID }}
@@ -423,6 +425,8 @@ jobs:
       - name: Emit upstream-release-published to downstream repositories
         env:
           CRED_SOURCE: ${{ steps.creds.outputs.source }}
+          CASCADE_TOKEN_OUTCOME: ${{ steps.cascade_app_token.outcome }}
+          GH_APP_TOKEN_OUTCOME: ${{ steps.gh_app_token.outcome }}
           DISPATCH_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token }}
           RELEASE_TAG: ${{ needs.release-assets.outputs.tag }}
           RELEASE_VERSION: ${{ needs.release-assets.outputs.version }}
@@ -430,6 +434,19 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${DISPATCH_TOKEN:-}" ]; then
+            if [ "${CASCADE_TOKEN_OUTCOME:-}" = "failure" ] || [ "${GH_APP_TOKEN_OUTCOME:-}" = "failure" ]; then
+              echo "::notice::GitHub App token minting failed (for example, app not installed on one or more downstream targets); skipping repository_dispatch without failing the release."
+              {
+                echo "## Emit Release Cascade"
+                echo ""
+                echo "- **Status:** \`skipped_app_installation_unavailable\`"
+                echo "- **Credential Source:** \`${CRED_SOURCE}\`"
+                echo "- **Targets:** \`DecapodLabs/darkmatter\`, \`DecapodLabs/homebrew-tap\` (\`upstream-release-published\`)"
+                echo "- **Tag:** \`${RELEASE_TAG}\` (\`${RELEASE_VERSION}\`, \`${RELEASE_COMMIT_SHA}\`)"
+                echo "- **Diagnostic:** \`actions/create-github-app-token@v2\` could not mint a token for the target repositories (e.g. HTTP 404 missing installation); downstream repositories will reconcile via their scheduled workflows."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             echo "::notice::Cross-repo cascade App credentials (CASCADE_APP_ID/CASCADE_APP_PRIVATE_KEY or GH_APP_ID/GH_APP_PRIVATE_KEY) are not configured; skipping repository_dispatch."
             {
               echo "## Emit Release Cascade"
@@ -502,9 +519,13 @@ jobs:
               except urllib.error.HTTPError as exc:
                   detail = exc.read().decode("utf-8", errors="replace").strip()
                   msg = f"{target_repo} (HTTP {exc.code}): {detail}"
-                  print(f"::error::Failed to emit {event_type} to {msg}", file=sys.stderr)
-                  summary_lines.append(f"| `{target_repo}` | `{event_type}` | `failed` (HTTP {exc.code}) |")
-                  failures.append(msg)
+                  if exc.code == 404:
+                      print(f"::notice::Skipping {event_type} for {msg} (target repository or app installation unavailable)")
+                      summary_lines.append(f"| `{target_repo}` | `{event_type}` | `skipped_not_found` (HTTP 404) |")
+                  else:
+                      print(f"::error::Failed to emit {event_type} to {msg}", file=sys.stderr)
+                      summary_lines.append(f"| `{target_repo}` | `{event_type}` | `failed` (HTTP {exc.code}) |")
+                      failures.append(msg)
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:

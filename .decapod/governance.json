@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "f5e6c943e8873611417312476ef2437c0532df41",
+    "accepted_commit": "85be5bae5c45af163eef76d0847527addfabf08a",
     "unresolved": {
       "claim:capacity": {
         "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
@@ -19,6 +19,11 @@
           "README.md"
         ],
         "statement": "README.md accurately scopes Pincher mediation vs host/Decapod-policy OS/container confinement, explicitly reconciles the Cargo.toml decapod = '=0.199.0' crate pin against the v0.201.0 repository governance badge, and includes cargo build --release / cargo install --path . before pincher version --json.",
+        "status": "open"
+      },
+      "claim:claim:pincher-88-harness-selection": {
+        "falsifier": "Any passive discovery invokes a CLI or reads credentials, leaks secret/session canaries, drops unknown status, silently switches accounts, routes local-only input to a remote harness, mutates a running session, or allows any of the 5 negative/drift cases in tests/harness_selection_88.rs to dispatch",
+        "statement": "Pincher separates installed executable, supported capabilities, account availability (preserving unknown when unlisted), and observed freshness offline without reading credentials or signing in across Atelier text and JSON outputs, reuses [agent.routing] for explicit harness/model/account selection, re-checks bindings live at launch, and fails closed with zero dispatch on missing CLI, unsupported model, unavailable account, local-only remote routing, running-session mutation, or discovery-to-launch selection drift",
         "status": "open"
       },
       "claim:claim_issue58_dispatch_target": {
@@ -135,46 +140,29 @@
     }
   },
   "change": {
-    "id": "change_01MB076F4ERDG0ABTJSE0PC4SG",
-    "base_commit": "f5e6c943e8873611417312476ef2437c0532df41",
+    "id": "change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
+    "base_commit": "85be5bae5c45af163eef76d0847527addfabf08a",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim:pincher-88-harness-selection": {
-      "statement": "Pincher separates installed executable, supported capabilities, account availability (preserving unknown when unlisted), and observed freshness offline without reading credentials or signing in across Atelier text and JSON outputs, reuses [agent.routing] for explicit harness/model/account selection, re-checks bindings live at launch, and fails closed with zero dispatch on missing CLI, unsupported model, unavailable account, local-only remote routing, running-session mutation, or discovery-to-launch selection drift",
-      "falsifier": "Any passive discovery invokes a CLI or reads credentials, leaks secret/session canaries, drops unknown status, silently switches accounts, routes local-only input to a remote harness, mutates a running session, or allows any of the 5 negative/drift cases in tests/harness_selection_88.rs to dispatch",
-      "status": "open"
+    "claim-release-cascade-404-hardening": {
+      "statement": "emit-release-cascade in .github/workflows/release.yml sets continue-on-error: true on GitHub App token minting and degrades gracefully on HTTP 404 without failing an already-published release",
+      "falsifier": "tests/release_liveness_54.rs fails, release.yml drops required cascade targets or contracts, or decapod validate fails",
+      "status": "open",
+      "proof_refs": [
+        "tests/release_liveness_54.rs"
+      ]
     }
   },
   "checkpoints": [
     {
-      "id": "chk:pincher-88-harness-selection",
-      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch, and 7 end-to-end/negative-control binary tests",
-      "input_digest": "sha256:82a79e990976fb2262b9d0bb371a0eb9ffc5f4986d4d8001412ba52c7a32a39a"
-    },
-    {
-      "id": "chk:pincher-88-harness-selection-v2",
-      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch, 7 end-to-end/negative-control binary tests, and reconciled v0.206.2 reviewed_sources_digest",
-      "input_digest": "sha256:0dd6e35690dab468744958b7277079818b89e57da992065e7e1961ab6328c686"
-    },
-    {
-      "id": "chk:pincher-88-harness-selection-v3",
-      "summary": "Implement DecapodLabs/pincher#88: offline separated harness discovery (executable, capabilities, account availability, freshness) in Atelier text & JSON, [agent.routing] account reuse, launch-time binding re-check with fail-closed zero dispatch on ResolvedRoute (zero breaking changes to RunDetail or existing tests), 7 end-to-end/negative-control binary tests, and reconciled v0.206.2 reviewed_sources_digest",
-      "input_digest": "sha256:0383d0807d6c5adb96131d514541d744fd26b4a14c2f50a3d84d386d9876e775"
-    },
-    {
-      "id": "chk:pincher-88-reconcile-main",
-      "summary": "Reconcile origin/main (de70f41, PR #93) into #88 harness selection branch and re-bind canonical spec reviews",
-      "input_digest": "sha256:a0734b94c4e0db48b18937e89443429fe467eaae00d45719d1c5f4a0075fe088"
-    },
-    {
-      "id": "chk:pincher-88-post-merge-spec-reviews",
-      "summary": "Re-bind canonical spec reviews to exact post-merge diff against origin/main (de70f41)",
-      "input_digest": "sha256:74073765619031eab5b4a3a1b2414410375f9fdfcf489e1a91ad10c2ab300963"
+      "id": "cp-pincher-release-cascade-404",
+      "summary": "Harden emit-release-cascade against HTTP 404 app installation errors, update OPERATIONS.md, and reconcile reviewed_sources_digest",
+      "input_digest": "sha256:9d063b916151c08bcbcc4c0a10a809912bd857f062daad1c38e132ddfb9d5fdd"
     }
   ],
   "intents": {
-    "intent:change_01MB076F4ERDG0ABTJSE0PC4SG": {
+    "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -184,14 +172,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
+      "id": "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
-      "refined_intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
+      "raw_intent": "Upgrade decapod_kernel to 0.206.2, fix live parity test, and harden release cascade 404 handling",
+      "refined_intent": "Upgrade decapod_kernel to 0.206.2, fix live parity test, and harden release cascade 404 handling",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -204,7 +192,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
+      "intent": "Upgrade decapod_kernel to 0.206.2, fix live parity test, and harden release cascade 404 handling",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -212,226 +200,91 @@
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #88 separated offline local harness discovery (pincher.harness_discovery.v1), launch-time binding re-check (pincher.launch_binding.v1 on ResolvedRoute), and [agent.routing] account reuse in src/orchestration.rs (bound to post-merge diff vs origin/main de70f41)",
-          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
-          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
+          "reason": "Workflow-only release cascade hardening; runtime architecture remains unchanged.",
+          "reviewed_code_fingerprint": "878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4",
+          "reviewed_diff_fingerprint": "5d2577e7294caf9ef91e40137620f0828771cbf611f98678d0fdb3dae809ebec",
           "spec_material_hash": "c2c368b0e99e510e0d842e134f961d0210bc8f78b332a5e3b8f911c45a88cf21"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #88 CLI flags on pincher harnesses/run/resume, Celestial Atelier render_harnesses presentation, and fail-closed launch binding fields while keeping RunDetail source-compatible (bound to post-merge diff vs origin/main de70f41)",
-          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
-          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
+          "reason": "Workflow-only release cascade hardening; CLI, HTTP, and library interfaces remain unchanged.",
+          "reviewed_code_fingerprint": "878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4",
+          "reviewed_diff_fingerprint": "5d2577e7294caf9ef91e40137620f0828771cbf611f98678d0fdb3dae809ebec",
           "spec_material_hash": "5d1499c844d235cc7b84d3346d80496c8bc4695b24faa0f4d20908fa3710d992"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented #88 offline passive discovery, unknown preservation, launch-time re-verification, and live-CLI negative-control test coverage in tests/harness_selection_88.rs alongside PR #93 README right-to-leave reference (bound to post-merge diff vs origin/main de70f41)",
-          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
-          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
-          "spec_material_hash": "cab3923810a8b6b0e9af68a137518a7ff53a914d492d900dd1a6ae8228dbe8bc"
+          "reason": "Documented continue-on-error and graceful HTTP 404 skip behavior for emit-release-cascade in .github/workflows/release.yml.",
+          "reviewed_code_fingerprint": "878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4",
+          "reviewed_diff_fingerprint": "5d2577e7294caf9ef91e40137620f0828771cbf611f98678d0fdb3dae809ebec",
+          "spec_material_hash": "aad8e36efe343ad3d496a4b93ade58fd9185b4515f4775bc881f860855c0c1f2"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Documented #88 zero-credential-read offline discovery, secret-shaped account label rejection, local-only egress isolation, no silent account switching, and running-session immutability (bound to post-merge diff vs origin/main de70f41)",
-          "reviewed_code_fingerprint": "014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de",
-          "reviewed_diff_fingerprint": "11f17cd07550e0c6e6d1f792576caf1dd3f56f69736737a047df2a8320030339",
+          "reason": "Workflow-only release cascade hardening; security policy and confinement controls remain unchanged.",
+          "reviewed_code_fingerprint": "878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4",
+          "reviewed_diff_fingerprint": "5d2577e7294caf9ef91e40137620f0828771cbf611f98678d0fdb3dae809ebec",
           "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Pincher #88: Show local harness availability, account selection, and fail-closed launch binding",
+      "title": "Upgrade decapod_kernel to 0.206.2, fix live parity test, and harden release cascade 404 handling",
       "todo_ids": [
-        "code_01mb06ychz36sfvt"
+        "bugs_01mb1zb4smgn0fvy"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798539571Z"
+      "updated_at": "1798595252Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:5ad91d041f74b9301100e8e50dcd6819f3c347e45b6eee4738f455ba35428139",
-      "checks": [
-        {
-          "name": "active_dispatch_target_58",
-          "status": "passed"
-        },
-        {
-          "name": "harness_selection_88",
-          "status": "passed"
-        },
-        {
-          "name": "merge-reconcile-origin-main",
-          "status": "passed"
-        },
-        {
-          "name": "orchestration_routing_51",
-          "status": "passed"
-        },
-        {
-          "name": "render_harnesses",
-          "status": "passed"
-        }
-      ],
-      "current_phase": "verify",
+      "artifact_hash": "sha256:aee799d85cb802453a2ee513c5a044e2d46d205bb2de55f8ecaf45d87ef94028",
+      "checks": [],
+      "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
+            "intent_id": "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
+            "intent_id": "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
             "kind": "refined",
             "sequence": 3
-          },
-          {
-            "detail": "trajectory:branch_01MB076G413EBQW3R7CMXTHZHA",
-            "event_id": "event:4",
-            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
-            "kind": "trajectory_step_recorded",
-            "sequence": 4
-          },
-          {
-            "detail": "trajectory:branch_01MB076G413EBQW3R7CMXTHZHA",
-            "event_id": "event:5",
-            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
-            "kind": "trajectory_step_recorded",
-            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 3,
         "schema_version": "1.1.0",
-        "trajectories": {
-          "branch_01MB076G413EBQW3R7CMXTHZHA": {
-            "evidence_only": true,
-            "id": "branch_01MB076G413EBQW3R7CMXTHZHA",
-            "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
-            "steps": [
-              {
-                "action": "trajectory.record",
-                "custody_event_id": "event:4",
-                "observations": [
-                  ".decapod/config.toml",
-                  "src/orchestration.rs",
-                  "src/main.rs",
-                  "src/cli_fmt.rs",
-                  "src/host_contract.rs",
-                  "src/provider.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/orchestration.rs",
-                  "src/host_contract.rs",
-                  "src/provider.rs",
-                  "src/runtime.rs",
-                  "src/server.rs",
-                  "src/cli_fmt.rs",
-                  "src/main.rs",
-                  "src/lib.rs",
-                  "tests/harness_selection_88.rs",
-                  "tests/decision_recovery.rs",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/SECURITY.md",
-                  "Targeted tests passed: harness_selection_88 (7/7), render_harnesses (1/1), orchestration_routing_51 (5/5), active_dispatch_target_58 (7/7), targeted clippy -D warnings (0 warnings), cargo fmt --check (clean)"
-                ],
-                "proof_refs": [
-                  "harness_selection_88",
-                  "render_harnesses",
-                  "orchestration_routing_51",
-                  "active_dispatch_target_58"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 4,
-                "validation_findings": []
-              },
-              {
-                "action": "verify",
-                "custody_event_id": "event:5",
-                "observations": [
-                  "README.md",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  ".decapod/managed/specs/SECURITY.md",
-                  "Merged origin/main (de70f41, PR #93) cleanly into #88 branch, preserved README.md and INTENT/OPERATIONS right-to-leave prose alongside #88 living specs, refreshed 0.206.2 projections and canonical spec reviews (repo_signal_fingerprint=014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de)"
-                ],
-                "proof_refs": [
-                  "merge-reconcile-origin-main"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 5,
-                "validation_findings": []
-              }
-            ]
-          }
-        }
+        "trajectories": {}
       },
       "declared_commands": [],
       "destination": "pull request",
-      "evidence": [
-        "Merged origin/main (de70f41, PR #93) cleanly into #88 branch, preserved README.md and INTENT/OPERATIONS right-to-leave prose alongside #88 living specs, refreshed 0.206.2 projections and canonical spec reviews (repo_signal_fingerprint=014495d12fa93e1f374a11578c5abdcacb582ccd0a350faec0ccc90f6555c9de)",
-        "Targeted tests passed: harness_selection_88 (7/7), render_harnesses (1/1), orchestration_routing_51 (5/5), active_dispatch_target_58 (7/7), targeted clippy -D warnings (0 warnings), cargo fmt --check (clean)"
-      ],
-      "inspected_files": [
-        ".decapod/config.toml",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/OPERATIONS.md",
-        "README.md",
-        "src/cli_fmt.rs",
-        "src/host_contract.rs",
-        "src/main.rs",
-        "src/orchestration.rs",
-        "src/provider.rs",
-        "src/runtime.rs",
-        "src/server.rs"
-      ],
-      "intent_id": "intent:change_01MB076F4ERDG0ABTJSE0PC4SG",
-      "modified_files": [
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/OPERATIONS.md",
-        ".decapod/managed/specs/SECURITY.md",
-        "src/cli_fmt.rs",
-        "src/host_contract.rs",
-        "src/lib.rs",
-        "src/main.rs",
-        "src/orchestration.rs",
-        "src/provider.rs",
-        "src/runtime.rs",
-        "src/server.rs",
-        "tests/decision_recovery.rs",
-        "tests/harness_selection_88.rs"
-      ],
+      "evidence": [],
+      "inspected_files": [],
+      "intent_id": "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
+      "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MB076G413EBQW3R7CMXTHZHA",
+      "run_id": "branch_01MB1ZCAK5QH5D87YDKD0S5MT4",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01mb06ychz36sfvt",
+      "task_id": "bugs_01mb1zb4smgn0fvy",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
