@@ -13,6 +13,7 @@
 - **Tri-Mode Delivery & Non-Self-Approval Invariant (`#41`):** `DeliveryPolicy` defaults to `ObserveOnly` (`DELIVERY_EXECUTION_DISABLED`), requires commit-anchored unexpired `decapod validate` proof and independent post-action readback for execution, and remediation profiles never self-approve rollbacks or completion.
 - **Anti-Runaway Maintenance & Zero-Fabrication Verification Invariant (`#43`, `#44`):** Maintenance fleet candidates require commit-anchored `decapod validate` proof and non-breaking counterfactual `inquisition.simulate` checks within canonical path allowlists, blast-radius, budget, and circuit-breaker limits; formal CEGIS outcomes never conflate `SolverTimeout`, `SolverUnavailable`, or `Unproven` with `ProofObligationDischarged`; and comparative benchmarks use strictly exact integer `ExactRatio` denominators while rejecting fabricated claims (`FalseClaimDetected`).
 - **Action Identity, Uncertain-Effect Reconciliation & Evidence-Directed Continuation Invariant (`#48`):** Tool invocations keep `permission`, `attempted`, `actual_effect`, and `observed_outcome` strictly distinct; partial/timeout outputs and post-effect cancellations never claim rollback or authorize blind retry; cached idempotent replays never establish a fresh proof; required governance tools remain discoverable under bounded context while discovery descriptions never grant execution authority; relevant working-state edits, intermediate `A -> B -> A` mutations, and changed check requirements invalidate current applicability even while `HEAD` is unchanged; and repeat checks, read-only investigation without edits, and raw tool counts never claim completion, failure, or progress.
+- **Turn-Limit Preservation & Non-Failure Invariant (`#100`):** Reaching the authorized turn allowance with unfinished work persists `HostRunState::Blocked` (`disposition = "turn_limit_reached"`, `outcome_state = AutonomousOutcomeState::Pending`) with zero extra inference/tool calls, consumes zero failure quota so repeated ordinary stops never quarantine a healthy worker while preserving any real failures that preceded the limit, reuses `#60` resource receipts and zero-transcript `HandoffEnvelopeV2` aligned across persisted run, user-visible status, and handoff after restart, never grants a fresh turn budget on implicit restart (`TURN_LIMIT_EXHAUSTED`), requires revalidation of ownership and current revision on newly authorized continuation (`continue_run_with_additional_turns`), and never masks stronger stop reasons (completion on the last turn, cancellation, lost ownership, or failed final checkpoint persistence).
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -43,7 +44,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (28 files)
+- Repository signal fingerprint: `78ddffba8b65eff0f725b606886922bfb38984fc204eb723f219fef3b0838fbd`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

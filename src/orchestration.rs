@@ -1322,6 +1322,19 @@ impl ConciseLifecycleResponse {
                 format!("Awaiting input on {route_label}"),
                 Some(q),
             )
+        } else if detail.summary.disposition.as_deref() == Some("turn_limit_reached")
+            && detail.summary.state == HostRunState::Blocked
+        {
+            let summary = detail
+                .summary
+                .error_message
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .map(redact_secrets)
+                .unwrap_or_else(|| {
+                    format!("Turn limit reached ({route_label}); continuation required")
+                });
+            (ConciseLifecycleState::Result, summary, None)
         } else if matches!(
             detail.summary.state,
             HostRunState::Ready

@@ -26,6 +26,7 @@
 - Confined tool violations emit typed `action.denied` events without mutating the worktree.
 - Unsupported, `unknown_op`, `unsupported_no_recovery`, incompatible-version, or malformed Decapod CLI/RPC envelopes fail closed with `DecapodPortError::Incomplete` (`UNSUPPORTED_OPERATION` / `CONTROL_PLANE_ERROR`), blocking `GovernedRunEngine` before provider inference (`provider_calls == 0`).
 - Validation failures emit `validation.failed` with exact check excerpts and drive bounded autonomous correction; unrecoverable failures terminate cleanly as `Failed` with preserved evidence.
+- **Turn-Limit Preservation & Authorized Continuation (`#100`, `src/runtime.rs`, `src/orchestration.rs`, `src/host_contract.rs`):** Exhausting `max_turns` with unfinished work persists `HostRunState::Blocked`, `disposition = "turn_limit_reached"`, `outcome_state = AutonomousOutcomeState::Pending`, a zero-transcript `HandoffEnvelopeV2` anchored to existing `ToolEffectReceipt` and `#60` `ResourceMeterReceipt` evidence, and matching `ConciseLifecycleResponse::summary` with zero additional model/tool calls and zero failure quota consumed. `resume_run` and `send_message` fail closed with `409 Conflict` (`TURN_LIMIT_EXHAUSTED`) when restarted with the same allowance; `PincherRuntime::continue_run_with_additional_turns(repo_path, run_id, additional_turns)` revalidates task lease ownership (`COMPETING_SESSION_CONFLICT`) and worktree/base revisions (`STALE_CONTEXT_REJECTED`) before authorizing additional turns and resuming only unfinished work. Final checkpoint persistence failures propagate as errors without emitting a usable handoff envelope.
 
 ## Typed Hosted/Local Repository Classification & Runtime Parity (#32)
 - `classify_repo_config_toml`, `inspect_repo_directory_state`, and `verify_effective_backend_parity` (`src/kernel_adapter.rs`) parse `.decapod/config.toml` via typed `toml::Table` inspection rather than substring matching.
@@ -117,7 +118,7 @@
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (28 files)
+- Repository signal fingerprint: `78ddffba8b65eff0f725b606886922bfb38984fc204eb723f219fef3b0838fbd`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

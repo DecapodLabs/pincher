@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "85be5bae5c45af163eef76d0847527addfabf08a",
+    "accepted_commit": "beca2c39fb0f57c2411c3b9f305e9f82a6bc00c9",
     "unresolved": {
       "claim:capacity": {
         "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
@@ -19,6 +19,14 @@
           "README.md"
         ],
         "statement": "README.md accurately scopes Pincher mediation vs host/Decapod-policy OS/container confinement, explicitly reconciles the Cargo.toml decapod = '=0.199.0' crate pin against the v0.201.0 repository governance badge, and includes cargo build --release / cargo install --path . before pincher version --json.",
+        "status": "open"
+      },
+      "claim:claim-release-cascade-404-hardening": {
+        "falsifier": "tests/release_liveness_54.rs fails, release.yml drops required cascade targets or contracts, or decapod validate fails",
+        "proof_refs": [
+          "tests/release_liveness_54.rs"
+        ],
+        "statement": "emit-release-cascade in .github/workflows/release.yml sets continue-on-error: true on GitHub App token minting and degrades gracefully on HTTP 404 without failing an already-published release",
         "status": "open"
       },
       "claim:claim:pincher-88-harness-selection": {
@@ -140,29 +148,19 @@
     }
   },
   "change": {
-    "id": "change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
-    "base_commit": "85be5bae5c45af163eef76d0847527addfabf08a",
+    "id": "change_01MB70R44KBV7965JCMNFQQ5RQ",
+    "base_commit": "beca2c39fb0f57c2411c3b9f305e9f82a6bc00c9",
     "target_base": "origin/main"
-  },
-  "claims": {
-    "claim-release-cascade-404-hardening": {
-      "statement": "emit-release-cascade in .github/workflows/release.yml sets continue-on-error: true on GitHub App token minting and degrades gracefully on HTTP 404 without failing an already-published release",
-      "falsifier": "tests/release_liveness_54.rs fails, release.yml drops required cascade targets or contracts, or decapod validate fails",
-      "status": "open",
-      "proof_refs": [
-        "tests/release_liveness_54.rs"
-      ]
-    }
   },
   "checkpoints": [
     {
-      "id": "cp-pincher-release-cascade-404",
-      "summary": "Harden emit-release-cascade against HTTP 404 app installation errors, update OPERATIONS.md, and reconcile reviewed_sources_digest",
-      "input_digest": "sha256:9d063b916151c08bcbcc4c0a10a809912bd857f062daad1c38e132ddfb9d5fdd"
+      "id": "cp-turn-limit-100",
+      "summary": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
+      "input_digest": "sha256:19d5d9299b2afd1ec6e0443ec1c3ad0f6a5261f09503fe219c11160be1d55a9c"
     }
   ],
   "intents": {
-    "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ": {
+    "intent:change_01MB70R44KBV7965JCMNFQQ5RQ": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -172,14 +170,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
+      "id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Upgrade decapod_kernel to 0.206.2, fix live parity test, and harden release cascade 404 handling",
-      "refined_intent": "Upgrade decapod_kernel to 0.206.2, fix live parity test, and harden release cascade 404 handling",
+      "raw_intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
+      "refined_intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -192,7 +190,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Upgrade decapod_kernel to 0.206.2, fix live parity test, and harden release cascade 404 handling",
+      "intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -200,66 +198,66 @@
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Workflow-only release cascade hardening; runtime architecture remains unchanged.",
-          "reviewed_code_fingerprint": "878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4",
-          "reviewed_diff_fingerprint": "5d2577e7294caf9ef91e40137620f0828771cbf611f98678d0fdb3dae809ebec",
-          "spec_material_hash": "c2c368b0e99e510e0d842e134f961d0210bc8f78b332a5e3b8f911c45a88cf21"
-        },
-        {
-          "disposition": "unchanged_with_reason",
-          "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Workflow-only release cascade hardening; CLI, HTTP, and library interfaces remain unchanged.",
-          "reviewed_code_fingerprint": "878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4",
-          "reviewed_diff_fingerprint": "5d2577e7294caf9ef91e40137620f0828771cbf611f98678d0fdb3dae809ebec",
-          "spec_material_hash": "5d1499c844d235cc7b84d3346d80496c8bc4695b24faa0f4d20908fa3710d992"
+          "reason": "Documented #100 turn-limit preservation, zero-failure-quota stop, #60 meter reuse, and authorized continuation in ARCHITECTURE.md",
+          "reviewed_code_fingerprint": "78ddffba8b65eff0f725b606886922bfb38984fc204eb723f219fef3b0838fbd",
+          "reviewed_diff_fingerprint": "362b32a338bbd13486a90915a056c11c7039545fe01e1b3d34d97aa4a9c77d23",
+          "spec_material_hash": "50f31cc86b871ea4cbea5786de31ddd6a527a9adba4fc6a5a2889be496eb45ef"
         },
         {
           "disposition": "updated",
+          "path": ".decapod/managed/specs/INTERFACES.md",
+          "reason": "Documented #100 TURN_LIMIT_EXHAUSTED fail-closed restart and PincherRuntime::continue_run_with_additional_turns in INTERFACES.md",
+          "reviewed_code_fingerprint": "78ddffba8b65eff0f725b606886922bfb38984fc204eb723f219fef3b0838fbd",
+          "reviewed_diff_fingerprint": "362b32a338bbd13486a90915a056c11c7039545fe01e1b3d34d97aa4a9c77d23",
+          "spec_material_hash": "a3a4f0aef7848a77c50c7316d0ccf9d6c94e67c975293088677ac52967fb0f6a"
+        },
+        {
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Documented continue-on-error and graceful HTTP 404 skip behavior for emit-release-cascade in .github/workflows/release.yml.",
-          "reviewed_code_fingerprint": "878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4",
-          "reviewed_diff_fingerprint": "5d2577e7294caf9ef91e40137620f0828771cbf611f98678d0fdb3dae809ebec",
+          "reason": "No operational deployment or CLI command topology changes required for #100 turn-limit preservation",
+          "reviewed_code_fingerprint": "78ddffba8b65eff0f725b606886922bfb38984fc204eb723f219fef3b0838fbd",
+          "reviewed_diff_fingerprint": "362b32a338bbd13486a90915a056c11c7039545fe01e1b3d34d97aa4a9c77d23",
           "spec_material_hash": "aad8e36efe343ad3d496a4b93ade58fd9185b4515f4775bc881f860855c0c1f2"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Workflow-only release cascade hardening; security policy and confinement controls remain unchanged.",
-          "reviewed_code_fingerprint": "878deefb87b92979121ece7e029da65d333bd408ad79984a13f56ca639c568f4",
-          "reviewed_diff_fingerprint": "5d2577e7294caf9ef91e40137620f0828771cbf611f98678d0fdb3dae809ebec",
+          "reason": "Security and custody boundaries are preserved and revalidated fail-closed on turn-limit continuation without weakening existing policy",
+          "reviewed_code_fingerprint": "78ddffba8b65eff0f725b606886922bfb38984fc204eb723f219fef3b0838fbd",
+          "reviewed_diff_fingerprint": "362b32a338bbd13486a90915a056c11c7039545fe01e1b3d34d97aa4a9c77d23",
           "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
         }
       ],
-      "state": "APPROVED",
+      "state": "DRAFT",
       "stop_conditions": [],
-      "title": "Upgrade decapod_kernel to 0.206.2, fix live parity test, and harden release cascade 404 handling",
+      "title": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
       "todo_ids": [
-        "bugs_01mb1zb4smgn0fvy"
+        "code_01mb70p7e2qspdb4"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798595252Z"
+      "updated_at": "1798755174Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:aee799d85cb802453a2ee513c5a044e2d46d205bb2de55f8ecaf45d87ef94028",
+      "artifact_hash": "sha256:370ee06330dc2a9d5c8486431389bd29e488b779ad8c64ad40048d15c143fc21",
       "checks": [],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
+            "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
+            "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
             "kind": "refined",
             "sequence": 3
           }
@@ -273,7 +271,7 @@
       "destination": "pull request",
       "evidence": [],
       "inspected_files": [],
-      "intent_id": "intent:change_01MB1ZCAE4CTBSMWEGEKZWD7SQ",
+      "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
       "modified_files": [],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -281,10 +279,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MB1ZCAK5QH5D87YDKD0S5MT4",
+      "run_id": "branch_01MB70R4CR45Y3WWDDC97F52HZ",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "bugs_01mb1zb4smgn0fvy",
+      "task_id": "code_01mb70p7e2qspdb4",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

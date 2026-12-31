@@ -3261,6 +3261,7 @@ impl RunSummary {
             return AutonomousOutcomeState::Completed;
         }
         match self.disposition.as_deref() {
+            Some("turn_limit_reached") => return AutonomousOutcomeState::Pending,
             Some("external_blocked") => return AutonomousOutcomeState::ExternalBlocked,
             Some("uncertain_reconciliation_required" | "competing_session_conflict") => {
                 return AutonomousOutcomeState::Uncertain;
