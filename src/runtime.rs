@@ -4916,28 +4916,27 @@ impl PincherRuntime {
                     )))
                 })?;
 
-            // Do not mask cancellation, completion on the last turn, or a stronger
-            // stop disposition with `turn_limit_reached` (#100).
             if cancelled.load(Ordering::Acquire) {
                 return Err(anyhow!("run cancelled"));
             }
-            if matches!(
-                detail.summary.state,
-                HostRunState::Ready
-                    | HostRunState::Blocked
-                    | HostRunState::AwaitingApproval
-                    | HostRunState::Interrupted
-                    | HostRunState::Failed
-                    | HostRunState::HandedOff
-            ) {
-                return Ok(());
-            }
         }
 
-        // Turn allowance exhausted with unfinished work (#100).
-        // First verify no stronger stop reason (cancellation or lost ownership) occurred.
+        // Turn allowance exhausted (#100).
+        // First verify no stronger stop reason (cancellation, completion on the last turn,
+        // existing blocked/approval/terminal state, or lost ownership) occurred.
         if cancelled.load(Ordering::Acquire) {
             return Err(anyhow!("run cancelled"));
+        }
+        if matches!(
+            detail.summary.state,
+            HostRunState::Ready
+                | HostRunState::Blocked
+                | HostRunState::AwaitingApproval
+                | HostRunState::Interrupted
+                | HostRunState::Failed
+                | HostRunState::HandedOff
+        ) {
+            return Ok(());
         }
 
         if loop_state.request_mode != RequestMode::ReadOnly
