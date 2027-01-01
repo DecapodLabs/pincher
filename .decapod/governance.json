@@ -277,6 +277,15 @@
       "proof_refs": [
         "src/kernel_adapter.rs"
       ]
+    },
+    {
+      "id": "completed-writer-unlock",
+      "summary": "Release completed writer ownership before close and protect immediate decision replay from inherited file descriptor lifetimes",
+      "input_digest": "sha256:ffe41618ba859a883dc5d3b8387bb8a357e4698068803830b6763b91c8792266",
+      "proof_refs": [
+        "src/runtime/run_writer.rs",
+        "tests/decision_recovery.rs"
+      ]
     }
   ],
   "intents": {
@@ -323,33 +332,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
-          "reviewed_code_fingerprint": "0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82",
-          "reviewed_diff_fingerprint": "acb8fba2a295a1d89e1bd797e3ca3f635d6dce433c0241ffc46e61fd72e55093",
-          "spec_material_hash": "5d187a883d56c1dde3bb091afd00e0818f778d797ebef8a806b04feb5710b12a"
+          "reason": "Reviewed final owner release, inherited open file descriptions, interrupted writer replacement, immediate decision replay and unchanged cross-process exclusion. Scope and claim verification remain unchanged.",
+          "reviewed_code_fingerprint": "b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6",
+          "reviewed_diff_fingerprint": "13d5852efe4a5ffcee5f1201e6daaa8dbb819b364869eda2b425902b444b2f7b",
+          "spec_material_hash": "03bb685e46be0021e4a378c0754ed2fbaa1bd3aee168dad2857adc94c6196435"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
-          "reviewed_code_fingerprint": "0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82",
-          "reviewed_diff_fingerprint": "acb8fba2a295a1d89e1bd797e3ca3f635d6dce433c0241ffc46e61fd72e55093",
+          "reason": "Reviewed final owner release, inherited open file descriptions, interrupted writer replacement, immediate decision replay and unchanged cross-process exclusion. Scope and claim verification remain unchanged.",
+          "reviewed_code_fingerprint": "b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6",
+          "reviewed_diff_fingerprint": "13d5852efe4a5ffcee5f1201e6daaa8dbb819b364869eda2b425902b444b2f7b",
           "spec_material_hash": "fe1850f098d31c5d9681d3a3e2c2bc0f16b5578cadcf0aa8afafd5cc6642b91e"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
-          "reviewed_code_fingerprint": "0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82",
-          "reviewed_diff_fingerprint": "acb8fba2a295a1d89e1bd797e3ca3f635d6dce433c0241ffc46e61fd72e55093",
-          "spec_material_hash": "bc2df1cc42774cacebc8c6efb31f5fe0abefaa234b192708d524470dbff23638"
+          "reason": "Reviewed final owner release, inherited open file descriptions, interrupted writer replacement, immediate decision replay and unchanged cross-process exclusion. Scope and claim verification remain unchanged.",
+          "reviewed_code_fingerprint": "b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6",
+          "reviewed_diff_fingerprint": "13d5852efe4a5ffcee5f1201e6daaa8dbb819b364869eda2b425902b444b2f7b",
+          "spec_material_hash": "3c2d515a060f47d6833fd8679721bca7cf1ecdd442fad9bd2c8b22a6a1b6d997"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
-          "reviewed_code_fingerprint": "0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82",
-          "reviewed_diff_fingerprint": "acb8fba2a295a1d89e1bd797e3ca3f635d6dce433c0241ffc46e61fd72e55093",
+          "reason": "Reviewed final owner release, inherited open file descriptions, interrupted writer replacement, immediate decision replay and unchanged cross-process exclusion. Scope and claim verification remain unchanged.",
+          "reviewed_code_fingerprint": "b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6",
+          "reviewed_diff_fingerprint": "13d5852efe4a5ffcee5f1201e6daaa8dbb819b364869eda2b425902b444b2f7b",
           "spec_material_hash": "a1ac2b897f434685347997dc5668cd897badf35eceefb4040ac0848d0e7b2d0f"
         }
       ],
@@ -363,13 +372,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798818139Z"
+      "updated_at": "1798825978Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:74a528f98065def85fc7dac1d54d2742373f902ed3a17b79dfedb89bbe25b3da",
+      "artifact_hash": "sha256:0da73c6442bded2d1a5cabca4cc8595763562b8ed06d770bde246fbe2619bb16",
       "checks": [
         {
           "name": "accepted-clippy",
@@ -508,10 +517,17 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 17
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:18",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 18
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 17,
+        "next_sequence": 18,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -766,6 +782,21 @@
                 ],
                 "sequence": 17,
                 "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/runtime/run_writer.rs",
+                "custody_event_id": "event:18",
+                "observations": [
+                  "src/runtime/run_writer.rs",
+                  "GitHub validation 53174967459 found a spurious busy response during immediate conflicting replay after two successful sequential requests. An isolated file lock probe confirmed descriptor duplication can prolong ownership after close. Explicitly unlock the completed owner. Add a duplicate-descriptor regression that also checks the next writer remains exclusive. Re-run unchanged decision recovery and both full profiles."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 18,
+                "validation_findings": []
               }
             ]
           }
@@ -779,6 +810,7 @@
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs tests/authority_parity.rs",
         "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs",
+        "rustfmt +1.96.1 --edition 2024 src/runtime/run_writer.rs",
         "rustfmt +1.96.1 --edition 2024 src/server/publication.rs"
       ],
       "destination": "pull request",
@@ -792,6 +824,7 @@
         "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
         "Attempt 8 rejected a test-only closure whose inferred reference lifetime spanned all fixture mutations. Constrain the argument type to make each observation independent. Re-reviewed the exact implementation and retained all negative-case assertions. Fresh strict validation required.",
         "Decapod 0.208.0 stores epoch_ref in the validation section and an epoch entry at the top level, and may fold CI reasons into warnings. The public read_section API expands both fields. Comparing a raw section to the expanded receipt blocks valid publication. Use parse_historical_bytes, load, expand_historical_section and locked write_sections. Retain all current checks and reject unrelated changes.",
+        "GitHub validation 53174967459 found a spurious busy response during immediate conflicting replay after two successful sequential requests. An isolated file lock probe confirmed descriptor duplication can prolong ownership after close. Explicitly unlock the completed owner. Add a duplicate-descriptor regression that also checks the next writer remains exclusive. Re-run unchanged decision recovery and both full profiles.",
         "Independent released Decapod 0.208.0 controller on an isolated local sidecar confirmed same-task same-actor todo.claim generations 1 and 2, matching todo claim-status and missing in todo get. The hosted process rehearsal confirmed the same omission with remote authority. Require exact generation and retain only the prior observation on absent authority. Do not change native or legacy kernel contracts.",
         "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines.",
         "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required.",

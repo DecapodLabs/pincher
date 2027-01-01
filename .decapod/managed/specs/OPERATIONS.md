@@ -43,7 +43,7 @@ Decapod compacts the validation epoch into a separate entry and may store repeat
 
 ## Corrections during an active turn
 
-Submit pause or cancel to the serving runtime that owns the run. Another process contending for its file lock receives `RUN_BUSY`. Closing the owner releases the lock, even if the empty lock file remains. Keep the file in place. If Pincher reports `RUN_JOURNAL_CONFLICT`, preserve the saved events and both snapshots for review. Do not force an automatic replay of uncertain effects.
+Submit pause or cancel to the serving runtime that owns the run. Another process contending for its file lock receives `RUN_BUSY`. At the end of a turn, the owner explicitly unlocks its file before closing it. A child process may still hold a duplicate descriptor during launch. An immediate retry must receive the saved decision or its request conflict once the writer has finished. Keep the file in place. If Pincher reports `RUN_JOURNAL_CONFLICT`, preserve the saved events and both snapshots for review. Do not force an automatic replay of uncertain effects.
 
 ## Existing task recovery
 
@@ -82,7 +82,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82`
+- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

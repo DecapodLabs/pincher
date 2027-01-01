@@ -111,7 +111,7 @@ Independent non-native harnesses consume the exact same Decapod process CLI/RPC 
 
 ## Corrections during an active turn
 
-`src/runtime/run_writer.rs` tracks one writer per canonical repository and run journal. The owner holds a nonblocking file lock across admission, effects, metering and persistence. The registry coordinates brief phase changes across runtime clones. Only a worker waiting for inference or initial dispatch may transfer a saved checkpoint to an interrupting caller. The successor owns the pending meter and replaces the signal. The revoked worker cannot append or remove the successor’s lock. A worker executing an effect retains ownership until its final checkpoint.
+`src/runtime/run_writer.rs` tracks one writer per canonical repository and run journal. The owner holds a nonblocking file lock across admission, effects, metering and persistence. The registry coordinates brief phase changes across runtime clones. Dropping the last active owner explicitly releases the lock even when a child inherited the open file description. Replacing the waiting worker in place keeps that lock through the interruption checkpoint. Only a worker waiting for inference or initial dispatch may transfer a saved checkpoint to an interrupting caller. The successor owns the pending meter and replaces the signal. The revoked worker cannot append or remove the successor’s lock. A worker executing an effect retains ownership until its final checkpoint.
 
 ## Existing task recovery
 
@@ -152,7 +152,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82`
+- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

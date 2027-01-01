@@ -47,10 +47,18 @@ enum Phase {
 }
 
 struct Owner {
-    // Keep the inode stable. Closing the file releases ownership even on exit.
-    _lock: File,
+    // Keep the inode stable through interruption and handoff.
+    lock: File,
     signal: Arc<Signal>,
     phase: Phase,
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        // A concurrently spawned child can hold a duplicate until exec. Closing
+        // our descriptor alone would leave the next request spuriously busy.
+        let _ = self.lock.unlock();
+    }
 }
 
 #[derive(Default)]
@@ -140,7 +148,7 @@ impl Writers {
         owners.insert(
             path.clone(),
             Owner {
-                _lock: lock,
+                lock,
                 signal: signal.clone(),
                 phase: Phase::Writing,
             },
@@ -239,6 +247,22 @@ mod tests {
         let _other = first.acquire(dir.path().join("other.writer.lock")).unwrap();
         drop(owner);
         second.acquire(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn completed_writer_releases_lock_even_with_a_duplicate_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("run.writer.lock");
+        let writers = Writers::default();
+        let writer = writers.acquire(path.clone()).unwrap();
+        let duplicate = writers.0.lock().unwrap()[&path].lock.try_clone().unwrap();
+        let other = Writers::default();
+        assert_eq!(error_code(other.acquire(path.clone())), "RUN_BUSY");
+        drop(writer);
+        let _successor = other.acquire(path.clone()).unwrap();
+        drop(duplicate);
+        assert_eq!(error_code(writers.acquire(path)), "RUN_BUSY");
     }
 
     #[test]
