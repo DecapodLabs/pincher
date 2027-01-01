@@ -117,11 +117,13 @@ impl RpcClient {
             intent_tags: Some(scopes.into_iter().map(str::to_string).collect()),
             query: None,
             limit: None,
+            advisory_token_budget: None,
             as_of: None,
             evidence_plan: None,
             inquisition_queries: None,
             tier: None,
             host_administered_duties: None,
+            display_mode: None,
         };
         self.call("context.resolve", Some(serde_json::to_value(params)?))
             .await
@@ -140,11 +142,13 @@ impl RpcClient {
             intent_tags: None,
             query: Some(query.to_string()),
             limit,
+            advisory_token_budget: None,
             as_of: None,
             evidence_plan: None,
             inquisition_queries: None,
             tier: None,
             host_administered_duties: None,
+            display_mode: None,
         };
         self.call("context.scope", Some(serde_json::to_value(params)?))
             .await

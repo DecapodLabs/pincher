@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.3](https://github.com/DecapodLabs/pincher/compare/v0.7.2...v0.7.3) - 2027-01-01
+
+### Added
+
+- *(server)* publish the reviewed run through Decapod
+
+### Changed
+
+- Align the embedded Decapod kernel with 0.208.0 and its Memoria 0.6.0 state backend. Existing context requests keep their default output.
+
+### Other
+
+- *(governance)* bind wire parity review to the accepted publication base
+- Merge accepted Studio publication and preserve the full context parity check
+- verify the full bounded context request across kernel upgrades
+- *(governance)* reconcile accepted Pincher 0.7.2 inventory
+- *(governance)* use accepted Decapod release for Pincher projections
+- *(governance)* bind review to publication denial tests
+
 ## [0.7.2](https://github.com/DecapodLabs/pincher/compare/v0.7.1...v0.7.2) - 2027-01-01
 
 ### Added

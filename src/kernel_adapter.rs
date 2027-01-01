@@ -66,7 +66,7 @@ use decapod_kernel::{
         validate::{self as decapod_validate, ValidationReceipt},
         workspace::{self, WorkspaceConfig},
     },
-    plugins::{aptitude, archive, cron, decide, federation, feedback, health, lcm, policy, reflex},
+    plugins::{federation, health, policy},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -3407,11 +3407,13 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             intent_tags: None,
             query: Some(redact_secrets(intent)),
             limit: Some(5),
+            advisory_token_budget: None,
             as_of: None,
             evidence_plan: None,
             inquisition_queries: None,
             tier: None,
             host_administered_duties: None,
+            display_mode: None,
         };
         let _resp = self.call_rpc_typed(worktree_root, "context.resolve", &params)?;
         resolve_bounded_context_common(worktree_root, &self.agent_id, task_id, intent, "process")
@@ -6514,11 +6516,13 @@ impl DecapodControlPlane for ProcessDecapodAdapter {
             intent_tags: None,
             query: Some(redact_secrets_with_extra(intent.as_str(), &extra)),
             limit: Some(5),
+            advisory_token_budget: None,
             as_of: None,
             evidence_plan: None,
             inquisition_queries: None,
             tier: None,
             host_administered_duties: None,
+            display_mode: None,
         };
         let raw = self.call_rpc_raw_json(wt, "resolve_context", "context.resolve", &params)?;
         let (context, audit) = translate_context_envelope(
@@ -7881,28 +7885,21 @@ fn run_proof_command(worktree_root: &Path, cmd_str: &str) -> CommandCheckResult 
 }
 
 fn initialize_all_decapod_stores(data_dir: &Path) -> Result<()> {
+    // Match Decapod's sequential subsystem bootstrap. The sidecar owns
+    // its own state and must not acquire a parallel set of SQLite stores.
+    if decapod_kernel::core::state_runtime::is_state_store_root(data_dir) {
+        return Ok(());
+    }
     todo::initialize_todo_db(data_dir)
         .map_err(|e| anyhow!("failed to initialize decapod todo db: {e}"))?;
-    archive::initialize_archive_db(data_dir)
-        .map_err(|e| anyhow!("failed to initialize decapod archive db: {e}"))?;
     health::initialize_health_db(data_dir)
         .map_err(|e| anyhow!("failed to initialize decapod health db: {e}"))?;
     policy::initialize_policy_db(data_dir)
         .map_err(|e| anyhow!("failed to initialize decapod policy db: {e}"))?;
-    decide::initialize_decide_db(data_dir)
-        .map_err(|e| anyhow!("failed to initialize decapod decide db: {e}"))?;
+    decapod_kernel::core::db::initialize_knowledge_db(data_dir)
+        .map_err(|e| anyhow!("failed to initialize decapod knowledge db: {e}"))?;
     federation::initialize_federation_db(data_dir)
         .map_err(|e| anyhow!("failed to initialize decapod federation db: {e}"))?;
-    aptitude::initialize_aptitude_db(data_dir)
-        .map_err(|e| anyhow!("failed to initialize decapod aptitude db: {e}"))?;
-    feedback::initialize_feedback_db(data_dir)
-        .map_err(|e| anyhow!("failed to initialize decapod feedback db: {e}"))?;
-    cron::initialize_cron_db(data_dir)
-        .map_err(|e| anyhow!("failed to initialize decapod cron db: {e}"))?;
-    lcm::initialize_lcm_db(data_dir)
-        .map_err(|e| anyhow!("failed to initialize decapod lcm db: {e}"))?;
-    reflex::initialize_reflex_db(data_dir)
-        .map_err(|e| anyhow!("failed to initialize decapod reflex db: {e}"))?;
     Ok(())
 }
 

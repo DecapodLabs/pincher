@@ -23,7 +23,7 @@ Review and request a pull request only for the exact run and target. A later bas
 
 ## Monitoring
 - Run `pincher harnesses --human` (or `--json`) for offline passive executable, capability, account-availability, and observed-freshness discovery (`pincher.harness_discovery.v1`, `#88`, documented in `README.md` under Quick Start and **The right to leave**) with zero credential reads and zero sign-in attempts. Only use `--check-login` with trusted local commands; provider usage import (`--agy-usage-stdin`) remains an explicit stdin operation with no background refresh. Preserve `unknown` whenever a harness offers no authorized account listing, and re-verify explicit `[agent.routing]` (`harness`, `model`, optional non-secret `account`) bindings at launch (`pincher harnesses --verify-launch` / `pincher run --expected-binding <fp>` / `POST /v1/intents`) so missing CLIs, unsupported models, unavailable accounts, local-only egress violations, or discovery-to-launch drift fail closed with zero dispatch (`tests/harness_selection_88.rs`).
-- The 0.6.7 Cargo manifest and lockfile use Decapod 0.205.0. The reviewed source inventory includes both files plus release configuration, workflow definitions and dependency update scripts. Recheck that inventory after each dependency or release bump. The required local commands remain formatting, Clippy and the Rust tests.
+- Pincher 0.6.7 used Decapod 0.205.0. The current Cargo manifest and lockfile both select 0.208.0. Check the embedded version from the resulting executable against the host release manifest before packaging. The reviewed source inventory includes both files plus release configuration, workflow definitions and dependency update scripts. Recheck that inventory after each dependency or release bump. The required local commands remain formatting, Clippy and the Rust tests.
 - `pincher probe --repo <path> [--transport native|process] [--expected-kernel-range <semver>]` (`src/main.rs`, `ControlPlaneProbeReport` in `src/decapod/control_plane.rs`) performs strictly read-only repository discovery (`discover_project_library`) and compatibility negotiation (`negotiate_library_compatibility` / `interop.manifest`), emitting JSON `AdapterProvenance` (`transport`, `pincher_version`, `decapod_kernel_version`, `interop_profile_version`, `provider_kind`) and exiting non-zero on incompatible kernel ranges without mutating the repository.
 - `GET /v1/health` reports runtime version, embedded Decapod kernel version, protocol (`pincher.host.v1`), active transport (`native-library` | `process-cli-rpc`), and non-secret provider readiness.
 - Structured `pincher.host.v1` SSE/JSONL events track every state transition, denied action, validation check, and proof receipt.
@@ -68,7 +68,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d`
+- Repository signal fingerprint: `d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
