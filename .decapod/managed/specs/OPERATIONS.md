@@ -4,6 +4,8 @@
 
 Review and request a pull request only for the exact run and target. A later base or a changed checkout requires fresh validation. The kernel records the validation receipt after the candidate commit. The publication handler checks that this is the sole journal delta, restores the committed section through Decapod during publication, and reinstates the receipt unless a new observation superseded it. If a reply is lost, check the remote branch and PR before requesting another action.
 
+Decapod compacts the validation epoch into a separate entry and may store repeated CI reasons once. The handler compares expanded receipts, preserves other epochs and checks that the checkout is clean before requesting publication.
+
 ## Build, Packaging & Runtime Model
 - Pincher `v0.6.4` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.204.2"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`).
 - **Decapod Memoria Sidecar State Operations (`#68`, `decapod 0.204.0` ETL / `0.204.2` baseline):** Repository governance runs on `[repo].backend = "local"` backed by `[state]` `backend = "sidecar"`, `suffix = ".decapod"`, `remote_url = "https://github.com/DecapodLabs/pincher.decapod.git"`, and `private_only = true` in `.decapod/config.toml`:
@@ -78,7 +80,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09`
+- Repository signal fingerprint: `26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

@@ -187,6 +187,11 @@
       "falsifier": "A live sidecar task returns TODO_NOT_FOUND solely because decapod.db is absent, lookup initializes storage, a different task is bound or a conflicting owner is accepted.",
       "status": "open"
     },
+    "receipt-epoch-publication": {
+      "statement": "A clean reviewed candidate whose only working change is the current Decapod validation receipt can reach the controller publication gate through its normalized journal. The original proof is restored after the attempt unless a newer receipt wins. All unrelated changes stop publication.",
+      "falsifier": "Comparing encoded and decoded journal values blocks a valid review, unrelated epoch changes disappear, a replacement receipt is overwritten, or an unauthorized candidate passes the guard.",
+      "status": "open"
+    },
     "refresh-worktree-custody": {
       "statement": "A freshly claimed same-task successor rebinds the existing registered checkout through workspace.ensure in both transports before plan approval. It returns only the same worktree, branch and revision.",
       "falsifier": "A stale lease reaches approval, an attempted rebind changes the branch or revision, the existing edits disappear, or work continues on a different task checkout.",
@@ -243,6 +248,14 @@
       "proof_refs": [
         "tests/todo_id_binding_37.rs"
       ]
+    },
+    {
+      "id": "receipt-epoch-publication",
+      "summary": "Preserve the exact normalized proof and reviewed commit when calling the existing authorized publication gate",
+      "input_digest": "sha256:20b64e9601150a635c6f999703dc61a588d8a0d6f003480f2d5dad4972aa5195",
+      "proof_refs": [
+        "src/server/publication.rs"
+      ]
     }
   ],
   "intents": {
@@ -276,64 +289,65 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Prevent overlapping corrections or interruption from forking event and snapshot sequences. Allow confirmed pause, same-task correction and follow-up. Resolve a replacement executor’s existing open task using the elected local Decapod backend, preserving foreign claims, hosted boundaries and prior state. Keep the release on the normal patch path.",
+      "intent": "Prevent overlapping corrections or interruption from forking event and snapshot sequences. Allow confirmed pause, same-task correction and follow-up. Resolve a replacement executor’s existing open task using the elected local Decapod backend, preserving foreign claims, hosted boundaries and prior state. Reconcile the normalized validation receipt on publication through the kernel journal API. Preserve each unrelated epoch and all existing publication checks. Keep the release on the normal patch path.",
       "phases": [],
       "proof_hooks": [
         "decapod validate",
-        "Authenticated busy, interruption, handoff, same-key replay, sidecar task recovery and owner rejection regressions"
+        "Authenticated busy, interruption, handoff, same-key replay, sidecar task recovery and owner rejection regressions",
+        "Receipt round trip, stale receipt, prior epoch, unrelated journal change and restoration tests"
       ],
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed the exact existing-checkout path on both transports. Decapod workspace.ensure renews the task binding before approval. Require the original registered checkout, matching task and repository, unchanged revision and preserved edits.",
-          "reviewed_code_fingerprint": "14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09",
-          "reviewed_diff_fingerprint": "2ab9eb0b89a75bcd5a7a26a15c5b6b7c4a351be72127e26d52f470f517b31c07",
-          "spec_material_hash": "c74f1f4bf6b64ddbacc10f7758a5da3507c9ff04a093363510bfbaf1eac5eb13"
+          "reason": "Reviewed publication against Decapod 0.208.0 journal normalization, expansion and fresh readiness. Compare exact proof, repository and epoch identity and retain all unrelated records. Re-enable no additional authority.",
+          "reviewed_code_fingerprint": "26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f",
+          "reviewed_diff_fingerprint": "e126d115db6fb009b64cd4c27a4bf97b4f3669750105100799fdd6eda95fac92",
+          "spec_material_hash": "78a35108e402922a7d40a31042b4bd77d85b561c663ea8b8a6b38a39f9e805bc"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed the exact existing-checkout path on both transports. Decapod workspace.ensure renews the task binding before approval. Require the original registered checkout, matching task and repository, unchanged revision and preserved edits.",
-          "reviewed_code_fingerprint": "14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09",
-          "reviewed_diff_fingerprint": "2ab9eb0b89a75bcd5a7a26a15c5b6b7c4a351be72127e26d52f470f517b31c07",
-          "spec_material_hash": "679c0783678a01f611380426b553adf59c2f6ca7fdca73c18322fdac564d3d24"
+          "reason": "Reviewed publication against Decapod 0.208.0 journal normalization, expansion and fresh readiness. Compare exact proof, repository and epoch identity and retain all unrelated records. Re-enable no additional authority.",
+          "reviewed_code_fingerprint": "26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f",
+          "reviewed_diff_fingerprint": "e126d115db6fb009b64cd4c27a4bf97b4f3669750105100799fdd6eda95fac92",
+          "spec_material_hash": "c5a142c2ce376d35faa59528f1877536b3642b2990f9d3517c67e63e2bcd2e66"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed the exact existing-checkout path on both transports. Decapod workspace.ensure renews the task binding before approval. Require the original registered checkout, matching task and repository, unchanged revision and preserved edits.",
-          "reviewed_code_fingerprint": "14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09",
-          "reviewed_diff_fingerprint": "2ab9eb0b89a75bcd5a7a26a15c5b6b7c4a351be72127e26d52f470f517b31c07",
-          "spec_material_hash": "bc6e3d9b25619df074b2657c366cd8b875dec1877800944fc7cb5af5adeeeecc"
+          "reason": "Reviewed publication against Decapod 0.208.0 journal normalization, expansion and fresh readiness. Compare exact proof, repository and epoch identity and retain all unrelated records. Re-enable no additional authority.",
+          "reviewed_code_fingerprint": "26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f",
+          "reviewed_diff_fingerprint": "e126d115db6fb009b64cd4c27a4bf97b4f3669750105100799fdd6eda95fac92",
+          "spec_material_hash": "f4a4889f0b37517c08dd907a3515c20fb29e4773dcf4d311317812514790ea31"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed the exact existing-checkout path on both transports. Decapod workspace.ensure renews the task binding before approval. Require the original registered checkout, matching task and repository, unchanged revision and preserved edits.",
-          "reviewed_code_fingerprint": "14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09",
-          "reviewed_diff_fingerprint": "2ab9eb0b89a75bcd5a7a26a15c5b6b7c4a351be72127e26d52f470f517b31c07",
-          "spec_material_hash": "1009a5b497c455f1794758a723ad176a5509e4d97865d388ac9cc2b0090cbc1a"
+          "reason": "Reviewed publication against Decapod 0.208.0 journal normalization, expansion and fresh readiness. Compare exact proof, repository and epoch identity and retain all unrelated records. Re-enable no additional authority.",
+          "reviewed_code_fingerprint": "26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f",
+          "reviewed_diff_fingerprint": "e126d115db6fb009b64cd4c27a4bf97b4f3669750105100799fdd6eda95fac92",
+          "spec_material_hash": "f810a98875d3329d8264f593f462bdb31605053aee454a353385d00901eb74b2"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [
         "Stop if a replacement requires inventing custody, reinitializing storage, replaying an uncertain effect or changing publication authority."
       ],
-      "title": "Keep one run writer and recover original task custody across replacement",
+      "title": "Keep one run writer and preserve the reviewed task and proof through publication",
       "todo_ids": [
         "code_01mb8re186b0r6eh"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798814303Z"
+      "updated_at": "1798815497Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:779e9ae3aa672265c7e47b3dd9088206558b19c8ff3a56e57182ea90374e42ab",
+      "artifact_hash": "sha256:3e0eb698fbedc743f196c98a4351d5564178e8b9da019fc5c22c8dd09d87bb9f",
       "checks": [
         {
           "name": "accepted-clippy",
@@ -437,10 +451,24 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 12
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:13",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 13
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:14",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 14
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 12,
+        "next_sequence": 14,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -611,6 +639,38 @@
                 ],
                 "sequence": 12,
                 "validation_findings": []
+              },
+              {
+                "action": "planning",
+                "custody_event_id": "event:13",
+                "observations": [
+                  "src/server/publication.rs",
+                  "src/kernel_adapter.rs",
+                  "tests/adapter_envelope_conformance.rs",
+                  "Decapod 0.208.0 stores epoch_ref in the validation section and an epoch entry at the top level, and may fold CI reasons into warnings. The public read_section API expands both fields. Comparing a raw section to the expanded receipt blocks valid publication. Use parse_historical_bytes, load, expand_historical_section and locked write_sections. Retain all current checks and reject unrelated changes."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 13,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/server/publication.rs",
+                "custody_event_id": "event:14",
+                "observations": [
+                  "src/server/publication.rs",
+                  "CHANGELOG.md",
+                  "A hosted Studio inspection succeeded and a matching publication returned conflict. The old comparison uses raw and expanded sections together. The amended handler parses both documents through Decapod and compares every non-receipt field. Kernel-backed fixture regressions exercise byte-exact restoration under both outcomes, stale and advanced receipts, changed baselines and unrelated epochs. Stopped the obsolete candidate through the controller and retained its incomplete evidence. Fresh exact proof remains required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 14,
+                "validation_findings": []
               }
             ]
           }
@@ -621,16 +681,19 @@
         "git diff --cached --check",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs tests/authority_parity.rs",
-        "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs"
+        "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs",
+        "rustfmt +1.96.1 --edition 2024 src/server/publication.rs"
       ],
       "destination": "pull request",
       "evidence": [
+        "A hosted Studio inspection succeeded and a matching publication returned conflict. The old comparison uses raw and expanded sections together. The amended handler parses both documents through Decapod and compares every non-receipt field. Kernel-backed fixture regressions exercise byte-exact restoration under both outcomes, stale and advanced receipts, changed baselines and unrelated epochs. Stopped the obsolete candidate through the controller and retained its incomplete evidence. Fresh exact proof remains required.",
         "A message can load its own persisted loop before execution unconditionally replaces the existing cancellation entry. Both owners then allocate the same event sequences and temporary snapshot names. Protect mutation admission and final persistence, with interruption responsive and reads independent.",
         "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation.",
         "A separate process transport rehearsal encountered AUTHORING_BINDING_STALE after a fresh claim. Both transport adapters read status and return existing checkouts without renewing the binding. The embedded workspace.ensure supports exact existing checkouts and refreshes authoring custody under Decapod. Gracefully cancelled the former superseded controller before correcting this path.",
         "After shortening the module path, structural preflight requested a new spec review for the resulting code fingerprint. Reviewed all four canonical paths against the exact post-lint implementation. No additional capability or proof changes.",
         "An isolated Decapod 0.208.0 project reproduced stale approval after reclaim. Exact workspace.ensure renewed admission and preserved HEAD and draft. Native and process regressions cover renewal. Full strict validation remains required.",
         "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
+        "Decapod 0.208.0 stores epoch_ref in the validation section and an epoch entry at the top level, and may fold CI reasons into warnings. The public read_section API expands both fields. Comparing a raw section to the expanded receipt blocks valid publication. Use parse_historical_bytes, load, expand_historical_section and locked write_sections. Retain all current checks and reject unrelated changes.",
         "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines.",
         "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required.",
         "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate."
@@ -641,6 +704,8 @@
         "src/kernel_adapter.rs",
         "src/runtime.rs",
         "src/server.rs",
+        "src/server/publication.rs",
+        "tests/adapter_envelope_conformance.rs",
         "tests/authority_parity.rs",
         "tests/decision_recovery.rs",
         "tests/runtime_mvp.rs",
@@ -655,6 +720,7 @@
         "src/kernel_adapter.rs",
         "src/runtime.rs",
         "src/runtime/run_writer.rs",
+        "src/server/publication.rs",
         "tests/authority_parity.rs",
         "tests/runtime_mvp.rs",
         "tests/todo_id_binding_37.rs"
