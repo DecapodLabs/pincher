@@ -1,5 +1,9 @@
 # Architecture
 
+## Reviewed Studio publication
+
+The publication handler in `src/server/publication.rs` reconciles the latest run through `PincherRuntime::get_run_detail`, resolves the claimed checkout through Decapod and fences the request to the candidate, tree, base and canonical receipt. Only the existing kernel adapter invokes `workspace.publish`. The kernel owns the fresh preflight and forge publication.
+
 ## Direction
 Pincher (Rust edition 2024, `unsafe_code = "forbid"`) is a single-crate runtime library and executable compiling `decapod_kernel` (crates.io `decapod` pinned in `Cargo.toml`, `default-features = false`) directly in-process while qualifying `ProcessDecapodAdapter` and `ProcessDecapodControlPlane` against external `decapod` binaries for strict CLI/RPC transport parity (`#7`, `#12`, `#18`, `#56`), session-native autonomous engineering without mandatory human approvals (`#28`), bounded intents, remote-tracking workbranch base-ref alignment (`resolve_accepted_base_ref`), hosted/local classification, paired comparison turns, evidence-directed progress/renewal, and todo binding (`#30`, `#31`, `#32`, `#33`, `#37`), Inquisition capsules, SDLC freshness, cross-repo preconditions, zero-transcript handoffs, exact-integer metering, and egress/PII guards (`#40`, `#42`), governed delivery/remediation/sidecar, autonomous maintenance fleet, and formal CEGIS/benchmarking (`#41`, `#43`, `#44`), concurrent tool action identity (`#48`), intelligence-first `[agent.routing]` failover and concise lifecycle (`#51`), estate-level intent routing and existing-work steering without preselected repositories (`#53`), fail-fast release-liveness verification (`#54`), unmistakable active dispatch target identity (`#58`), and portable bounded session observation (`#60`), governed under the repository's Decapod `v0.204.2` baseline with the Memoria Git-native sidecar state topology (`[repo].backend = "local"` + `[state].backend = "sidecar"` pointing to private `DecapodLabs/pincher.decapod`, `#68`).
 
@@ -133,7 +137,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (29 files)
+- Repository signal fingerprint: `522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

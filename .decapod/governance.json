@@ -178,6 +178,14 @@
       "proof_refs": [
         "tests/authority_parity.rs"
       ]
+    },
+    {
+      "id": "rpc-parity-integration",
+      "summary": "Preserve the accepted publication service and check bounded context wire parity",
+      "input_digest": "sha256:253cb17736b56e167ae4ab1d2f05e6a9afc7fe41db64ca573ad42d4bfafae701",
+      "proof_refs": [
+        "tests/authority_parity.rs"
+      ]
     }
   ],
   "intents": {
@@ -222,33 +230,33 @@
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "This verifier exercises the existing Decapod transport. Adapter selection and state boundaries are unchanged.",
-          "reviewed_code_fingerprint": "a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c",
-          "reviewed_diff_fingerprint": "33a7ffb32d30b58c20aaa8823fc5873eccfd70d787ec03cbb4b609e63c2bb91b",
-          "spec_material_hash": "50f31cc86b871ea4cbea5786de31ddd6a527a9adba4fc6a5a2889be496eb45ef"
+          "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
+          "reviewed_diff_fingerprint": "70da8c087c88ce5643debea05d13114c725c6da248b858fe8bffc964a1c77c45",
+          "spec_material_hash": "2928d50a5ac2f71b00429fdc734270f4603ef92de35ede9397f904cde8459563"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Record the exact bounded context payload, typed round trip and absence of opt-in presentation settings.",
-          "reviewed_code_fingerprint": "a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c",
-          "reviewed_diff_fingerprint": "33a7ffb32d30b58c20aaa8823fc5873eccfd70d787ec03cbb4b609e63c2bb91b",
-          "spec_material_hash": "86bf0ad9a2b5733752e11975e16332fd20e6e5e3b02113198f241a766ff740a6"
+          "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
+          "reviewed_diff_fingerprint": "70da8c087c88ce5643debea05d13114c725c6da248b858fe8bffc964a1c77c45",
+          "spec_material_hash": "be4cdd1bf46a114fe0dc32608af8ec292a25dfed82e51f48038c6ad0eedf0d8a"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Keep the current kernel pin and proof commands while verifying the existing contract before the cascade.",
-          "reviewed_code_fingerprint": "a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c",
-          "reviewed_diff_fingerprint": "33a7ffb32d30b58c20aaa8823fc5873eccfd70d787ec03cbb4b609e63c2bb91b",
-          "spec_material_hash": "aad8e36efe343ad3d496a4b93ade58fd9185b4515f4775bc881f860855c0c1f2"
+          "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
+          "reviewed_diff_fingerprint": "70da8c087c88ce5643debea05d13114c725c6da248b858fe8bffc964a1c77c45",
+          "spec_material_hash": "235025659f47015899670276c52e789d39d0603b223eb147b955b4787af0b624"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Only a synthetic query is deserialized. The test checks the existing task, query and limit and makes no live dispatch.",
-          "reviewed_code_fingerprint": "a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c",
-          "reviewed_diff_fingerprint": "33a7ffb32d30b58c20aaa8823fc5873eccfd70d787ec03cbb4b609e63c2bb91b",
-          "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
+          "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
+          "reviewed_diff_fingerprint": "70da8c087c88ce5643debea05d13114c725c6da248b858fe8bffc964a1c77c45",
+          "spec_material_hash": "8b1207ca4c8546a721af7b891acddf1527e0b8b82f04136f169a15542891abea"
         }
       ],
       "state": "APPROVED",
@@ -259,14 +267,18 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798795029Z"
+      "updated_at": "1798799175Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:33227355046d013a94cd7c8508ea2115c2221fb690e2dc268c80848bd1e07c98",
+      "artifact_hash": "sha256:8eae4b2f0738f431d6b9d3889a2c47a805399bf01ae75837a9616e8cf4ab558c",
       "checks": [
+        {
+          "name": "accepted publication change preserved",
+          "status": "passed"
+        },
         {
           "name": "cascade dry run 0.209.1",
           "status": "passed"
@@ -304,10 +316,17 @@
             "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "trajectory_step_recorded",
             "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MB8810QR937D8D8F8XYAJJCC",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 6,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8810QR937D8D8F8XYAJJCC": {
@@ -350,18 +369,38 @@
                 ],
                 "sequence": 5,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "decapod govern artifacts reconcile-merge",
+                "custody_event_id": "event:6",
+                "observations": [
+                  "tests/authority_parity.rs",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  "Integrated the exact accepted Studio publication tree. Only the request parity check and its corresponding living specification differ from the new base ahead of regenerating the controller records. No changes to the kernel version or release authority."
+                ],
+                "proof_refs": [
+                  "accepted publication change preserved"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 6,
+                "validation_findings": []
               }
             ]
           }
         }
       },
       "declared_commands": [
+        "decapod govern artifacts reconcile-merge",
         "decapod rpc --op specs.refresh",
         "python3 scripts/cascade-upgrade-deps.py --json --dry-run"
       ],
       "destination": "pull request",
       "evidence": [
-        "Decapod 0.209.1 adds omitted display and advisory inputs. The accepted fixture uses a version-specific struct literal. First check wire parity against the current pin so both accepted and candidate verifiers exercise the same request. The dependency change follows separately."
+        "Decapod 0.209.1 adds omitted display and advisory inputs. The accepted fixture uses a version-specific struct literal. First check wire parity against the current pin so both accepted and candidate verifiers exercise the same request. The dependency change follows separately.",
+        "Integrated the exact accepted Studio publication tree. Only the request parity check and its corresponding living specification differ from the new base ahead of regenerating the controller records. No changes to the kernel version or release authority."
       ],
       "inspected_files": [
         "scripts/cascade-upgrade-deps.py",

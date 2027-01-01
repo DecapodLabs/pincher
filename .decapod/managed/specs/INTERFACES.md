@@ -1,5 +1,9 @@
 # Interfaces
 
+## Reviewed Studio publication
+
+Authenticated `POST /v1/runs/{run_id}/publication` accepts only `repo`, `action` (`inspect` or `open_pr`), `candidate_sha`, `accepted_base_sha` and `kernel_receipt_id`. Inspection reports reviewed filenames. A successful open returns the verified PR URL on the same branch and commit. A missing, failed, busy or unconfirmed response requires reconciliation before retry.
+
 ## Inbound Contracts
 - If a selected worker fails to launch, `workspace.status` returns the launch error and validation records a failure with no verified proof or kernel receipt.
 - **CLI (`src/main.rs`, `src/cli_fmt.rs`):** `pincher harnesses [--json|--human] [--check-login] [--agy-usage-stdin] [--repo <path>] [--harness <id>] [--model <id>] [--account <label>] [--local-only] [--available-account <harness=account>...] [--expected-binding <fp>] [--verify-launch]` (`#88`, emitting separated `executable`, `capabilities`, `account_availability`, and `freshness` in both Celestial Atelier text via `cli_fmt::render_harnesses` and backwards-compatible `pincher.harness_discovery.v1` JSON), `pincher version [--json]` (reporting package via `CARGO_PKG_VERSION` and embedded `decapod_kernel::library_version()`), `pincher probe --repo <path> [--transport native|process] [--agent-id <id>] [--expected-kernel-range <semver>]` (emits JSON `ControlPlaneProbeReport` with explicit `AdapterProvenance` and exits non-zero when incompatible), `pincher run --repo <path> --intent|--prompt "<prompt>" [--harness <id>] [--model <id>] [--account <label>] [--local-only] [--expected-binding <fp>] [--check-login] [--available-account <harness=account>...] [--todo-id <id>] [--json] [--read-only] [--transport native|process] [--events-jsonl]` (re-checking the launch binding live before any dispatch or run creation), `pincher resume --repo <path> --run-id <id> [--message "..."] [--harness <id>] [--model <id>] [--account <label>]` (failing closed with `RUNNING_SESSION_SELECTION_IMMUTABLE` if a caller attempts to mutate a bound session's selection), `pincher decide --repo <path> --run-id <id> --decision-id <id> --action approve|deny|respond [--comment "..."]`, `pincher cancel --repo <path> --run-id <id>`, `pincher runs --repo <path> [--json]`, `pincher events --repo <path> --run-id <id> [--after-seq N]`, `pincher serve --listen 127.0.0.1:<port> --auth-token-stdin [--allowed-repo <path>...]`. Also dispatches `DECAPOD_VALIDATE_WORKER=1`, `DECAPOD_KERNEL_SUBCOMMAND=1`, and `__project-check-worker` directly to `decapod_kernel::run()`. Direct human-facing non-JSON output (`--help`, `harnesses --human`/TTY, `version`, `runs`, `serve` startup readiness on stderr, and `pincher:` error diagnostics) is formatted through `src/cli_fmt.rs` (`StyleMode`, `clap_styles`, `render_harnesses`, `render_version`, `render_runs`, `render_serve_ready`, `render_error`): calibrated Celestial Atelier ANSI truecolor is emitted strictly when the target stream is an interactive TTY with `NO_COLOR` unset, `CLICOLOR != 0`, and `TERM != dumb`, falling back to identical plain typography when piped or color-suppressed. All `--json`, `--events-jsonl`, `probe`, `run`, `resume`, `decide`, `cancel`, and `events` stdout schemas, flags, and exit codes remain unchanged; `pincher runs` continues to render `active_target.compact_label` verbatim outside the transcript and reflects `AuthorityStatus` truthfully (`authoritative == false` never renders as `verified`).
@@ -111,7 +115,7 @@
 
 ## Codebase Contract Snapshot
 
-- CLI/RPC/protocol surfaces (5): `src/decapod/cli.rs`, `src/decapod/rpc.rs`, `src/lib.rs`, `src/main.rs`, `src/server.rs`
+- CLI/RPC/protocol surfaces (6): `src/decapod/cli.rs`, `src/decapod/rpc.rs`, `src/lib.rs`, `src/main.rs`, `src/server.rs`, `src/server/publication.rs`
 - Manifest authority path: `.decapod/managed/.manifest.json`
 <!-- decapod:codebase-contract:end -->
 
@@ -119,7 +123,7 @@
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (29 files)
+- Repository signal fingerprint: `522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
