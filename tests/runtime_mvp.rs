@@ -1529,6 +1529,59 @@ async fn overlapping_correction_is_retryable_after_pause_on_the_same_run() {
             .any(|event| event.event_type == event_types::TOOL_PROPOSED)
     );
 
+    // A follow-up sent through resume must keep its writer across context renewal.
+    provider.push_turn(ScriptedTurn::Response {
+        deltas: vec!["Follow-up confirmed".into()],
+        tool_calls: vec![],
+    });
+    let follow_up = |action| {
+        post(action).json(&serde_json::json!({
+            "repo": root, "message": "Confirm the earlier answer"
+        }))
+    };
+    let continued = follow_up("resume")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<RunDetail>()
+        .await
+        .unwrap();
+    assert_eq!(continued.summary.todo_id, initial.todo_id);
+    assert_eq!(
+        continued.messages.last().unwrap().content,
+        "Follow-up confirmed"
+    );
+    let retired = post("handoff")
+        .json(&serde_json::json!({
+            "repo": root, "action": "accept", "request_id": "retire-current",
+            "subject_rev": continued.summary.head_sha
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<RunDetail>()
+        .await
+        .unwrap();
+    assert_eq!(retired.summary.state, HostRunState::HandedOff);
+    let events = runtime.read_events(&root, id, None).unwrap();
+    for action in ["message", "resume"] {
+        let response = follow_up(action).send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
+        assert_eq!(
+            response.json::<serde_json::Value>().await.unwrap()["code"],
+            "RUN_HANDED_OFF"
+        );
+    }
+    assert_eq!(provider.call_count(), 3);
+    assert_eq!(
+        runtime.read_events(&root, id, None).unwrap().len(),
+        events.len()
+    );
+
     // An old, forked journal remains reviewable. Further mutation fails closed.
     runtime
         .event_store()
@@ -1544,7 +1597,7 @@ async fn overlapping_correction_is_retryable_after_pause_on_the_same_run() {
         response.json::<serde_json::Value>().await.unwrap()["code"],
         "RUN_JOURNAL_CONFLICT"
     );
-    assert_eq!(provider.call_count(), 2);
+    assert_eq!(provider.call_count(), 3);
     assert_eq!(
         runtime.read_events(&root, id, None).unwrap().len(),
         events.len() + 1

@@ -192,6 +192,15 @@
         "src/runtime/run_writer.rs",
         "tests/runtime_mvp.rs"
       ]
+    },
+    {
+      "id": "retire-run-follow-up",
+      "summary": "Keep one writer on resume with a message and reject new work on a retired run",
+      "input_digest": "sha256:6fec6dc36280122786e34bf559412163800cac37a0a0623e7be383df8366af2d",
+      "proof_refs": [
+        "src/runtime/run_writer.rs",
+        "tests/runtime_mvp.rs"
+      ]
     }
   ],
   "intents": {
@@ -244,10 +253,10 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed run admission, worker interruption, failed dispatches and custody-preserving correction against the host routes, event store and runtime ownership tests. Existing proof and publication boundaries remain unchanged.",
-          "reviewed_code_fingerprint": "4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b",
-          "reviewed_diff_fingerprint": "9984b564efdea2869744c95ddab3eb8219f6407a4380e7e01cfe7502c8378b5c",
-          "spec_material_hash": "54b9609516dc8e080b487c9cabb9e077c4bb13a80aa2131a95faf7458ded15a7"
+          "reason": "An explicit message and the optional resume message must both respect the existing terminal handoff. Preserve the writer across context renewal and keep the previously accepted dispatch receipt available.",
+          "reviewed_code_fingerprint": "751f0c10eb15329926885dd5c837c22c0bec824b2bdb778060600dd44b1b7a80",
+          "reviewed_diff_fingerprint": "589ca03d97970f042a8e7ae3bd8554c31e4cfc58c23f6abc9783d97d314c21af",
+          "spec_material_hash": "eda6cc05375cd98ad0f0077e2d9a4a4be9f32ba94fc34f42ae5ee01f15eea678"
         },
         {
           "disposition": "updated",
@@ -276,17 +285,25 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798812343Z"
+      "updated_at": "1798813235Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:7ee5ea96e3f927eb7744e6ef5812ce93c7e74ea6fd855c3f641bda0196a4de18",
+      "artifact_hash": "sha256:3987aa2fbabec6c6faa691a76ee94c6773a2d833734e6c64dfa489baaf3cf227",
       "checks": [
+        {
+          "name": "first-attempt",
+          "status": "failed"
+        },
         {
           "name": "inventory",
           "status": "passed"
+        },
+        {
+          "name": "superseded-attempt",
+          "status": "partial"
         },
         {
           "name": "whitespace",
@@ -321,10 +338,17 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 6,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -375,19 +399,40 @@
                 ],
                 "sequence": 5,
                 "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:6",
+                "observations": [
+                  "src/runtime.rs",
+                  "tests/runtime_mvp.rs",
+                  "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate."
+                ],
+                "proof_refs": [
+                  "first-attempt",
+                  "superseded-attempt"
+                ],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 6,
+                "validation_findings": []
               }
             ]
           }
         }
       },
       "declared_commands": [
+        "decapod validate --format json",
         "git diff --cached --check",
         "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs"
       ],
       "destination": "pull request",
       "evidence": [
         "A message can load its own persisted loop before execution unconditionally replaces the existing cancellation entry. Both owners then allocate the same event sequences and temporary snapshot names. Protect mutation admission and final persistence, with interruption responsive and reads independent.",
-        "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation."
+        "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation.",
+        "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate."
       ],
       "inspected_files": [
         ".github/release.toml",

@@ -17,7 +17,7 @@
 
 ## Corrections during an active turn
 
-`HostRunState::Active` may describe a run between turns. Actual writer ownership determines admission. `PincherRuntime::load_loop_state` rejects mutation if retained event sequence numbers repeat, decrease or reach the checkpoint’s next allocation. Read-only observation remains available for reconciliation. A late interruption preserves a terminal outcome, and a confirmed pause records `run.paused` before the next accepted correction emits `run.resumed`.
+`HostRunState::Active` may describe a run between turns. Actual writer ownership determines admission. `PincherRuntime::load_loop_state` rejects mutation if retained event sequence numbers repeat, decrease or reach the checkpoint’s next allocation. Read-only observation remains available for reconciliation. A late interruption preserves a terminal outcome, and a confirmed pause records `run.paused` before the next accepted correction emits `run.resumed`. An accepted handoff retires the old run. A follow-up on a resume request retains the same writer throughout context renewal and provider execution.
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -48,7 +48,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b`
+- Repository signal fingerprint: `751f0c10eb15329926885dd5c837c22c0bec824b2bdb778060600dd44b1b7a80`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

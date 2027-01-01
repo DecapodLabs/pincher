@@ -422,6 +422,13 @@ struct PersistedLoopState {
     resolved_route: Option<ResolvedRoute>,
 }
 
+struct FollowUp<'a> {
+    message: &'a str,
+    request_mode: Option<RequestMode>,
+    selection_context: Option<SelectionContext>,
+    comparison_context: Option<ComparisonContext>,
+}
+
 mod run_writer;
 use run_writer::{Interrupt, Writer, Writers};
 
@@ -1759,6 +1766,33 @@ impl PincherRuntime {
     ) -> Result<RunDetail> {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
         let writer = self.acquire_writer(&repo_root, run_id)?;
+        self.send_owned_message(
+            repo_root,
+            run_id,
+            writer,
+            FollowUp {
+                message,
+                request_mode,
+                selection_context,
+                comparison_context,
+            },
+        )
+        .await
+    }
+
+    async fn send_owned_message(
+        &self,
+        repo_root: PathBuf,
+        run_id: &str,
+        writer: Writer,
+        input: FollowUp<'_>,
+    ) -> Result<RunDetail> {
+        let FollowUp {
+            message,
+            request_mode,
+            selection_context,
+            comparison_context,
+        } = input;
         let admission = self.kernel.evaluate_prompt(message)?;
         if !admission.allowed {
             return Err(anyhow!(
@@ -1771,6 +1805,8 @@ impl PincherRuntime {
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| anyhow!("run `{run_id}` not found"))?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+
+        Self::check_not_handed_off(&detail)?;
 
         // Fail closed: an exhausted turn allowance requires explicit continuation
         // authorization via `continue_run_with_additional_turns` rather than an
@@ -2100,6 +2136,20 @@ impl PincherRuntime {
         self.writers.cancel_all();
     }
 
+    fn check_not_handed_off(detail: &RunDetail) -> Result<()> {
+        if detail.summary.state == HostRunState::HandedOff {
+            return Err(RuntimeActionError::conflict(
+                "RUN_HANDED_OFF",
+                format!(
+                    "run `{}` is already handed off and cannot be resumed",
+                    detail.summary.run_id
+                ),
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     fn acquire_writer(&self, repo_root: &Path, run_id: &str) -> Result<Writer> {
         // Unknown runs must not create permanent lock files.
         if !self
@@ -2375,6 +2425,8 @@ impl PincherRuntime {
             .into());
         }
 
+        Self::check_not_handed_off(&detail)?;
+
         // When resuming with an explicit follow-up message on a governed run, still enforce
         // context renewal / stale worktree HEAD rejection before delegating to send_message!
         if let Some(msg) = optional_message {
@@ -2448,8 +2500,19 @@ impl PincherRuntime {
                 }
                 self.persist_state(&repo_root, &detail, &loop_state)?;
             }
+            // Preserve the same writer from context renewal through inference.
             return self
-                .send_message_with_options(repo_path, run_id, msg, request_mode, selection_context)
+                .send_owned_message(
+                    repo_root,
+                    run_id,
+                    writer,
+                    FollowUp {
+                        message: msg,
+                        request_mode,
+                        selection_context,
+                        comparison_context: None,
+                    },
+                )
                 .await;
         }
 
@@ -2468,15 +2531,6 @@ impl PincherRuntime {
                     "run `{run_id}` has unresolved approval gate(s) [{}]; submit verified approval via decide before resuming",
                     decision_ids.join(", ")
                 ),
-            )
-            .into());
-        }
-
-        // Fail closed: handed-off runs are strictly terminal (#8).
-        if detail.summary.state == HostRunState::HandedOff {
-            return Err(RuntimeActionError::conflict(
-                "RUN_HANDED_OFF",
-                format!("run `{run_id}` is already handed off and cannot be resumed"),
             )
             .into());
         }
