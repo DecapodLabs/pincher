@@ -178,6 +178,11 @@
       "id": "studio-publication-3",
       "summary": "Align generated projections with the accepted Pincher release pin",
       "input_digest": "sha256:92e258935c930774830d6b07a19ff129aa4558212062418419c30807b2094844"
+    },
+    {
+      "id": "studio-publication-4",
+      "summary": "Review the accepted v0.7.2 source inventory, preserving every proof obligation",
+      "input_digest": "sha256:0fb604e29bb44d723adce7eed66cb85de2f197e0750ff0a99f96beb7c5780864"
     }
   ],
   "intents": {
@@ -223,7 +228,7 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
           "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "78e1de5c43daafed41e667a750271547627faf5fcb5560558fa5460da13238af",
+          "reviewed_diff_fingerprint": "6a6c4be7f9844b36fb7bc1b40ffd0f810e4cb05b145cfc0e6e1cef2a527281a5",
           "spec_material_hash": "2928d50a5ac2f71b00429fdc734270f4603ef92de35ede9397f904cde8459563"
         },
         {
@@ -231,7 +236,7 @@
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
           "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "78e1de5c43daafed41e667a750271547627faf5fcb5560558fa5460da13238af",
+          "reviewed_diff_fingerprint": "6a6c4be7f9844b36fb7bc1b40ffd0f810e4cb05b145cfc0e6e1cef2a527281a5",
           "spec_material_hash": "acfc681ce96a18490cd7221db2725b1968b39b373ecb897f54841481b2f23ce4"
         },
         {
@@ -239,7 +244,7 @@
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
           "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "78e1de5c43daafed41e667a750271547627faf5fcb5560558fa5460da13238af",
+          "reviewed_diff_fingerprint": "6a6c4be7f9844b36fb7bc1b40ffd0f810e4cb05b145cfc0e6e1cef2a527281a5",
           "spec_material_hash": "235025659f47015899670276c52e789d39d0603b223eb147b955b4787af0b624"
         },
         {
@@ -247,7 +252,7 @@
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
           "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "78e1de5c43daafed41e667a750271547627faf5fcb5560558fa5460da13238af",
+          "reviewed_diff_fingerprint": "6a6c4be7f9844b36fb7bc1b40ffd0f810e4cb05b145cfc0e6e1cef2a527281a5",
           "spec_material_hash": "8b1207ca4c8546a721af7b891acddf1527e0b8b82f04136f169a15542891abea"
         }
       ],
@@ -259,14 +264,14 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798791948Z"
+      "updated_at": "1798792108Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch",
         "No browser-selected paths, credential transfer, arbitrary Git operations or simulated delivery"
       ],
-      "artifact_hash": "sha256:1d3fa4b461dc704f1fe8dfb8daaed34d2f150b0e6363f304028c340611d456e0",
+      "artifact_hash": "sha256:4a20d2ebbe79f7dc7335deda0129cdc9bdfd080a730ec2d50b276385cca127a8",
       "checks": [
         {
           "name": "execution-admission",
@@ -275,6 +280,10 @@
         {
           "name": "initial-validation",
           "status": "failed"
+        },
+        {
+          "name": "inventory-review",
+          "status": "passed"
         },
         {
           "name": "release-bound-surfaces",
@@ -327,10 +336,17 @@
             "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
             "kind": "trajectory_step_recorded",
             "sequence": 7
+          },
+          {
+            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "event_id": "event:8",
+            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "kind": "trajectory_step_recorded",
+            "sequence": 8
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 7,
+        "next_sequence": 8,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB84VAET1RJTS28JTTMD59DF": {
@@ -409,6 +425,23 @@
                 ],
                 "sequence": 7,
                 "validation_findings": []
+              },
+              {
+                "action": "validation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:8",
+                "observations": [
+                  ".decapod/config.toml",
+                  "Inspected eight agent.init source hashes, coverage and the prior reviewed commit bbc26b9. Only Cargo.lock and Cargo.toml package version changed at accepted release v0.7.2. Reconciled the digest through Decapod action write with the existing commands unchanged."
+                ],
+                "proof_refs": [
+                  "inventory-review"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 8,
+                "validation_findings": []
               }
             ]
           }
@@ -422,6 +455,7 @@
       ],
       "destination": "pull request",
       "evidence": [
+        "Inspected eight agent.init source hashes, coverage and the prior reviewed commit bbc26b9. Only Cargo.lock and Cargo.toml package version changed at accepted release v0.7.2. Reconciled the digest through Decapod action write with the existing commands unchanged.",
         "Publication requires bearer and single-repository opt-in, exact kernel proof, commit and branch. Candidate tests cover hostile input and negative readback.",
         "STALE_SPEC_REVIEW after adding HTTP denial checks to tests/runtime_mvp.rs. Re-reviewed final source and tests.",
         "The default controller was ahead of the accepted Pincher entrypoint release. Selected the installed 0.206.2 controller that exactly matches accepted targets and GitHub validation. Retained all proof commands and source inventory declarations.",
@@ -435,6 +469,7 @@
       ],
       "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
       "modified_files": [
+        ".decapod/config.toml",
         "src/kernel_adapter.rs",
         "src/server.rs",
         "src/server/publication.rs",
