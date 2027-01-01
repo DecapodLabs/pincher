@@ -56,6 +56,8 @@ Existing-task discovery rejects hosted mismatches before reading local state. A 
 
 A path containing the task ID is only a candidate. Verify Git registration, repository identity, the full branch task ID and absence of a symlink alias before the kernel renews custody. Require the same checkout, branch and revision on return.
 
+Match the exact task, principal, active status, positive generation, lease authority and unexpired timestamp. A cached response, provisional claim or later claim by the same principal cannot authorize a process sidecar writer. Recheck custody before and after validation and before publication. Missing custody remains missing until an explicit new claim.
+
 <!-- decapod:declared-capabilities:start -->
 <!-- decapod:declared-capabilities:end -->
 
@@ -70,7 +72,7 @@ A path containing the task ID is only a candidate. Verify Git registration, repo
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f`
+- Repository signal fingerprint: `57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

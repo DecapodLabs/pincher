@@ -73,7 +73,7 @@ pub(super) async fn handle(
             response["files"] = json!(files.lines().collect::<Vec<_>>());
             return Ok(Json(response));
         }
-        let result = publish(&state, &worktree, &request, branch)
+        let result = state.runtime.with_publication_custody(&repo, &detail, || publish(&state, &worktree, &request, branch))
             .map_err(|_| ApiError::service_unavailable_with_code("PUBLICATION_UNCONFIRMED", "Check remote status before retrying. Verify the active claim, exact source, target and forge authorization."))?;
         response["state"] = json!("open");
         response["pr_url"] = json!(result.pr_url);

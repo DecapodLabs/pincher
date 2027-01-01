@@ -1269,9 +1269,16 @@ fn process_successor_renews_the_same_checkout_before_plan_approval() {
             .with_session_password(session.clone())
     };
     let first = adapter();
-    let task = first
-        .create_and_claim_task(repo.path(), actor, "Review draft", "Check app.txt")
+    let (task, initial_generation) = first
+        .create_task_with_lease(repo.path(), actor, "Review draft", "Check app.txt", &[])
         .unwrap();
+    if first.requires_claim_generation(repo.path()) {
+        assert!(initial_generation.is_some_and(|n| n > 0));
+        assert_eq!(
+            first.current_task_lease_generation(repo.path(), &task.task_id),
+            initial_generation
+        );
+    }
     let original = first
         .ensure_isolated_worktree(repo.path(), actor, &task.task_id, "inspect")
         .unwrap();
@@ -1282,9 +1289,17 @@ fn process_successor_renews_the_same_checkout_before_plan_approval() {
     fs::write(&draft, "pending draft\n").unwrap();
 
     let successor = adapter();
-    successor
-        .bind_existing_task(repo.path(), actor, &task.task_id, "Continue review")
+    let (rebound, new_generation) = successor
+        .bind_task_with_lease(repo.path(), actor, &task.task_id, "Continue review")
         .unwrap();
+    assert_eq!(rebound.task_id, task.task_id);
+    if first.requires_claim_generation(repo.path()) {
+        assert!(new_generation.unwrap() > initial_generation.unwrap());
+        assert_eq!(
+            first.current_task_lease_generation(repo.path(), &task.task_id),
+            new_generation
+        );
+    }
     let renewed = successor
         .ensure_isolated_worktree(repo.path(), actor, &task.task_id, "continue")
         .unwrap();

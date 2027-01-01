@@ -20,6 +20,24 @@ pub(super) enum Interrupt {
 
 pub(super) type Meter = (Instant, Box<ResourceMeterAccumulator>);
 
+pub(super) fn check_claim(
+    bound: Option<u64>,
+    required: bool,
+    read_current: impl FnOnce() -> Option<u64>,
+) -> Result<()> {
+    let current = match bound {
+        None => !required,
+        Some(generation) => generation > 0 && read_current() == Some(generation),
+    };
+    if !current {
+        return Err(RuntimeActionError::conflict(
+            "COMPETING_SESSION_CONFLICT",
+            "The run no longer has a confirmed task lease. Reopen the same task with a fresh claim and validate again.",
+        ).into());
+    }
+    Ok(())
+}
+
 enum Phase {
     Writing,
     Executing,
@@ -191,6 +209,23 @@ mod tests {
             .downcast::<RuntimeActionError>()
             .unwrap()
             .code
+    }
+
+    #[test]
+    fn a_missing_or_superseded_claim_never_adopts_the_live_generation() {
+        check_claim(Some(1), true, || Some(1)).unwrap();
+        check_claim(None, false, || panic!("unexpected legacy adoption")).unwrap();
+        for (bound, current) in [
+            (None, Some(2)),
+            (Some(0), Some(0)),
+            (Some(1), None),
+            (Some(1), Some(2)),
+        ] {
+            assert_eq!(
+                error_code(check_claim(bound, true, || current)),
+                "COMPETING_SESSION_CONFLICT"
+            );
+        }
     }
 
     #[test]

@@ -84,6 +84,8 @@ After a confirmed stop, a newly bound executor can take up the same open task on
 
 A successor continues on the original branch at the same revision, with the operator’s pending work still present.
 
+A replacement acts under its fresh claim. A prior run remains available to inspect even when its executable authority has ended. Reopening a card cannot transfer a lease.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -114,7 +116,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f`
+- Repository signal fingerprint: `57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

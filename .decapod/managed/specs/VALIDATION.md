@@ -33,6 +33,8 @@ The publication regressions in `src/server/publication.rs` round-trip real kerne
 
 The native sidecar test checks the renewed authoring lease against the actual task generation. `tests/authority_parity.rs` checks process renewal and plan admission with a qualified external controller. Both regressions verify that draft contents, branch, worktree and revision remain intact.
 
+`src/kernel_adapter.rs` tests the Decapod 0.208.0 sidecar projection with local and remote authority, stale expiry, missing generation and foreign-actor cases. `src/runtime/run_writer.rs` verifies refusal on a superseded or unavailable generation. External parity coverage compares the two claims on the same task and the live generation after reattachment.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -63,7 +65,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f`
+- Repository signal fingerprint: `57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

@@ -119,6 +119,8 @@ Independent non-native harnesses consume the exact same Decapod process CLI/RPC 
 
 When a claim advances the lease generation, both adapters call `workspace.ensure` in the existing checkout with its exact branch. Pincher compares checkout identity, branch, returned path and Git revision before handing back the worktree. Only a new workspace receives Pincher’s initial plan setup.
 
+The process adapter pairs the exclusive `todo.claim` response with `todo claim-status` on the elected local sidecar. `PincherRuntime::require_process_claim` compares that captured generation to current custody before work and after asynchronous inference. The run writer also serializes publication. Native and legacy task projections keep their prior interfaces.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -150,7 +152,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f`
+- Repository signal fingerprint: `57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

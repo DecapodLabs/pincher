@@ -187,6 +187,11 @@
       "falsifier": "A live sidecar task returns TODO_NOT_FOUND solely because decapod.db is absent, lookup initializes storage, a different task is bound or a conflicting owner is accepted.",
       "status": "open"
     },
+    "process-claim-fence": {
+      "statement": "A sidecar process run can continue, execute tools and publish only with the positive, unexpired, authoritative claim generation recorded when it started. An unavailable, older, missing or superseded generation permits no new work, including replacement by the same actor. Existing observations remain readable.",
+      "falsifier": "A displaced process run acts under a newer generation, adopts missing custody, a provisional lease passes, an eligible sidecar operator cannot rebind through an explicit new intent or historical evidence disappears.",
+      "status": "open"
+    },
     "receipt-epoch-publication": {
       "statement": "A clean reviewed candidate whose only working change is the current Decapod validation receipt can reach the controller publication gate through its normalized journal. The original proof is restored after the attempt unless a newer receipt wins. All unrelated changes stop publication.",
       "falsifier": "Comparing encoded and decoded journal values blocks a valid review, unrelated epoch changes disappear, a replacement receipt is overwritten, or an unauthorized candidate passes the guard.",
@@ -256,6 +261,14 @@
       "proof_refs": [
         "src/server/publication.rs"
       ]
+    },
+    {
+      "id": "process-claim-fence",
+      "summary": "Require the originating process claim generation before further work, validation or publication",
+      "input_digest": "sha256:7d126485153673d6ae478bf8da44ee0f3c4654e1178a9ad366121050ac1f33b9",
+      "proof_refs": [
+        "src/runtime/run_writer.rs"
+      ]
     }
   ],
   "intents": {
@@ -289,46 +302,47 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Prevent overlapping corrections or interruption from forking event and snapshot sequences. Allow confirmed pause, same-task correction and follow-up. Resolve a replacement executor’s existing open task using the elected local Decapod backend, preserving foreign claims, hosted boundaries and prior state. Reconcile the normalized validation receipt on publication through the kernel journal API. Preserve each unrelated epoch and all existing publication checks. Keep the release on the normal patch path.",
+      "intent": "Prevent overlapping corrections or interruption from forking event and snapshot sequences. Allow confirmed pause, same-task correction and follow-up. Resolve a replacement executor’s existing open task using the elected local Decapod backend, preserving foreign claims, hosted boundaries and prior state. Reconcile the normalized validation receipt on publication through the kernel journal API. Preserve each unrelated epoch and all existing publication checks. Bind a sidecar process executor to the exact positive generation of the approved claim and reject a stale or missing lease before work or publication. Keep the release on the normal patch path.",
       "phases": [],
       "proof_hooks": [
         "decapod validate",
         "Authenticated busy, interruption, handoff, same-key replay, sidecar task recovery and owner rejection regressions",
-        "Receipt round trip, stale receipt, prior epoch, unrelated journal change and restoration tests"
+        "Receipt round trip, stale receipt, prior epoch, unrelated journal change and restoration tests",
+        "Exact Decapod claim-status generation, same actor replacement, missing or stale generation, historical readback and publication beyond retirement"
       ],
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed publication against Decapod 0.208.0 journal normalization, expansion and fresh readiness. Compare exact proof, repository and epoch identity and retain all unrelated records. Re-enable no additional authority.",
-          "reviewed_code_fingerprint": "26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f",
-          "reviewed_diff_fingerprint": "e126d115db6fb009b64cd4c27a4bf97b4f3669750105100799fdd6eda95fac92",
-          "spec_material_hash": "78a35108e402922a7d40a31042b4bd77d85b561c663ea8b8a6b38a39f9e805bc"
+          "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
+          "reviewed_code_fingerprint": "57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6",
+          "reviewed_diff_fingerprint": "66d74287d334c2a9c21d23d38c2d98b141abfdc5a8ab0af5d2f5b0891f2a9cd9",
+          "spec_material_hash": "5d187a883d56c1dde3bb091afd00e0818f778d797ebef8a806b04feb5710b12a"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed publication against Decapod 0.208.0 journal normalization, expansion and fresh readiness. Compare exact proof, repository and epoch identity and retain all unrelated records. Re-enable no additional authority.",
-          "reviewed_code_fingerprint": "26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f",
-          "reviewed_diff_fingerprint": "e126d115db6fb009b64cd4c27a4bf97b4f3669750105100799fdd6eda95fac92",
-          "spec_material_hash": "c5a142c2ce376d35faa59528f1877536b3642b2990f9d3517c67e63e2bcd2e66"
+          "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
+          "reviewed_code_fingerprint": "57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6",
+          "reviewed_diff_fingerprint": "66d74287d334c2a9c21d23d38c2d98b141abfdc5a8ab0af5d2f5b0891f2a9cd9",
+          "spec_material_hash": "fe1850f098d31c5d9681d3a3e2c2bc0f16b5578cadcf0aa8afafd5cc6642b91e"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed publication against Decapod 0.208.0 journal normalization, expansion and fresh readiness. Compare exact proof, repository and epoch identity and retain all unrelated records. Re-enable no additional authority.",
-          "reviewed_code_fingerprint": "26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f",
-          "reviewed_diff_fingerprint": "e126d115db6fb009b64cd4c27a4bf97b4f3669750105100799fdd6eda95fac92",
-          "spec_material_hash": "f4a4889f0b37517c08dd907a3515c20fb29e4773dcf4d311317812514790ea31"
+          "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
+          "reviewed_code_fingerprint": "57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6",
+          "reviewed_diff_fingerprint": "66d74287d334c2a9c21d23d38c2d98b141abfdc5a8ab0af5d2f5b0891f2a9cd9",
+          "spec_material_hash": "bc2df1cc42774cacebc8c6efb31f5fe0abefaa234b192708d524470dbff23638"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed publication against Decapod 0.208.0 journal normalization, expansion and fresh readiness. Compare exact proof, repository and epoch identity and retain all unrelated records. Re-enable no additional authority.",
-          "reviewed_code_fingerprint": "26df53f72f21f1ffc7b8bdb335315f659abb698e09c92e3bbac74fe255255e6f",
-          "reviewed_diff_fingerprint": "e126d115db6fb009b64cd4c27a4bf97b4f3669750105100799fdd6eda95fac92",
-          "spec_material_hash": "f810a98875d3329d8264f593f462bdb31605053aee454a353385d00901eb74b2"
+          "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
+          "reviewed_code_fingerprint": "57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6",
+          "reviewed_diff_fingerprint": "66d74287d334c2a9c21d23d38c2d98b141abfdc5a8ab0af5d2f5b0891f2a9cd9",
+          "spec_material_hash": "a1ac2b897f434685347997dc5668cd897badf35eceefb4040ac0848d0e7b2d0f"
         }
       ],
       "state": "APPROVED",
@@ -341,13 +355,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798815497Z"
+      "updated_at": "1798818000Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:3e0eb698fbedc743f196c98a4351d5564178e8b9da019fc5c22c8dd09d87bb9f",
+      "artifact_hash": "sha256:d45e7173381ea84637a0a173df8476a29f7b1897c3fe20ba7b224a357281ea5b",
       "checks": [
         {
           "name": "accepted-clippy",
@@ -465,10 +479,24 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 14
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:15",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 15
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:16",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 16
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 14,
+        "next_sequence": 16,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -671,6 +699,43 @@
                 ],
                 "sequence": 14,
                 "validation_findings": []
+              },
+              {
+                "action": "planning",
+                "custody_event_id": "event:15",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/server/publication.rs",
+                  "tests/authority_parity.rs",
+                  "Independent released Decapod 0.208.0 controller on an isolated local sidecar confirmed same-task same-actor todo.claim generations 1 and 2, matching todo claim-status and missing in todo get. The hosted process rehearsal confirmed the same omission with remote authority. Require exact generation and retain only the prior observation on absent authority. Do not change native or legacy kernel contracts."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 15,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs src/runtime.rs src/runtime/run_writer.rs src/server/publication.rs tests/authority_parity.rs",
+                "custody_event_id": "event:16",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/runtime/run_writer.rs",
+                  "src/server/publication.rs",
+                  "tests/authority_parity.rs",
+                  "CHANGELOG.md",
+                  "The independent 0.208.0 controller confirmed claim generations 1 and 2 for the same local actor, matching todo claim-status while todo get omitted generation. The superseded controller stopped gracefully after both normalized receipt regressions passed. Bound the live process projection to the exclusive claim, rejected missing and superseded custody and retained historical readback. Fresh exact proof remains required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 16,
+                "validation_findings": []
               }
             ]
           }
@@ -679,6 +744,7 @@
       "declared_commands": [
         "decapod validate --format json",
         "git diff --cached --check",
+        "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs src/runtime.rs src/runtime/run_writer.rs src/server/publication.rs tests/authority_parity.rs",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs tests/authority_parity.rs",
         "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs",
@@ -694,9 +760,11 @@
         "An isolated Decapod 0.208.0 project reproduced stale approval after reclaim. Exact workspace.ensure renewed admission and preserved HEAD and draft. Native and process regressions cover renewal. Full strict validation remains required.",
         "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
         "Decapod 0.208.0 stores epoch_ref in the validation section and an epoch entry at the top level, and may fold CI reasons into warnings. The public read_section API expands both fields. Comparing a raw section to the expanded receipt blocks valid publication. Use parse_historical_bytes, load, expand_historical_section and locked write_sections. Retain all current checks and reject unrelated changes.",
+        "Independent released Decapod 0.208.0 controller on an isolated local sidecar confirmed same-task same-actor todo.claim generations 1 and 2, matching todo claim-status and missing in todo get. The hosted process rehearsal confirmed the same omission with remote authority. Require exact generation and retain only the prior observation on absent authority. Do not change native or legacy kernel contracts.",
         "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines.",
         "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required.",
-        "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate."
+        "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate.",
+        "The independent 0.208.0 controller confirmed claim generations 1 and 2 for the same local actor, matching todo claim-status while todo get omitted generation. The superseded controller stopped gracefully after both normalized receipt regressions passed. Bound the live process projection to the exclusive claim, rejected missing and superseded custody and retained historical readback. Fresh exact proof remains required."
       ],
       "inspected_files": [
         ".github/release.toml",

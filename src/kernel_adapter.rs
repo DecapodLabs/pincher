@@ -594,6 +594,38 @@ pub trait GovernanceKernel: Send + Sync {
     fn current_task_lease_generation(&self, _repo_root: &Path, _task_id: &str) -> Option<u64> {
         None
     }
+    /// The process adapter can bind sidecar claims to the generation of
+    /// the actual RPC response, even when the same actor claims again.
+    fn requires_claim_generation(&self, _repo_root: &Path) -> bool {
+        false
+    }
+
+    fn create_task_with_lease(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        title: &str,
+        intent: &str,
+        scope: &[String],
+    ) -> Result<(TaskHandle, Option<u64>)> {
+        let task =
+            self.create_and_claim_task_with_scope(repo_root, agent_id, title, intent, scope)?;
+        let generation = self.current_task_lease_generation(repo_root, &task.task_id);
+        Ok((task, generation))
+    }
+
+    fn bind_task_with_lease(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        intent: &str,
+    ) -> Result<(TaskHandle, Option<u64>)> {
+        let task = self.bind_existing_task(repo_root, agent_id, task_id, intent)?;
+        let generation = self.current_task_lease_generation(repo_root, &task.task_id);
+        Ok((task, generation))
+    }
+
     /// Record a content-bound Decapod living-spec review (`ARCHITECTURE.md`,
     /// `INTERFACES.md`, `OPERATIONS.md`, or `SECURITY.md`) via Decapod's
     /// canonical `plan_governance::review_spec` / `govern plan review-spec`
@@ -2384,7 +2416,70 @@ impl fmt::Debug for ProcessDecapodAdapter {
     }
 }
 
+// The 0.208.0 sidecar exposes custody on todo claim-status. Its expiry
+// is a Unix timestamp in seconds followed by Z.
+fn sidecar_claim_generation(
+    value: &serde_json::Value,
+    id: &str,
+    actor: &str,
+    now: i64,
+) -> Option<u64> {
+    let claim = value.get("claim_status")?;
+    let expires = claim["lease_expires_at"]
+        .as_str()?
+        .strip_suffix('Z')?
+        .parse::<i64>()
+        .ok()?;
+    if value["cmd"] != "todo.claim-status"
+        || value["status"] != "ok"
+        || value["source"] != "state"
+        || value["id"] != id
+        || actor.is_empty()
+        || claim["assigned_to"] != actor
+        || !matches!(claim["task_status"].as_str(), Some("open" | "in_progress"))
+        || !matches!(
+            claim["lease_authority"].as_str(),
+            Some("local_single_host" | "remote_cas_authoritative")
+        )
+        || expires <= now
+    {
+        return None;
+    }
+    claim["lease_generation"]
+        .as_u64()
+        .filter(|generation| *generation > 0)
+}
+
 impl ProcessDecapodAdapter {
+    fn confirmed_claim_generation(
+        &self,
+        root: &Path,
+        id: &str,
+        response: &serde_json::Value,
+    ) -> Result<Option<u64>> {
+        let live = self.current_task_lease_generation(root, id);
+        if self.requires_claim_generation(root) {
+            let outcome = &response["result"];
+            let claim = &outcome["result"];
+            if outcome["status"] != "ok"
+                || outcome["id"] != id
+                || claim["status"] != "ok"
+                || claim["mode"] != "exclusive"
+                || claim["assigned_to"] != self.agent_id
+                || claim["authority_granted"] != true
+                || live.is_none()
+                || claim["lease_generation"].as_u64() != live
+            {
+                return Err(TodoBindingError::BackendUnavailable {
+                    reason: "Decapod did not confirm the current exclusive claim generation".into(),
+                    operation_id: None,
+                }
+                .into());
+            }
+        }
+        Ok(live)
+    }
+
     pub fn new(agent_id: impl Into<String>) -> Self {
         let binary = std::env::var("DECAPOD_BIN")
             .map(PathBuf::from)
@@ -3091,6 +3186,18 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         intent: &str,
         path_scope: &[String],
     ) -> Result<TaskHandle> {
+        self.create_task_with_lease(repo_root, agent_id, title, intent, path_scope)
+            .map(|(task, _)| task)
+    }
+
+    fn create_task_with_lease(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        title: &str,
+        intent: &str,
+        path_scope: &[String],
+    ) -> Result<(TaskHandle, Option<u64>)> {
         validate_actor_principal(&self.agent_id, agent_id)?;
         let add_params = TodoAddParams {
             title: title.chars().take(120).collect(),
@@ -3136,12 +3243,16 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             ));
         }
 
-        Ok(TaskHandle {
-            task_id,
-            title: title.to_string(),
-            owner: self.agent_id.clone(),
-            status: "open".to_string(),
-        })
+        let generation = self.confirmed_claim_generation(repo_root, &task_id, &claim_resp)?;
+        Ok((
+            TaskHandle {
+                task_id,
+                title: title.to_string(),
+                owner: self.agent_id.clone(),
+                status: "open".to_string(),
+            },
+            generation,
+        ))
     }
 
     fn verify_existing_task(&self, repo_root: &Path, task_id: &str) -> Result<TaskHandle> {
@@ -3279,6 +3390,17 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         task_id: &str,
         intent: &str,
     ) -> Result<TaskHandle> {
+        self.bind_task_with_lease(repo_root, agent_id, task_id, intent)
+            .map(|(task, _)| task)
+    }
+
+    fn bind_task_with_lease(
+        &self,
+        repo_root: &Path,
+        agent_id: &str,
+        task_id: &str,
+        intent: &str,
+    ) -> Result<(TaskHandle, Option<u64>)> {
         validate_actor_principal(&self.agent_id, agent_id)?;
         let existing = self.verify_existing_task(repo_root, task_id)?;
         if is_closed_todo_status(&existing.status) {
@@ -3337,12 +3459,17 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             }
             .into());
         }
-        Ok(TaskHandle {
-            task_id: existing.task_id,
-            title: existing.title,
-            owner: self.agent_id.clone(),
-            status: existing.status,
-        })
+        let generation =
+            self.confirmed_claim_generation(repo_root, &existing.task_id, &claim_resp)?;
+        Ok((
+            TaskHandle {
+                task_id: existing.task_id,
+                title: existing.title,
+                owner: self.agent_id.clone(),
+                status: existing.status,
+            },
+            generation,
+        ))
     }
 
     fn ensure_isolated_worktree(
@@ -4275,7 +4402,30 @@ impl GovernanceKernel for ProcessDecapodAdapter {
         verify_cloud_decision_strict(self.cloud_verifier.as_ref(), decision, evidence)
     }
 
+    fn requires_claim_generation(&self, repo_root: &Path) -> bool {
+        state_runtime::effective_state_backend_for_project(repo_root) == StateBackendKind::Sidecar
+    }
+
     fn current_task_lease_generation(&self, repo_root: &Path, task_id: &str) -> Option<u64> {
+        if self.requires_claim_generation(repo_root) {
+            let output = self
+                .base_command(repo_root)
+                .args(["todo", "claim-status", "--id", task_id, "--format", "json"])
+                .stdin(Stdio::null())
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let value = serde_json::from_slice(&output.stdout).ok()?;
+            return sidecar_claim_generation(
+                &value,
+                task_id,
+                &self.agent_id,
+                Utc::now().timestamp(),
+            );
+        }
+        // Other backends retain their existing projection and authority.
         let out = self
             .base_command(repo_root)
             .args(["todo", "get", "--id", task_id, "--format", "json"])
@@ -8973,5 +9123,46 @@ fn detect_external_agent_handoff() -> ExternalAgentHandoff {
         bundled_decapod_available: true,
         global_decapod_on_path,
         guidance,
+    }
+}
+
+#[cfg(test)]
+mod process_claim_tests {
+    use super::sidecar_claim_generation;
+    use serde_json::json;
+
+    #[test]
+    fn claim_status_requires_current_exclusive_authority_for_the_selected_actor_and_task() {
+        let mut response = json!({
+            "cmd":"todo.claim-status", "status":"ok", "id":"task", "source":"state",
+            "claim_status":{
+                "assigned_to":"actor","task_status":"in_progress","lease_generation":2,
+                "lease_expires_at":"104Z","lease_authority":"remote_cas_authoritative"
+            }
+        });
+        let read = |value| sidecar_claim_generation(value, "task", "actor", 103);
+        assert_eq!(read(&response), Some(2));
+        response["claim_status"]["lease_authority"] = json!("local_single_host");
+        assert_eq!(read(&response), Some(2));
+        for (pointer, replacement) in [
+            ("/cmd", json!("todo.get")),
+            ("/source", json!("cache")),
+            ("/status", json!("not_found")),
+            ("/id", json!("different")),
+            ("/claim_status/assigned_to", json!("other")),
+            ("/claim_status/task_status", json!("done")),
+            ("/claim_status/lease_generation", json!(0)),
+            ("/claim_status/lease_generation", json!(null)),
+            (
+                "/claim_status/lease_authority",
+                json!("local_provisional_offline"),
+            ),
+            ("/claim_status/lease_expires_at", json!("103Z")),
+            ("/claim_status/lease_expires_at", json!("unknown")),
+        ] {
+            let mut changed = response.clone();
+            *changed.pointer_mut(pointer).unwrap() = replacement;
+            assert_eq!(read(&changed), None, "{pointer}");
+        }
     }
 }

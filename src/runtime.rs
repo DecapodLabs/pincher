@@ -622,6 +622,7 @@ impl PincherRuntime {
                 ))
             })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
 
         let normalized_action = action.trim().to_ascii_lowercase();
         if normalized_action.is_empty() {
@@ -1186,6 +1187,7 @@ impl PincherRuntime {
                 ))
             })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
 
         let normalized_action = match action.trim().to_ascii_lowercase().as_str() {
             "accept" | "accepted" => "accept",
@@ -1642,6 +1644,7 @@ impl PincherRuntime {
                 ))
             })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
 
         // Never stamp an assessment for a non-HEAD subject as "current" / Fresh.
         let mut event_freshness = HostFreshness::Fresh;
@@ -1807,6 +1810,7 @@ impl PincherRuntime {
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
 
         Self::check_not_handed_off(&detail)?;
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
 
         // Fail closed: an exhausted turn allowance requires explicit continuation
         // authorization via `continue_run_with_additional_turns` rather than an
@@ -2192,6 +2196,7 @@ impl PincherRuntime {
                 ))
             })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
         let clean_name = tool_name.trim().to_string();
         if !loop_state
             .revoked_tools
@@ -2248,6 +2253,7 @@ impl PincherRuntime {
                 ))
             })?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
         let live_lease_gen = detail
             .summary
             .todo_id
@@ -2426,6 +2432,7 @@ impl PincherRuntime {
         }
 
         Self::check_not_handed_off(&detail)?;
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
 
         // When resuming with an explicit follow-up message on a governed run, still enforce
         // context renewal / stale worktree HEAD rejection before delegating to send_message!
@@ -2796,6 +2803,7 @@ impl PincherRuntime {
             .into());
         }
 
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
         // Revalidate backend parity, task ownership / lease generation, worktree,
         // admitted boundary, and current revision BEFORE authorizing additional turns.
         if loop_state.request_mode != RequestMode::ReadOnly {
@@ -4091,12 +4099,12 @@ impl PincherRuntime {
             .next()
             .unwrap_or("Pincher governed run")
             .trim();
-        let task = if let Some(ref existing) = bound_existing_task {
+        let (task, claimed_generation) = if let Some(ref existing) = bound_existing_task {
             self.kernel
-                .bind_existing_task(&repo_root, &agent_id, &existing.task_id, &opts.intent)
+                .bind_task_with_lease(&repo_root, &agent_id, &existing.task_id, &opts.intent)
                 .map_err(map_todo_binding_err)?
         } else {
-            self.kernel.create_and_claim_task_with_scope(
+            self.kernel.create_task_with_lease(
                 &repo_root,
                 &agent_id,
                 fallback_title,
@@ -4111,9 +4119,8 @@ impl PincherRuntime {
         };
         detail.summary.todo_id = Some(task.task_id.clone());
         detail.summary.work_unit_id = Some(format!("wu_{}", task.task_id));
-        loop_state.bound_lease_generation = self
-            .kernel
-            .current_task_lease_generation(&repo_root, &task.task_id);
+        loop_state.bound_lease_generation = claimed_generation;
+        self.require_process_claim(&repo_root, &detail, &loop_state)?;
 
         // 4. Create isolated Decapod worktree branch (main/master is NEVER mutated!).
         let wt = self.kernel.ensure_isolated_worktree_with_scope(
@@ -4160,6 +4167,7 @@ impl PincherRuntime {
             }
         }
         if opts.plan_approved {
+            self.require_process_claim(&repo_root, &detail, &loop_state)?;
             self.kernel.approve_workbranch_plan(&wt.worktree_path)?;
         }
         detail.summary.worktree_path = Some(wt.worktree_path.to_string_lossy().to_string());
@@ -4618,6 +4626,7 @@ impl PincherRuntime {
                 if attempt > 1 {
                     meter.record_retry();
                 }
+                self.require_process_claim(repo_root, detail, loop_state)?;
                 writer.wait(Some((run_started, Box::new(meter.clone()))))?;
                 let response = tokio::select! {
                     biased;
@@ -4631,6 +4640,7 @@ impl PincherRuntime {
                     ) => result,
                 };
                 writer.execute()?;
+                self.require_process_claim(repo_root, detail, loop_state)?;
                 match response {
                     Ok(c) => {
                         loop_state.consecutive_provider_failures = 0;
@@ -6155,6 +6165,41 @@ impl PincherRuntime {
         policy
     }
 
+    // Reading historical observations must not acquire current authority.
+    // A process run cannot silently inherit a successor's claim, even when
+    // both clients use the same local principal.
+    fn require_process_claim(
+        &self,
+        root: &Path,
+        detail: &RunDetail,
+        state: &PersistedLoopState,
+    ) -> Result<()> {
+        if self.kernel.transport() != GovernanceTransport::ProcessCliRpc {
+            return Ok(());
+        }
+        let Some(task) = detail.summary.todo_id.as_deref() else {
+            return Ok(());
+        };
+        run_writer::check_claim(
+            state.bound_lease_generation,
+            self.kernel.requires_claim_generation(root),
+            || self.kernel.current_task_lease_generation(root, task),
+        )
+    }
+
+    pub(crate) fn with_publication_custody<T>(
+        &self,
+        root: &Path,
+        detail: &RunDetail,
+        publish: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let id = &detail.summary.run_id;
+        let _writer = self.acquire_writer(root, id)?;
+        let state = self.load_loop_state(root, id)?;
+        self.require_process_claim(root, detail, &state)?;
+        publish()
+    }
+
     fn is_live_lease_active(
         &self,
         repo_root: &Path,
@@ -6165,7 +6210,7 @@ impl PincherRuntime {
             return true;
         }
         let Some(bound_gen) = loop_state.bound_lease_generation else {
-            return true;
+            return !self.kernel.requires_claim_generation(repo_root);
         };
         let Some(tid) = detail.summary.todo_id.as_deref() else {
             return true;
@@ -7545,6 +7590,7 @@ impl PincherRuntime {
                 // Competing-session guard BEFORE validation (#28): if another
                 // session displaced this run's lease or bumped lease_generation,
                 // fail closed as `Uncertain` without running or claiming proof.
+                self.require_process_claim(repo_root, detail, loop_state)?;
                 if let Some(bound_gen) = loop_state.bound_lease_generation
                     && let Some(live_gen) = self
                         .kernel
@@ -7602,6 +7648,9 @@ impl PincherRuntime {
                     && outcome.validation.outcome_state != AutonomousOutcomeState::ExternalBlocked
                     && let Some(recoverable_code) =
                         detect_recoverable_blocker(&outcome.validation.failures)
+                    && self
+                        .require_process_claim(repo_root, detail, loop_state)
+                        .is_ok()
                     && let Ok(rec) = self.kernel.recover_ordinary_blocker(
                         repo_root,
                         &canonical_wt,
@@ -7614,11 +7663,13 @@ impl PincherRuntime {
                     if matches!(
                         rec.action_taken.as_str(),
                         "todo.renew_lease" | "workspace.reattach"
-                    ) {
+                    ) && !self.kernel.requires_claim_generation(repo_root)
+                    {
                         loop_state.bound_lease_generation = self
                             .kernel
                             .current_task_lease_generation(repo_root, &task_id);
                     }
+                    self.require_process_claim(repo_root, detail, loop_state)?;
                     let _ = self.kernel.record_action_effect(
                         repo_root,
                         &task_id,
@@ -7638,6 +7689,7 @@ impl PincherRuntime {
                     )?;
                 }
 
+                self.require_process_claim(repo_root, detail, loop_state)?;
                 // Independent canonical readback & freshness check BEFORE
                 // admitting completion (#28): rejects stale/replayed results,
                 // moved HEAD, dirty tree, base drift, or competing-session race!
