@@ -7,6 +7,8 @@
 //! - Enforces canonical repository allowlist when `--allowed-repo` is supplied.
 //! - NEVER returns API keys or bearer tokens in any response or error payload.
 
+mod publication;
+
 use crate::governed_run::{CrossRepoPrecondition, ResourceBudgetCap};
 use crate::host_contract::{
     ComparisonContext, CompositionTargetBinding, DispatchReceipt, DispatchTargetIdentity,
@@ -60,6 +62,7 @@ use tokio_stream::wrappers::BroadcastStream;
 
 #[derive(Clone)]
 pub struct ServerState {
+    publication: Arc<tokio::sync::Mutex<()>>,
     runtime: PincherRuntime,
     live_provider: Option<Arc<OpenAiCompatibleProvider>>,
     auth_token: SecretString,
@@ -80,6 +83,7 @@ impl ServerState {
             .map(|p| fs::canonicalize(&p).unwrap_or(p))
             .collect();
         Self {
+            publication: Arc::new(tokio::sync::Mutex::new(())),
             runtime,
             live_provider,
             auth_token,
@@ -613,6 +617,7 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/v1/explain", post(handle_explain))
         .route("/v1/runs/{run_id}/decisions", post(handle_decision))
         .route("/v1/runs/{run_id}/handoff", post(handle_handoff))
+        .route("/v1/runs/{run_id}/publication", post(publication::handle))
         .route("/v1/runs/{run_id}/pause", post(handle_pause))
         .route("/v1/runs/{run_id}/message", post(handle_message))
         .route("/v1/runs/{run_id}/cancel", post(handle_cancel))

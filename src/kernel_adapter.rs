@@ -486,6 +486,11 @@ fn extract_operation_id_from_text(text: &str) -> Option<String> {
 
 /// Core governance kernel interface consumed by Pincher's autonomous runtime.
 pub trait GovernanceKernel: Send + Sync {
+    /// Invoke the controller with the existing actor and session, never caller-supplied proof.
+    fn publish_reviewed_workspace(&self, _root: &Path) -> Result<serde_json::Value> {
+        Err(anyhow!("workspace publication unavailable"))
+    }
+
     fn transport(&self) -> GovernanceTransport;
     fn kernel_version(&self) -> String;
     fn evaluate_prompt(&self, prompt: &str) -> Result<PromptAdmission>;
@@ -1139,6 +1144,10 @@ impl NativeDecapodAdapter {
 }
 
 impl GovernanceKernel for NativeDecapodAdapter {
+    fn publish_reviewed_workspace(&self, root: &Path) -> Result<serde_json::Value> {
+        self.execute_rpc(root, "workspace.publish", serde_json::json!({}))
+    }
+
     fn transport(&self) -> GovernanceTransport {
         GovernanceTransport::NativeLibrary
     }
@@ -2853,6 +2862,19 @@ impl ProcessDecapodAdapter {
 }
 
 impl GovernanceKernel for ProcessDecapodAdapter {
+    fn publish_reviewed_workspace(&self, root: &Path) -> Result<serde_json::Value> {
+        self.call_rpc_typed(
+            root,
+            "workspace.publish",
+            &decapod_kernel::core::rpc::WorkspacePublishParams {
+                title: None,
+                description: None,
+                snapshot_resume: None,
+                provider_artifacts: None,
+            },
+        )
+    }
+
     fn transport(&self) -> GovernanceTransport {
         GovernanceTransport::ProcessCliRpc
     }
