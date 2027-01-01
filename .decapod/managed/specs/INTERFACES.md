@@ -113,6 +113,10 @@ Authenticated `POST /v1/runs/{run_id}/publication` accepts only `repo`, `action`
 
 `src/runtime.rs` returns a conflict through `src/server.rs` when a mutation overlaps another writer. HTTP 409 `RUN_BUSY` leaves the correction unsent. Keep its body and idempotency key. After `POST /v1/runs/{run_id}/pause`, wait for `Interrupted` on this run before sending `message` again. A successful correction continues the run. `RUN_INTERRUPT_PENDING` indicates cooperative interruption during an effect. `RUN_INTERRUPTED` rejects a superseded completion. `RUN_JOURNAL_CONFLICT` requires reconciliation before new writes. Both a new message and resume with a follow-up reject a retired run with HTTP 409 `RUN_HANDED_OFF` before context renewal or inference. An already accepted receipt remains replayable without new effects.
 
+## Existing task recovery
+
+A new `POST /v1/intents` may select the original `todo_id` with a fresh model binding. The native adapter resolves the elected local sidecar without requiring `.decapod/data/decapod.db`. An absent task returns `TODO_NOT_FOUND`. A foreign assignment returns `TODO_ALREADY_CLAIMED`. An unavailable or unconfirmed claim blocks continued work.
+
 <!-- decapod:declared-capabilities:start -->
 <!-- decapod:declared-capabilities:end -->
 
@@ -128,7 +132,7 @@ Authenticated `POST /v1/runs/{run_id}/publication` accepts only `repo`, `action`
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `751f0c10eb15329926885dd5c837c22c0bec824b2bdb778060600dd44b1b7a80`
+- Repository signal fingerprint: `ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

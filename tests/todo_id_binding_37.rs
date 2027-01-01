@@ -778,3 +778,67 @@ fn urlencoding_minimal(input: &str) -> String {
     }
     out
 }
+
+#[test]
+fn native_successor_reuses_a_local_sidecar_task_without_initializing_legacy_storage() {
+    let sandbox = TempDir::new().unwrap();
+    let root = sandbox.path().join("project");
+    fs::create_dir_all(root.join(".decapod/data")).unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            Command::new("git")
+                .current_dir(&root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.name", "Pincher Test"]);
+    git(&["config", "user.email", "pincher-test@example.com"]);
+    fs::write(
+        root.join(".decapod/config.toml"),
+        "schema_version = \"1.0.0\"\n[repo]\nbackend = \"local\"\n[state]\nbackend = \"sidecar\"\n",
+    )
+    .unwrap();
+    git(&["add", ".decapod/config.toml"]);
+    git(&["commit", "-m", "Local sidecar project"]);
+    let target = decapod_kernel::core::state_runtime::resolve_target_for_project(&root).unwrap();
+    let legacy = root.join(".decapod/data/decapod.db");
+    let actor = "pincher-successor";
+    let adapter = NativeDecapodAdapter::new(actor);
+
+    let missing = adapter
+        .verify_existing_task(&root, "feat_01m9absent00001")
+        .unwrap_err();
+    assert!(matches!(
+        missing.downcast_ref::<TodoBindingError>(),
+        Some(TodoBindingError::NotFound { .. })
+    ));
+    assert!(!target.local_state_dir.exists());
+    assert!(!legacy.exists());
+
+    let task_id = add_local_todo(&root, "Complete original work");
+    assert!(target.local_state_dir.is_dir());
+    let first = adapter
+        .bind_existing_task(&root, actor, &task_id, "Inspect project")
+        .unwrap();
+    assert_eq!(first.task_id, task_id);
+    let replacement = NativeDecapodAdapter::new(actor);
+    let rebound = replacement
+        .bind_existing_task(&root, actor, &task_id, "Continue after correction")
+        .unwrap();
+    assert_eq!(rebound.task_id, task_id);
+    assert_eq!(rebound.owner, actor);
+    let other = NativeDecapodAdapter::new("unrelated-agent");
+    let denied = other
+        .bind_existing_task(&root, "unrelated-agent", &task_id, "Continue")
+        .unwrap_err();
+    assert!(matches!(
+        denied.downcast_ref::<TodoBindingError>(),
+        Some(TodoBindingError::AlreadyClaimed { .. })
+    ));
+    assert_eq!(list_local_todo_ids(&root), vec![task_id]);
+    assert!(!legacy.exists());
+}

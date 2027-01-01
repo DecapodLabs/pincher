@@ -111,6 +111,10 @@ Independent non-native harnesses consume the exact same Decapod process CLI/RPC 
 
 `src/runtime/run_writer.rs` tracks one writer per canonical repository and run journal. The owner holds a nonblocking file lock across admission, effects, metering and persistence. The registry coordinates brief phase changes across runtime clones. Only a worker waiting for inference or initial dispatch may transfer a saved checkpoint to an interrupting caller. The successor owns the pending meter and replaces the signal. The revoked worker cannot append or remove the successor’s lock. A worker executing an effect retains ownership until its final checkpoint.
 
+## Existing task recovery
+
+`NativeDecapodAdapter::verify_existing_task` asks the embedded kernel for the effective storage backend after confirming repository parity. It opens an existing, resolved Memoria sidecar or checks the existing legacy database before delegating to `todo::get_task`. This prevents a lookup from lazily initializing a missing task store. `bind_existing_task` requires an affirmative exclusive claim for the same principal.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -142,7 +146,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `751f0c10eb15329926885dd5c837c22c0bec824b2bdb778060600dd44b1b7a80`
+- Repository signal fingerprint: `ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

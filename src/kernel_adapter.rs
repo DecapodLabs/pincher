@@ -60,6 +60,9 @@ use decapod_kernel::{
             TodoClaimParams, WorkspaceEnsureParams, WorkspaceStatusParams,
         },
         scaffold::{DiagramStyle, ScaffoldOptions, scaffold_project_entrypoints},
+        sidecar_state::SidecarStateRepo,
+        state_backend::StateBackendKind,
+        state_runtime,
         store::{Store, StoreKind},
         todo::{self, ClaimMode, TodoCommand},
         trajectory,
@@ -1344,7 +1347,33 @@ impl GovernanceKernel for NativeDecapodAdapter {
             return Err(TodoBindingError::BackendMismatch { code, reason }.into());
         }
         let store_root = repo_root.join(".decapod").join("data");
-        if !store_root.join("decapod.db").is_file() {
+        // A task lookup must not initialize storage. Decapod's todo.get
+        // lazily opens the elected store, so check that store first.
+        let initialized = match state_runtime::effective_state_backend_for_project(repo_root) {
+            StateBackendKind::Sqlite => todo::todo_db_path(&store_root).is_file(),
+            StateBackendKind::Sidecar => {
+                let unavailable = |_| TodoBindingError::BackendUnavailable {
+                    reason: "Cannot open the repository’s existing Decapod state sidecar".into(),
+                    operation_id: None,
+                };
+                let target =
+                    state_runtime::resolve_target_for_project(repo_root).map_err(unavailable)?;
+                if target.local_state_dir.exists() {
+                    SidecarStateRepo::open(&target.local_state_dir).map_err(unavailable)?;
+                    true
+                } else {
+                    false
+                }
+            }
+            StateBackendKind::Cloud => {
+                return Err(TodoBindingError::BackendMismatch {
+                    code: "BACKEND_CONFIGURATION_MISMATCH".into(),
+                    reason: "The selected repository requires its hosted Decapod backend".into(),
+                }
+                .into());
+            }
+        };
+        if !initialized {
             return Err(TodoBindingError::NotFound {
                 todo_id: valid_id.clone(),
                 reason: format!(
@@ -1395,7 +1424,7 @@ impl GovernanceKernel for NativeDecapodAdapter {
             .into());
         }
         let store_root = repo_root.join(".decapod").join("data");
-        todo::claim_task_with_lease(
+        let claim = todo::claim_task_with_lease(
             &store_root,
             &existing.task_id,
             agent_id,
@@ -1420,6 +1449,21 @@ impl GovernanceKernel for NativeDecapodAdapter {
                 anyhow!("native todo.claim failed for `{}`: {msg}", existing.task_id)
             }
         })?;
+
+        // A claim can report a denied or provisional result without
+        // returning a transport error. Only the kernel can grant custody.
+        let result = &claim["result"];
+        if claim["status"] != "ok"
+            || result["status"] != "ok"
+            || result["assigned_to"] != agent_id
+            || result["authority_granted"] != true
+        {
+            return Err(TodoBindingError::BackendUnavailable {
+                reason: "Decapod did not confirm exclusive custody for the selected task".into(),
+                operation_id: None,
+            }
+            .into());
+        }
 
         Ok(TaskHandle {
             task_id: existing.task_id,

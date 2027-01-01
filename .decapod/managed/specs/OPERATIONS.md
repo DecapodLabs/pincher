@@ -43,6 +43,10 @@ Review and request a pull request only for the exact run and target. A later bas
 
 Submit pause or cancel to the serving runtime that owns the run. Another process contending for its file lock receives `RUN_BUSY`. Closing the owner releases the lock, even if the empty lock file remains. Keep the file in place. If Pincher reports `RUN_JOURNAL_CONFLICT`, preserve the saved events and both snapshots for review. Do not force an automatic replay of uncertain effects.
 
+## Existing task recovery
+
+For a native `TODO_NOT_FOUND`, confirm the selected repository, task identifier and elected state backend. A local sidecar can be healthy with no `decapod.db`. Do not create a fallback database or a duplicate task to continue a stopped run.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -72,7 +76,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `751f0c10eb15329926885dd5c837c22c0bec824b2bdb778060600dd44b1b7a80`
+- Repository signal fingerprint: `ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

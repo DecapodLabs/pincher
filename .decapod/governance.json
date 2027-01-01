@@ -181,6 +181,11 @@
       "statement": "One writer per run owns event allocation and persistence from admission through the final checkpoint. An overlapping correction cannot cause a second inference, and an operator can interrupt a waiting provider and continue the same run.",
       "falsifier": "Two live writers emit the same sequence, a rejected correction changes history, a cancelled provider can append after handoff, or the correction creates new custody.",
       "status": "open"
+    },
+    "native-sidecar-custody": {
+      "statement": "A native successor can verify and rebind the same open task when Decapod elects an initialized local Memoria sidecar. Missing stores, missing tasks, foreign owners and hosted mismatches cannot silently create or select a new task or local database.",
+      "falsifier": "A live sidecar task returns TODO_NOT_FOUND solely because decapod.db is absent, lookup initializes storage, a different task is bound or a conflicting owner is accepted.",
+      "status": "open"
     }
   },
   "checkpoints": [
@@ -200,6 +205,14 @@
       "proof_refs": [
         "src/runtime/run_writer.rs",
         "tests/runtime_mvp.rs"
+      ]
+    },
+    {
+      "id": "native-sidecar-custody",
+      "summary": "Recover the original task for a successor in an existing local Decapod sidecar and confirm its exclusive claim",
+      "input_digest": "sha256:c45fd4fdb04cb5f6fea4ab070ccdecd4d2dbf032e4efa60a573937cae10a7a60",
+      "proof_refs": [
+        "tests/todo_id_binding_37.rs"
       ]
     }
   ],
@@ -234,64 +247,64 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Prevent concurrent access to one run from replacing the active provider control or forking event and snapshot sequences. Allow verified pause, correction and continuation on the same custody. Retain idempotent replay and publish the supported patch through the existing workflow.",
+      "intent": "Prevent overlapping corrections or interruption from forking event and snapshot sequences. Allow confirmed pause, same-task correction and follow-up. Resolve a replacement executor’s existing open task using the elected local Decapod backend, preserving foreign claims, hosted boundaries and prior state. Keep the release on the normal patch path.",
       "phases": [],
       "proof_hooks": [
         "decapod validate",
-        "Overlapping run actions, interruption and correction replay tests"
+        "Authenticated busy, interruption, handoff, same-key replay, sidecar task recovery and owner rejection regressions"
       ],
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed run admission, worker interruption, failed dispatches and custody-preserving correction against the host routes, event store and runtime ownership tests. Existing proof and publication boundaries remain unchanged.",
-          "reviewed_code_fingerprint": "4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b",
-          "reviewed_diff_fingerprint": "9984b564efdea2869744c95ddab3eb8219f6407a4380e7e01cfe7502c8378b5c",
-          "spec_material_hash": "7bf61ba87a26a85a66e54418b67e29ddc7dcd3e4047a82f5074a7999c38f1de7"
+          "reason": "Reviewed native task lookup and rebind against the Decapod 0.208.0 state resolver and claim response. Preserve the selected local store, hosted parity and original task identity. Require an affirmative claim before custody.",
+          "reviewed_code_fingerprint": "ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854",
+          "reviewed_diff_fingerprint": "36bb765a64c92de77572eb5263554eacfc6a78362e03b00c4e9c759b0041bd83",
+          "spec_material_hash": "a3fb25533744cde8ba42a304509d7fca93756eba45a12469a6b37af8ad69a5f7"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "An explicit message and the optional resume message must both respect the existing terminal handoff. Preserve the writer across context renewal and keep the previously accepted dispatch receipt available.",
-          "reviewed_code_fingerprint": "751f0c10eb15329926885dd5c837c22c0bec824b2bdb778060600dd44b1b7a80",
-          "reviewed_diff_fingerprint": "589ca03d97970f042a8e7ae3bd8554c31e4cfc58c23f6abc9783d97d314c21af",
-          "spec_material_hash": "eda6cc05375cd98ad0f0077e2d9a4a4be9f32ba94fc34f42ae5ee01f15eea678"
+          "reason": "Reviewed native task lookup and rebind against the Decapod 0.208.0 state resolver and claim response. Preserve the selected local store, hosted parity and original task identity. Require an affirmative claim before custody.",
+          "reviewed_code_fingerprint": "ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854",
+          "reviewed_diff_fingerprint": "36bb765a64c92de77572eb5263554eacfc6a78362e03b00c4e9c759b0041bd83",
+          "spec_material_hash": "17297f123ffdc3e4eeb6408c081080866eacef103f63ecf3efbd7b5e48508272"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed run admission, worker interruption, failed dispatches and custody-preserving correction against the host routes, event store and runtime ownership tests. Existing proof and publication boundaries remain unchanged.",
-          "reviewed_code_fingerprint": "4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b",
-          "reviewed_diff_fingerprint": "9984b564efdea2869744c95ddab3eb8219f6407a4380e7e01cfe7502c8378b5c",
-          "spec_material_hash": "9cdabd1dd83d97d1f312e11eb1eab014d68bfb51c7d026d57e73fc5bd32b600c"
+          "reason": "Reviewed native task lookup and rebind against the Decapod 0.208.0 state resolver and claim response. Preserve the selected local store, hosted parity and original task identity. Require an affirmative claim before custody.",
+          "reviewed_code_fingerprint": "ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854",
+          "reviewed_diff_fingerprint": "36bb765a64c92de77572eb5263554eacfc6a78362e03b00c4e9c759b0041bd83",
+          "spec_material_hash": "2ef59cd40f65fefdc1f5f5cca5c697dddf2da591aa8e8c5ebed9e33708149d9b"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed run admission, worker interruption, failed dispatches and custody-preserving correction against the host routes, event store and runtime ownership tests. Existing proof and publication boundaries remain unchanged.",
-          "reviewed_code_fingerprint": "4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b",
-          "reviewed_diff_fingerprint": "9984b564efdea2869744c95ddab3eb8219f6407a4380e7e01cfe7502c8378b5c",
-          "spec_material_hash": "778dde8112e5e2f0647526040845acad3685586fc70eb35086d3cc79e43d6f1e"
+          "reason": "Reviewed native task lookup and rebind against the Decapod 0.208.0 state resolver and claim response. Preserve the selected local store, hosted parity and original task identity. Require an affirmative claim before custody.",
+          "reviewed_code_fingerprint": "ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854",
+          "reviewed_diff_fingerprint": "36bb765a64c92de77572eb5263554eacfc6a78362e03b00c4e9c759b0041bd83",
+          "spec_material_hash": "1d6eaea41b97793f573e73f2fef22a1441652c2ed3c3c2ef35b9936fbe91cdba"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [
-        "Stop if interruption would silently replay an uncertain effect, recast an observed response as authoritative or require changing publication authority."
+        "Stop if a replacement requires inventing custody, reinitializing storage, replaying an uncertain effect or changing publication authority."
       ],
-      "title": "Preserve single ownership during corrections and interruption",
+      "title": "Keep one run writer and recover original task custody across replacement",
       "todo_ids": [
         "code_01mb8re186b0r6eh"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798813235Z"
+      "updated_at": "1798813464Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:3987aa2fbabec6c6faa691a76ee94c6773a2d833734e6c64dfa489baaf3cf227",
+      "artifact_hash": "sha256:ef4de71041054f98cd6e5d3ae6269fd2de655b27ad21657085742f89efff4fa7",
       "checks": [
         {
           "name": "first-attempt",
@@ -345,10 +358,24 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 6
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:7",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 7
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:8",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 8
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 6,
+        "next_sequence": 8,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -418,6 +445,39 @@
                 ],
                 "sequence": 6,
                 "validation_findings": []
+              },
+              {
+                "action": "planning",
+                "custody_event_id": "event:7",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "src/runtime.rs",
+                  "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 7,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
+                "custody_event_id": "event:8",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "CHANGELOG.md",
+                  "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 8,
+                "validation_findings": []
               }
             ]
           }
@@ -426,22 +486,27 @@
       "declared_commands": [
         "decapod validate --format json",
         "git diff --cached --check",
+        "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
         "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs"
       ],
       "destination": "pull request",
       "evidence": [
         "A message can load its own persisted loop before execution unconditionally replaces the existing cancellation entry. Both owners then allocate the same event sequences and temporary snapshot names. Protect mutation admission and final persistence, with interruption responsive and reads independent.",
         "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation.",
+        "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
+        "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required.",
         "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate."
       ],
       "inspected_files": [
         ".github/release.toml",
         "src/host_contract.rs",
+        "src/kernel_adapter.rs",
         "src/runtime.rs",
         "src/server.rs",
         "tests/authority_parity.rs",
         "tests/decision_recovery.rs",
-        "tests/runtime_mvp.rs"
+        "tests/runtime_mvp.rs",
+        "tests/todo_id_binding_37.rs"
       ],
       "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
       "modified_files": [
@@ -449,9 +514,11 @@
         "CHANGELOG.md",
         "Cargo.lock",
         "Cargo.toml",
+        "src/kernel_adapter.rs",
         "src/runtime.rs",
         "src/runtime/run_writer.rs",
-        "tests/runtime_mvp.rs"
+        "tests/runtime_mvp.rs",
+        "tests/todo_id_binding_37.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"

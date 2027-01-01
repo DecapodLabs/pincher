@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - *(runtime)* Prevent overlapping corrections from forking run history. Pause a pending inference and continue on the same task and worktree after interruption is confirmed.
+- *(runtime)* Keep retired runs closed to follow-ups and let a replacement reuse the original task in a local Decapod sidecar.
 
 ## [0.7.3](https://github.com/DecapodLabs/pincher/compare/v0.7.2...v0.7.3) - 2027-01-01
 
