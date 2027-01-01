@@ -219,6 +219,14 @@
       "proof_refs": [
         "src/kernel_adapter.rs"
       ]
+    },
+    {
+      "id": "inventory-075",
+      "summary": "Review the lock and manifest inventory for 0.7.5 and keep its publication test within the existing proof environment",
+      "input_digest": "sha256:cf40b72f00240ea4a8d9c93b1e5dccdabb0a37f5e687ef29db0def561c19959d",
+      "proof_refs": [
+        "src/kernel_adapter.rs"
+      ]
     }
   ],
   "intents": {
@@ -263,32 +271,32 @@
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "ProcessDecapodAdapter in src/kernel_adapter.rs obtains the active core section through the same controller, actor, session and reviewed directory used for workspace.publish. Keep the call inside publication custody. Context resolution and validation alone do not establish core awareness.",
-          "reviewed_code_fingerprint": "5eb114f7a3598336fc31b9ff4ffaa5281eb79bb955ff6ddf19fb9baa68ab468b",
-          "reviewed_diff_fingerprint": "ebf2503599d4a38c9c677eb86ad23495f79b535d4d5e28cb78b2cf0ffd762b68",
+          "reviewed_code_fingerprint": "201a5af056986c2782c5d9e5ca3b5a01c09eff324aad8701bdd4c2e9bc16b113",
+          "reviewed_diff_fingerprint": "24defe470de55f1e608d9c9324114e4e05ab0c88a8f71058a1bde72d637f2659",
           "spec_material_hash": "ddbb7edab769081cdede90fef60d314a009fcd7844ead8420814097be9ff887d"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Before sending workspace.publish on the process transport, request constitution.get with the active orientation ID and resolved content. Require a successful reply for that section with a nonempty document. A failed lookup ends that attempt before the publish RPC.",
-          "reviewed_code_fingerprint": "5eb114f7a3598336fc31b9ff4ffaa5281eb79bb955ff6ddf19fb9baa68ab468b",
-          "reviewed_diff_fingerprint": "ebf2503599d4a38c9c677eb86ad23495f79b535d4d5e28cb78b2cf0ffd762b68",
+          "reviewed_code_fingerprint": "201a5af056986c2782c5d9e5ca3b5a01c09eff324aad8701bdd4c2e9bc16b113",
+          "reviewed_diff_fingerprint": "24defe470de55f1e608d9c9324114e4e05ab0c88a8f71058a1bde72d637f2659",
           "spec_material_hash": "5ab22d7a505cfd15f51b73a3629e43a8f71bcb65789df993392b1ad042e63142"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "On an unconfirmed Studio publication check the exact GitHub branch and PR before retry. A constitutional_awareness_required trace can follow successful validation on older hosts. Upgrade the host and recheck the candidate, claim and target in Studio.",
-          "reviewed_code_fingerprint": "5eb114f7a3598336fc31b9ff4ffaa5281eb79bb955ff6ddf19fb9baa68ab468b",
-          "reviewed_diff_fingerprint": "ebf2503599d4a38c9c677eb86ad23495f79b535d4d5e28cb78b2cf0ffd762b68",
+          "reviewed_code_fingerprint": "201a5af056986c2782c5d9e5ca3b5a01c09eff324aad8701bdd4c2e9bc16b113",
+          "reviewed_diff_fingerprint": "24defe470de55f1e608d9c9324114e4e05ab0c88a8f71058a1bde72d637f2659",
           "spec_material_hash": "3447914fc4d729a6e8f4fccd301dcc683ddb8502df59ecc97cb964c529bc2288"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Only Decapod may record constitutional awareness. Do not copy awareness markers, pass controller secrets to an executor, or grant publication based on the orientation response. The original controller still enforces session, validation, review and forge gates.",
-          "reviewed_code_fingerprint": "5eb114f7a3598336fc31b9ff4ffaa5281eb79bb955ff6ddf19fb9baa68ab468b",
-          "reviewed_diff_fingerprint": "ebf2503599d4a38c9c677eb86ad23495f79b535d4d5e28cb78b2cf0ffd762b68",
+          "reviewed_code_fingerprint": "201a5af056986c2782c5d9e5ca3b5a01c09eff324aad8701bdd4c2e9bc16b113",
+          "reviewed_diff_fingerprint": "24defe470de55f1e608d9c9324114e4e05ab0c88a8f71058a1bde72d637f2659",
           "spec_material_hash": "fece6894216ace1036d16bf73010529258ec72b30307f79bfd3da83c0485ab6a"
         }
       ],
@@ -300,13 +308,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798837851Z"
+      "updated_at": "1798837988Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:9568cf860bb068e1b8a7a8650bb9956c9936eb6330a0bc7eb28c8e26e0d1dcec",
+      "artifact_hash": "sha256:25cd833503bc57b5cc8be69bf7bdcf0b1e21bb7d50b93364196cb7e9f5cf1919",
       "checks": [
         {
           "name": "5.6.1 publication constitutional_awareness_required",
@@ -314,6 +322,14 @@
         },
         {
           "name": "active core/DECAPOD reply",
+          "status": "passed"
+        },
+        {
+          "name": "required profile source inventory",
+          "status": "failed"
+        },
+        {
+          "name": "version only Cargo.toml and Cargo.lock changes",
           "status": "passed"
         }
       ],
@@ -338,10 +354,17 @@
             "intent_id": "intent:change_01MB9H88KEN7FX003Y74B96VQR",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MB9H88PEZC29K08Q8HET332D",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MB9H88KEN7FX003Y74B96VQR",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB9H88PEZC29K08Q8HET332D": {
@@ -370,24 +393,48 @@
                 ],
                 "sequence": 4,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "decapod validate",
+                "custody_event_id": "event:5",
+                "observations": [
+                  ".github/workflows/decapod-validate.yml",
+                  ".decapod/config.toml",
+                  "src/kernel_adapter.rs",
+                  "Reviewed declaration after Cargo package update. The three workflow sources, adapters, proof obligations, compiler, lockfile dependencies, commands and execution profiles remain unchanged. The new test uses shell builtins to run with the reviewed toolchain."
+                ],
+                "proof_refs": [
+                  "required profile source inventory",
+                  "version only Cargo.toml and Cargo.lock changes"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
               }
             ]
           }
         }
       },
       "declared_commands": [
-        "decapod rpc --op specs.refresh"
+        "decapod rpc --op specs.refresh",
+        "decapod validate"
       ],
       "destination": "pull request",
       "evidence": [
+        "Reviewed declaration after Cargo package update. The three workflow sources, adapters, proof obligations, compiler, lockfile dependencies, commands and execution profiles remain unchanged. The new test uses shell builtins to run with the reviewed toolchain.",
         "Studio #155 trace reaches the publication RPC after successful context resolution and validation but without core orientation. Resolve the active core in the same process workspace and refuse an unusable reply before any publish request. Test both order and refusal."
       ],
       "inspected_files": [
+        ".github/workflows/decapod-validate.yml",
         "src/kernel_adapter.rs",
         "src/server/publication.rs"
       ],
       "intent_id": "intent:change_01MB9H88KEN7FX003Y74B96VQR",
       "modified_files": [
+        ".decapod/config.toml",
         "Cargo.lock",
         "Cargo.toml",
         "src/kernel_adapter.rs"

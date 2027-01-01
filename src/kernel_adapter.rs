@@ -9206,19 +9206,22 @@ mod publication_orientation_tests {
         let caps = json!({"version":"0.208.0","capabilities":capabilities});
         let script = r#"#!/bin/sh
 set -eu
+reply() {
+    IFS= read -r line < "$1" || test -n "$line"
+    printf '%s\n' "$line"
+}
 if test "$1" = capabilities; then
-    cd "$(dirname "$0")"
-    cat capabilities
+    reply "${0%/*}/capabilities"
     exit
 fi
 test "$DECAPOD_AGENT_ID" = reviewer
-test "$PWD" -ef "$(dirname "$0")"
+test "$PWD" -ef "${0%/*}"
 test "$1" = rpc
 test "$2" = --stdin
-request=$(cat)
-echo "$request" >> calls
+IFS= read -r request || test -n "$request"
+printf '%s\n' "$request" >> calls
 case "$request" in
-    *constitution.get*) cat orientation ;;
+    *constitution.get*) reply orientation ;;
     *workspace.publish*) echo '{"success":true,"result":{"published":true}}' ;;
     *) exit 2 ;;
 esac
