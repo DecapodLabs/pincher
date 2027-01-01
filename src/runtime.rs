@@ -334,6 +334,9 @@ struct PersistedLoopState {
     base_branch: String,
     next_seq: u64,
     max_turns: usize,
+    /// Cumulative completed provider turns consumed against `max_turns` (#100).
+    #[serde(default)]
+    turns_consumed: usize,
     run_project_tests: bool,
     #[serde(default)]
     request_mode: RequestMode,
@@ -421,6 +424,26 @@ struct PersistedLoopState {
 
 struct ActiveRunControl {
     cancelled: Arc<AtomicBool>,
+}
+
+/// Internal marker error indicating final checkpoint or turn-limit persistence failed.
+/// Must never be masked as a usable turn-limit handoff or swallowed into `Ok(RunDetail)` (#100).
+#[derive(Debug, Clone)]
+struct CheckpointPersistenceError(String);
+
+impl std::fmt::Display for CheckpointPersistenceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CheckpointPersistenceError {}
+
+struct TurnLimitSummary {
+    message: String,
+    last_confirmed_change: String,
+    remaining_obligations: Vec<String>,
+    allowed_next_step: String,
 }
 
 /// Core runtime engine orchestrating governed multi-turn agent runs.
@@ -1825,7 +1848,21 @@ impl PincherRuntime {
             .ok_or_else(|| anyhow!("run `{run_id}` not found"))?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
 
-        // Never silently escalate a read_only run into governed_change unless
+        // Fail closed: an exhausted turn allowance requires explicit continuation
+        // authorization via `continue_run_with_additional_turns` rather than an
+        // implicit budget refresh (#100).
+        if detail.summary.disposition.as_deref() == Some("turn_limit_reached")
+            && loop_state.turns_consumed >= loop_state.max_turns
+        {
+            return Err(RuntimeActionError::conflict(
+                "TURN_LIMIT_EXHAUSTED",
+                format!(
+                    "run `{run_id}` reached its authorized turn allowance ({}/{}); authorize additional turns before continuing",
+                    loop_state.turns_consumed, loop_state.max_turns
+                ),
+            )
+            .into());
+        }
         // the caller explicitly requested governed_change AND Decapod custody exists,
         // and never allow governed_change mutations while a read-only comparison is active.
         if let Some(mode) = request_mode {
@@ -2306,6 +2343,21 @@ impl PincherRuntime {
             .into());
         }
 
+        // Fail closed: restarting with the same exhausted turn allowance must NOT
+        // grant a fresh budget, trigger an implicit retry, or repeat edits (#100).
+        if detail.summary.disposition.as_deref() == Some("turn_limit_reached")
+            && loop_state.turns_consumed >= loop_state.max_turns
+        {
+            return Err(RuntimeActionError::conflict(
+                "TURN_LIMIT_EXHAUSTED",
+                format!(
+                    "run `{run_id}` reached its authorized turn allowance ({}/{}); authorize additional turns via continue_run_with_additional_turns before resuming",
+                    loop_state.turns_consumed, loop_state.max_turns
+                ),
+            )
+            .into());
+        }
+
         // When resuming with an explicit follow-up message on a governed run, still enforce
         // context renewal / stale worktree HEAD rejection before delegating to send_message!
         if let Some(msg) = optional_message {
@@ -2587,6 +2639,239 @@ impl PincherRuntime {
         )?;
         let resume_payload = serde_json::json!({
             "trigger": "resume",
+            "worktree_path": detail.summary.worktree_path,
+            "branch": detail.summary.branch,
+            "request_mode": loop_state.request_mode.as_str(),
+        });
+        self.emit(
+            &repo_root,
+            &mut detail,
+            &mut loop_state,
+            event_types::RUN_RESUMED,
+            HostSourceType::Decapod,
+            HostFreshness::Fresh,
+            resume_payload,
+        )?;
+        self.persist_state(&repo_root, &detail, &loop_state)?;
+
+        self.execute_turns(&repo_root, detail, loop_state).await
+    }
+
+    /// Authorize additional turn allowance for a run that stopped at
+    /// `turn_limit_reached`, revalidating custody ownership and current
+    /// worktree/base revisions before continuing only the unfinished work (#100).
+    pub async fn continue_run_with_additional_turns(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        additional_turns: usize,
+    ) -> Result<RunDetail> {
+        if additional_turns == 0 {
+            return Err(RuntimeActionError::bad_request(
+                "INVALID_TURN_ALLOWANCE",
+                "additional_turns must be >= 1 to authorize continuation",
+            )
+            .into());
+        }
+
+        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let mut detail = self
+            .load_and_reconcile_detail(&repo_root, run_id)?
+            .ok_or_else(|| {
+                anyhow::Error::new(RuntimeActionError::not_found(
+                    "RUN_NOT_FOUND",
+                    format!("run `{run_id}` not found"),
+                ))
+            })?;
+        let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+
+        // Fail closed: quarantined poison work cannot continue without root-cause repair (#8).
+        if let Some(poison_reason) = &loop_state.poisoned_reason {
+            return Err(RuntimeActionError::conflict(
+                "RUN_POISONED",
+                format!(
+                    "run `{run_id}` is quarantined as poison work ({poison_reason}); original_error={}",
+                    loop_state.original_error.as_deref().unwrap_or("unknown")
+                ),
+            )
+            .into());
+        }
+
+        if !detail.pending_decisions.is_empty()
+            || detail.summary.state == HostRunState::AwaitingApproval
+        {
+            let decision_ids: Vec<&str> = detail
+                .pending_decisions
+                .iter()
+                .map(|d| d.decision_id.as_str())
+                .collect();
+            return Err(RuntimeActionError::conflict(
+                "APPROVAL_REQUIRED",
+                format!(
+                    "run `{run_id}` has unresolved approval gate(s) [{}]; submit verified approval via decide before continuing",
+                    decision_ids.join(", ")
+                ),
+            )
+            .into());
+        }
+
+        if detail.summary.state == HostRunState::HandedOff {
+            return Err(RuntimeActionError::conflict(
+                "RUN_HANDED_OFF",
+                format!("run `{run_id}` is already handed off and cannot be continued"),
+            )
+            .into());
+        }
+
+        // Revalidate backend parity, task ownership / lease generation, worktree,
+        // admitted boundary, and current revision BEFORE authorizing additional turns.
+        if loop_state.request_mode != RequestMode::ReadOnly {
+            if let Err((code, reason)) =
+                verify_effective_backend_parity(&repo_root, RepoBackendClassification::Local)
+            {
+                return Err(RuntimeActionError::conflict(code, reason).into());
+            }
+
+            if let Some(ref tid) = detail.summary.todo_id {
+                let displaced_by_owner = detail
+                    .summary
+                    .error_message
+                    .as_deref()
+                    .is_some_and(|m| m.contains("COMPETING_SESSION_CONFLICT"));
+                let live_gen = self.kernel.current_task_lease_generation(&repo_root, tid);
+                let displaced_by_gen = match (loop_state.bound_lease_generation, live_gen) {
+                    (Some(bound), Some(live)) => live != bound,
+                    (Some(_), None) => true,
+                    _ => false,
+                };
+                if displaced_by_owner || displaced_by_gen {
+                    detail.summary.outcome_state = Some(AutonomousOutcomeState::Uncertain);
+                    detail.summary.disposition = Some("competing_session_conflict".to_string());
+                    let reason = detail.summary.error_message.clone().unwrap_or_else(|| {
+                        format!(
+                            "COMPETING_SESSION_CONFLICT: task `{tid}` custody or lease generation changed while run `{run_id}` was paused at turn limit"
+                        )
+                    });
+                    detail.summary.error_message = Some(reason.clone());
+                    let _ = self.persist_state(&repo_root, &detail, &loop_state);
+                    return Err(
+                        RuntimeActionError::conflict("COMPETING_SESSION_CONFLICT", reason).into(),
+                    );
+                }
+            }
+
+            self.ensure_worktree_for_resume(&repo_root, &mut detail)?;
+
+            if loop_state.expected_base.is_some() || !loop_state.path_scope.is_empty() {
+                if let (Some(wt_str), Some(tid)) = (
+                    detail.summary.worktree_path.as_deref(),
+                    detail.summary.todo_id.as_deref(),
+                ) {
+                    if let Err((code, reason)) = self.kernel.verify_admitted_boundary(
+                        &repo_root,
+                        Path::new(wt_str),
+                        tid,
+                        loop_state.expected_base.as_deref(),
+                        &loop_state.path_scope,
+                    ) {
+                        return Err(RuntimeActionError::conflict(code, reason).into());
+                    }
+                } else {
+                    return Err(RuntimeActionError::conflict(
+                        "PRECONDITION_UNVERIFIABLE",
+                        "PRECONDITION_UNVERIFIABLE: missing worktree or task custody for bounded intent continuation",
+                    )
+                    .into());
+                }
+            }
+
+            let live_base_sha = self
+                .kernel
+                .resolve_accepted_base(&repo_root)
+                .ok()
+                .map(|(_, sha)| sha);
+            let live_wt_head = detail
+                .summary
+                .worktree_path
+                .as_deref()
+                .and_then(|p| git_rev_parse_head(Path::new(p)).ok());
+            let mut verified_refs = Vec::new();
+            for p in &detail.proofs {
+                if p.verified
+                    && p.proof_applicability == ProofApplicability::Current
+                    && live_wt_head
+                        .as_deref()
+                        .is_some_and(|h| p.candidate_sha.eq_ignore_ascii_case(h))
+                {
+                    verified_refs.extend(p.evidence_refs.iter().cloned());
+                }
+            }
+            let renewal = reconcile_context_renewal_with_sdlc(
+                format!("ren_{}", ulid::Ulid::new().to_string().to_lowercase()),
+                "authorized_turn_continuation_reconciliation",
+                detail.summary.todo_id.clone(),
+                loop_state.expected_base.as_deref(),
+                live_base_sha.as_deref(),
+                loop_state
+                    .last_known_head_sha
+                    .as_deref()
+                    .or(detail.summary.head_sha.as_deref()),
+                live_wt_head.as_deref(),
+                loop_state.path_scope.clone(),
+                Vec::new(),
+                verified_refs,
+                loop_state.completed_tool_calls.len(),
+                Some(detail.summary.repo_path.as_str()),
+                &loop_state.sdlc_observations,
+                None,
+                Utc::now(),
+            );
+            let renewal_freshness = if renewal.stale_context_rejected {
+                HostFreshness::Stale
+            } else {
+                HostFreshness::Fresh
+            };
+            let renewal_payload = serde_json::to_value(&renewal).unwrap_or_default();
+            self.emit(
+                &repo_root,
+                &mut detail,
+                &mut loop_state,
+                event_types::CONTEXT_RENEWED,
+                HostSourceType::Decapod,
+                renewal_freshness,
+                renewal_payload,
+            )?;
+            if renewal.stale_context_rejected {
+                let stale_msg = renewal.stale_reason.unwrap_or_else(|| {
+                    "STALE_CONTEXT_REJECTED: worktree or base revision drifted".to_string()
+                });
+                detail.summary.freshness = HostFreshness::Stale;
+                detail.summary.error_message = Some(stale_msg.clone());
+                let _ = self.persist_state(&repo_root, &detail, &loop_state);
+                return Err(
+                    RuntimeActionError::conflict("STALE_CONTEXT_REJECTED", stale_msg).into(),
+                );
+            }
+        }
+
+        loop_state.max_turns = loop_state.max_turns.saturating_add(additional_turns);
+        loop_state.attempt_count = loop_state.attempt_count.saturating_add(1);
+        detail.summary.disposition = None;
+        detail.summary.error_message = None;
+        detail.summary.outcome_state = Some(AutonomousOutcomeState::Pending);
+
+        self.transition_state(
+            &repo_root,
+            &mut detail,
+            &mut loop_state,
+            HostRunState::Active,
+            HostSourceType::Decapod,
+        )?;
+        let resume_payload = serde_json::json!({
+            "trigger": "authorized_turn_continuation",
+            "additional_turns": additional_turns,
+            "turns_consumed": loop_state.turns_consumed,
+            "authorized_max_turns": loop_state.max_turns,
             "worktree_path": detail.summary.worktree_path,
             "branch": detail.summary.branch,
             "request_mode": loop_state.request_mode.as_str(),
@@ -3078,6 +3363,7 @@ impl PincherRuntime {
             base_branch: "main".to_string(),
             next_seq: 1,
             max_turns: opts.max_turns.max(1),
+            turns_consumed: 0,
             run_project_tests: opts.run_project_tests,
             request_mode: opts.request_mode,
             selection_context: opts.selection_context.clone(),
@@ -4093,6 +4379,11 @@ impl PincherRuntime {
                 Ok(detail)
             }
             Err(err) => {
+                // Never mask a failed final checkpoint or imply a usable handoff when
+                // persistence failed (#100).
+                if err.downcast_ref::<CheckpointPersistenceError>().is_some() {
+                    return Err(err);
+                }
                 let provider_err = err.downcast_ref::<ProviderCallError>();
                 let is_cancelled = cancelled.load(Ordering::Acquire)
                     || provider_err
@@ -4258,7 +4549,7 @@ impl PincherRuntime {
             }
         }
 
-        for _turn in 0..loop_state.max_turns {
+        while loop_state.turns_consumed < loop_state.max_turns {
             if cancelled.load(Ordering::Acquire) {
                 return Err(anyhow!("run cancelled"));
             }
@@ -4353,6 +4644,7 @@ impl PincherRuntime {
             }
             let completion = completion_opt
                 .ok_or_else(|| anyhow!("provider inference exhausted bounded retry attempts"))?;
+            loop_state.turns_consumed = loop_state.turns_consumed.saturating_add(1);
 
             // Record exact-integer provider token usage (#42) — NEVER fabricate 0 on omission!
             if let Some(ref usage) = completion.usage {
@@ -4617,13 +4909,189 @@ impl PincherRuntime {
             detail.modified_files = list_modified_files(&worktree_root, &loop_state.base_branch);
             detail.summary.head_sha = git_rev_parse_head(&worktree_root).ok();
             loop_state.last_known_head_sha = detail.summary.head_sha.clone();
-            self.persist_state(repo_root, detail, loop_state)?;
+            self.persist_state(repo_root, detail, loop_state)
+                .map_err(|e| {
+                    anyhow::Error::new(CheckpointPersistenceError(format!(
+                        "final checkpoint persistence failed: {e}"
+                    )))
+                })?;
+
+            if cancelled.load(Ordering::Acquire) {
+                return Err(anyhow!("run cancelled"));
+            }
         }
 
-        Err(anyhow!(
-            "exceeded maximum governed turns ({}) without finishing",
-            loop_state.max_turns
-        ))
+        // Turn allowance exhausted (#100).
+        // First verify no stronger stop reason (cancellation, completion on the last turn,
+        // existing blocked/approval/terminal state, or lost ownership) occurred.
+        if cancelled.load(Ordering::Acquire) {
+            return Err(anyhow!("run cancelled"));
+        }
+        if matches!(
+            detail.summary.state,
+            HostRunState::Ready
+                | HostRunState::Blocked
+                | HostRunState::AwaitingApproval
+                | HostRunState::Interrupted
+                | HostRunState::Failed
+                | HostRunState::HandedOff
+        ) {
+            return Ok(());
+        }
+
+        if loop_state.request_mode != RequestMode::ReadOnly
+            && let Some(ref tid) = detail.summary.todo_id
+            && let Some(bound_gen) = loop_state.bound_lease_generation
+        {
+            let live_gen = self.kernel.current_task_lease_generation(repo_root, tid);
+            if live_gen != Some(bound_gen) {
+                let reason = format!(
+                    "COMPETING_SESSION_CONFLICT: task `{tid}` lease_generation moved from {bound_gen} to {live_gen:?}; lost ownership before turn-limit handoff"
+                );
+                detail.summary.outcome_state = Some(AutonomousOutcomeState::Uncertain);
+                detail.summary.disposition = Some("competing_session_conflict".to_string());
+                detail.summary.error_message = Some(reason.clone());
+                self.transition_state(
+                    repo_root,
+                    detail,
+                    loop_state,
+                    HostRunState::Blocked,
+                    HostSourceType::Decapod,
+                )
+                .map_err(|e| {
+                    anyhow::Error::new(CheckpointPersistenceError(format!(
+                        "failed to persist lost-ownership transition: {e}"
+                    )))
+                })?;
+                let envelope = self.build_zero_transcript_handoff(
+                    detail,
+                    loop_state,
+                    "blocked",
+                    Some(&reason),
+                )?;
+                detail.handoff_envelopes.push(envelope.clone());
+                if let Err(e) = self.persist_state(repo_root, detail, loop_state) {
+                    detail.handoff_envelopes.pop();
+                    return Err(CheckpointPersistenceError(format!(
+                        "failed to persist lost-ownership checkpoint: {e}"
+                    ))
+                    .into());
+                }
+                let wt_opt = detail.summary.worktree_path.as_deref().map(Path::new);
+                let rpc_receipt = self
+                    .kernel
+                    .emit_handoff_envelope(repo_root, wt_opt, &envelope)
+                    .ok();
+                self.emit(
+                    repo_root,
+                    detail,
+                    loop_state,
+                    event_types::HANDOFF_ENVELOPE_EMITTED,
+                    HostSourceType::Decapod,
+                    HostFreshness::Fresh,
+                    serde_json::json!({
+                        "envelope": envelope,
+                        "decapod_receipt": rpc_receipt,
+                    }),
+                )
+                .map_err(|e| {
+                    anyhow::Error::new(CheckpointPersistenceError(format!(
+                        "failed to persist lost-ownership handoff event: {e}"
+                    )))
+                })?;
+                return Ok(());
+            }
+        }
+
+        // Reuse #60 resource accounting BEFORE building the handoff so the receipt
+        // is anchored in `evidence_refs` and `usage_posture` without duplicate emission.
+        if !*meter_emitted_in_loop {
+            let elapsed_ms = u64::try_from(run_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            meter.wall_clock_ms = MeteredValue::observed(elapsed_ms);
+            self.record_meter_receipt(repo_root, &worktree_root, detail, loop_state, meter)
+                .map_err(|e| {
+                    anyhow::Error::new(CheckpointPersistenceError(format!(
+                        "failed to persist resource meter receipt at turn limit: {e}"
+                    )))
+                })?;
+            *meter_emitted_in_loop = true;
+        }
+
+        // Zero additional inference or tool calls; zero failure quota consumed;
+        // preserve any real failures that preceded the turn limit (#100).
+        let summary = self.build_turn_limit_summary(detail, loop_state);
+        detail.summary.disposition = Some("turn_limit_reached".to_string());
+        detail.summary.outcome_state = Some(AutonomousOutcomeState::Pending);
+        detail.summary.error_message = Some(summary.message.clone());
+
+        self.transition_state(
+            repo_root,
+            detail,
+            loop_state,
+            HostRunState::Blocked,
+            HostSourceType::Pincher,
+        )
+        .map_err(|e| {
+            anyhow::Error::new(CheckpointPersistenceError(format!(
+                "failed to persist turn-limit blocked transition: {e}"
+            )))
+        })?;
+
+        let envelope = self.build_zero_transcript_handoff(
+            detail,
+            loop_state,
+            "blocked",
+            Some(&summary.message),
+        )?;
+        detail.handoff_envelopes.push(envelope.clone());
+        let refreshed_lifecycle =
+            ConciseLifecycleResponse::from_run_detail(detail, detail.orchestration_route.as_ref());
+        if let Some(ref posture) = refreshed_lifecycle.usage_posture {
+            detail.usage_posture = Some(posture.clone());
+        }
+        detail.concise_lifecycle = Some(refreshed_lifecycle);
+
+        // Persist the final checkpoint BEFORE emitting the handoff event so a
+        // persistence failure never implies a usable handoff (#100).
+        if let Err(e) = self.persist_state(repo_root, detail, loop_state) {
+            detail.handoff_envelopes.pop();
+            return Err(CheckpointPersistenceError(format!(
+                "turn-limit final checkpoint persistence failed: {e}"
+            ))
+            .into());
+        }
+
+        let wt_opt = detail.summary.worktree_path.as_deref().map(Path::new);
+        let rpc_receipt = self
+            .kernel
+            .emit_handoff_envelope(repo_root, wt_opt, &envelope)
+            .ok();
+        self.emit(
+            repo_root,
+            detail,
+            loop_state,
+            event_types::HANDOFF_ENVELOPE_EMITTED,
+            HostSourceType::Decapod,
+            HostFreshness::Fresh,
+            serde_json::json!({
+                "envelope": envelope,
+                "decapod_receipt": rpc_receipt,
+                "disposition": "turn_limit_reached",
+                "turns_consumed": loop_state.turns_consumed,
+                "max_turns": loop_state.max_turns,
+                "failure_quota_consumed": false,
+                "prior_total_failures": loop_state.total_failures,
+                "last_confirmed_change": summary.last_confirmed_change,
+                "remaining_obligations": summary.remaining_obligations,
+                "allowed_next_step": summary.allowed_next_step,
+            }),
+        )
+        .map_err(|e| {
+            anyhow::Error::new(CheckpointPersistenceError(format!(
+                "failed to persist turn-limit handoff event: {e}"
+            )))
+        })?;
+        Ok(())
     }
 
     /// Execute one provider turn's tool calls, dispatching provably disjoint read/write
@@ -7546,6 +8014,10 @@ impl PincherRuntime {
             detail.summary.outcome_state = Some(AutonomousOutcomeState::Completed);
         } else if detail.summary.disposition.as_deref() == Some("external_blocked") {
             detail.summary.outcome_state = Some(AutonomousOutcomeState::ExternalBlocked);
+        } else if detail.summary.disposition.as_deref() == Some("turn_limit_reached")
+            && rec.outcome_state != AutonomousOutcomeState::Uncertain
+        {
+            detail.summary.outcome_state = Some(AutonomousOutcomeState::Pending);
         } else if detail.summary.state == HostRunState::AwaitingApproval
             && detail.pending_decisions.iter().any(|d| !d.resolved)
         {
@@ -7609,6 +8081,12 @@ impl PincherRuntime {
                 detail.orchestration_route.as_ref(),
             ),
         );
+        let refreshed_lifecycle =
+            ConciseLifecycleResponse::from_run_detail(detail, detail.orchestration_route.as_ref());
+        if let Some(ref posture) = refreshed_lifecycle.usage_posture {
+            detail.usage_posture = Some(posture.clone());
+        }
+        detail.concise_lifecycle = Some(refreshed_lifecycle);
     }
 
     fn loop_state_path(&self, repo_root: &Path, run_id: &str) -> PathBuf {
@@ -7883,14 +8361,90 @@ impl PincherRuntime {
         }
     }
 
-    fn emit_zero_transcript_handoff(
+    fn build_turn_limit_summary(
         &self,
-        repo_root: &Path,
-        detail: &mut RunDetail,
-        loop_state: &mut PersistedLoopState,
+        detail: &RunDetail,
+        loop_state: &PersistedLoopState,
+    ) -> TurnLimitSummary {
+        let last_confirmed_change = detail
+            .tool_effect_receipts
+            .iter()
+            .rev()
+            .find(|r| {
+                matches!(r.actual_effect, ToolActualEffectState::Applied { .. })
+                    && r.identity.work_scope.is_mutating()
+            })
+            .map(|r| match &r.actual_effect {
+                ToolActualEffectState::Applied {
+                    effect_sha256: Some(sha),
+                    ..
+                } => format!(
+                    "{}:{} (invocation={}, sha256={})",
+                    r.identity.tool_name,
+                    r.identity.work_scope.canonical_label(),
+                    r.identity.invocation_id,
+                    sha
+                ),
+                _ => format!(
+                    "{}:{} (invocation={})",
+                    r.identity.tool_name,
+                    r.identity.work_scope.canonical_label(),
+                    r.identity.invocation_id
+                ),
+            })
+            .or_else(|| {
+                detail
+                    .modified_files
+                    .last()
+                    .map(|f| format!("modified_file:{f}"))
+            })
+            .unwrap_or_else(|| "none".to_string());
+
+        let mut remaining_obligations = Vec::new();
+        for d in detail.pending_decisions.iter().filter(|d| !d.resolved) {
+            remaining_obligations.push(format!("resolve_decision:{}:{}", d.decision_id, d.title));
+        }
+        for d in &detail.denied_actions {
+            remaining_obligations.push(format!("address_denial:{}:{}", d.code, d.tool));
+        }
+        for f in &detail.modified_files {
+            remaining_obligations.push(format!("verify_modified_file:{f}"));
+        }
+        if !detail.summary.validation_passed.unwrap_or(false)
+            || !detail.summary.proof_verified.unwrap_or(false)
+        {
+            remaining_obligations.push("run_validation:validate_and_commit".to_string());
+        }
+        if remaining_obligations.is_empty() {
+            remaining_obligations.push("complete_unfinished_work".to_string());
+        }
+        remaining_obligations.sort();
+        remaining_obligations.dedup();
+
+        let allowed_next_step = "authorize_continuation_turn_allowance".to_string();
+        let message = format!(
+            "turn_limit_reached: consumed {}/{} turns; last_confirmed_change={}; remaining_obligation={}; next_step={}",
+            loop_state.turns_consumed,
+            loop_state.max_turns,
+            last_confirmed_change,
+            remaining_obligations.join(", "),
+            allowed_next_step
+        );
+        TurnLimitSummary {
+            message,
+            last_confirmed_change,
+            remaining_obligations,
+            allowed_next_step,
+        }
+    }
+
+    fn build_zero_transcript_handoff(
+        &self,
+        detail: &RunDetail,
+        loop_state: &PersistedLoopState,
         terminal_state: &str,
         trigger_reason: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<HandoffEnvelopeV2> {
         let mut evidence_refs = Vec::new();
         for p in &detail.proofs {
             evidence_refs.extend(p.evidence_refs.iter().cloned());
@@ -7912,6 +8466,16 @@ impl PincherRuntime {
         for a in &detail.tool_guard_audits {
             if a.decision != ToolGuardDecision::Allow {
                 evidence_refs.push(format!("tool_guard:{}:{}", a.audit_id, a.code));
+            }
+        }
+        for t in &detail.tool_effect_receipts {
+            if matches!(t.actual_effect, ToolActualEffectState::Applied { .. }) {
+                evidence_refs.push(format!(
+                    "tool_effect:{}:{}:{}",
+                    t.identity.invocation_id,
+                    t.identity.tool_name,
+                    t.identity.work_scope.canonical_label()
+                ));
             }
         }
 
@@ -7940,6 +8504,14 @@ impl PincherRuntime {
         for f in &detail.modified_files {
             open_obligations.push(format!("verify_modified_file:{f}"));
         }
+        if detail.summary.disposition.as_deref() == Some("turn_limit_reached") {
+            if !detail.summary.validation_passed.unwrap_or(false)
+                || !detail.summary.proof_verified.unwrap_or(false)
+            {
+                open_obligations.push("run_validation:validate_and_commit".to_string());
+            }
+            open_obligations.push("next_step:authorize_continuation_turn_allowance".to_string());
+        }
 
         let consumed_capsule_digests = detail
             .inquisition_capsule
@@ -7947,7 +8519,7 @@ impl PincherRuntime {
             .map(|c| c.capsule_digest.clone())
             .collect();
 
-        let envelope = HandoffEnvelopeV2 {
+        HandoffEnvelopeV2 {
             schema_version: HANDOFF_ENVELOPE_V2_SCHEMA_VERSION.to_string(),
             envelope_id: format!("hnd2_{}", ulid::Ulid::new().to_string().to_lowercase()),
             run_id: detail.summary.run_id.clone(),
@@ -7977,7 +8549,19 @@ impl PincherRuntime {
             created_at: Utc::now(),
         }
         .finalize()
-        .map_err(|e| anyhow!("{e}"))?;
+        .map_err(|e| anyhow!("{e}"))
+    }
+
+    fn emit_zero_transcript_handoff(
+        &self,
+        repo_root: &Path,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        terminal_state: &str,
+        trigger_reason: Option<&str>,
+    ) -> Result<()> {
+        let envelope =
+            self.build_zero_transcript_handoff(detail, loop_state, terminal_state, trigger_reason)?;
 
         let wt_opt = detail.summary.worktree_path.as_deref().map(Path::new);
         let rpc_receipt = self
