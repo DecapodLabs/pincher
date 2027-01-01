@@ -7931,7 +7931,7 @@ fn run_proof_command(worktree_root: &Path, cmd_str: &str) -> CommandCheckResult 
 fn initialize_all_decapod_stores(data_dir: &Path) -> Result<()> {
     // Match Decapod's sequential subsystem bootstrap. The sidecar owns
     // its own state and must not acquire a parallel set of SQLite stores.
-    if decapod_kernel::core::state_runtime::is_state_store_root(data_dir) {
+    if state_runtime::is_state_store_root(data_dir) {
         return Ok(());
     }
     todo::initialize_todo_db(data_dir)

@@ -214,6 +214,14 @@
       "proof_refs": [
         "tests/todo_id_binding_37.rs"
       ]
+    },
+    {
+      "id": "sidecar-routing-import",
+      "summary": "Use the same Decapod state runtime import in native initialization and task lookup",
+      "input_digest": "sha256:e3f24db2260e08563e794a2601e77718c5dc3bbbfd2f141eadbf81d9298f0be2",
+      "proof_refs": [
+        "src/kernel_adapter.rs"
+      ]
     }
   ],
   "intents": {
@@ -304,8 +312,12 @@
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:ef4de71041054f98cd6e5d3ae6269fd2de655b27ad21657085742f89efff4fa7",
+      "artifact_hash": "sha256:4a11b8595a1ccfc0119d0a19f509f82b8c8a35f25462b70b630d669c5b660405",
       "checks": [
+        {
+          "name": "accepted-clippy",
+          "status": "failed"
+        },
         {
           "name": "first-attempt",
           "status": "failed"
@@ -372,10 +384,17 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 8
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:9",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 9
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 8,
+        "next_sequence": 9,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -478,6 +497,23 @@
                 ],
                 "sequence": 8,
                 "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:9",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines."
+                ],
+                "proof_refs": [
+                  "accepted-clippy"
+                ],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 9,
+                "validation_findings": []
               }
             ]
           }
@@ -494,6 +530,7 @@
         "A message can load its own persisted loop before execution unconditionally replaces the existing cancellation entry. Both owners then allocate the same event sequences and temporary snapshot names. Protect mutation admission and final persistence, with interruption responsive and reads independent.",
         "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation.",
         "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
+        "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines.",
         "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required.",
         "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate."
       ],
