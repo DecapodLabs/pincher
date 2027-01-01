@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "beca2c39fb0f57c2411c3b9f305e9f82a6bc00c9",
+    "accepted_commit": "bce1a8b8bc7f102f171a063dd2aad9a5ff76196f",
     "unresolved": {
       "claim:capacity": {
         "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
@@ -148,39 +148,40 @@
     }
   },
   "change": {
-    "id": "change_01MB70R44KBV7965JCMNFQQ5RQ",
-    "base_commit": "beca2c39fb0f57c2411c3b9f305e9f82a6bc00c9",
+    "id": "change_01MB8810D883S9E8070NY26J1D",
+    "base_commit": "bce1a8b8bc7f102f171a063dd2aad9a5ff76196f",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-pincher-100-turn-limit": {
-      "statement": "Exhausting the turn allowance with unfinished work persists turn_limit_reached (Blocked/Pending) with zero extra model calls and zero failure quota consumed, preserves prior real failures without quarantining repeated ordinary stops, reuses #60 resource meters and zero-transcript handoffs agreeing across restart, rejects implicit restart without fresh budget, revalidates ownership and revision on authorized continuation, and never masks completion, cancellation, lost ownership, or failed final checkpoint persistence.",
-      "falsifier": "Any scenario in tests/turn_limit_handoff_100.rs fails, turn exhaustion emits run.failed or increments failure quota, restart grants fresh turns implicitly, or decapod validate fails.",
-      "status": "supported",
+    "release-parity": {
+      "statement": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
+      "falsifier": "Compatibility breaks, an existing authority boundary changes, or a required release check fails",
+      "status": "open",
       "proof_refs": [
-        "tests/turn_limit_handoff_100.rs"
+        "scripts/test_cascade_upgrade_deps.py"
+      ]
+    },
+    "rpc-compatibility": {
+      "statement": "Protect the complete wire contract for the existing context request when Decapod adds optional display and advisory inputs",
+      "falsifier": "The accepted request no longer decodes, the query, task or limit changes, or the request starts opting into presentation modes",
+      "status": "open",
+      "proof_refs": [
+        "tests/authority_parity.rs"
       ]
     }
   },
   "checkpoints": [
     {
-      "id": "cp-turn-limit-100",
-      "summary": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
-      "input_digest": "sha256:19d5d9299b2afd1ec6e0443ec1c3ad0f6a5261f09503fe219c11160be1d55a9c"
-    },
-    {
-      "id": "cp-turn-limit-100-r2",
-      "summary": "Approve plan, reconcile reviewed_sources_digest, record #100 claim and spec reviews",
-      "input_digest": "sha256:d6aa0d871c11b386053e927df8aafd86cf9c186363da48a9b82a2d1ebb0bf467"
-    },
-    {
-      "id": "cp-turn-limit-100-r3",
-      "summary": "Keep multi-turn validate_and_commit progression intact while checking stronger stop reasons after turn exhaustion (#100)",
-      "input_digest": "sha256:4e0921e02e3ca40accad044c3bd9c67c45784f897d75ae1eb226fdef88a78d52"
+      "id": "rpc-compatibility",
+      "summary": "Require an exact bounded context wire round trip through the pinned kernel",
+      "input_digest": "sha256:7cd48ace81f4a461320c424eded835dbb666c8cd31aaca0b393df6de860bd59a",
+      "proof_refs": [
+        "tests/authority_parity.rs"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01MB70R44KBV7965JCMNFQQ5RQ": {
+    "intent:change_01MB8810D883S9E8070NY26J1D": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -190,14 +191,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
+      "id": "intent:change_01MB8810D883S9E8070NY26J1D",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
-      "refined_intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
+      "raw_intent": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
+      "refined_intent": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -210,7 +211,7 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
+      "intent": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
       "phases": [],
       "proof_hooks": [
         "decapod validate"
@@ -218,91 +219,171 @@
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #100 turn-limit preservation, zero-failure-quota stop, #60 meter reuse, and authorized continuation in ARCHITECTURE.md",
-          "reviewed_code_fingerprint": "e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d",
-          "reviewed_diff_fingerprint": "b4eab587ea10b1a21fa83d434106ac6de617eb3c49bc8d16aef6e9c91995362f",
+          "reason": "This verifier exercises the existing Decapod transport. Adapter selection and state boundaries are unchanged.",
+          "reviewed_code_fingerprint": "a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c",
+          "reviewed_diff_fingerprint": "33a7ffb32d30b58c20aaa8823fc5873eccfd70d787ec03cbb4b609e63c2bb91b",
           "spec_material_hash": "50f31cc86b871ea4cbea5786de31ddd6a527a9adba4fc6a5a2889be496eb45ef"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #100 TURN_LIMIT_EXHAUSTED fail-closed restart and PincherRuntime::continue_run_with_additional_turns in INTERFACES.md",
-          "reviewed_code_fingerprint": "e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d",
-          "reviewed_diff_fingerprint": "b4eab587ea10b1a21fa83d434106ac6de617eb3c49bc8d16aef6e9c91995362f",
-          "spec_material_hash": "a3a4f0aef7848a77c50c7316d0ccf9d6c94e67c975293088677ac52967fb0f6a"
+          "reason": "Record the exact bounded context payload, typed round trip and absence of opt-in presentation settings.",
+          "reviewed_code_fingerprint": "a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c",
+          "reviewed_diff_fingerprint": "33a7ffb32d30b58c20aaa8823fc5873eccfd70d787ec03cbb4b609e63c2bb91b",
+          "spec_material_hash": "86bf0ad9a2b5733752e11975e16332fd20e6e5e3b02113198f241a766ff740a6"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "No operational deployment or CLI command topology changes required for #100 turn-limit preservation",
-          "reviewed_code_fingerprint": "e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d",
-          "reviewed_diff_fingerprint": "b4eab587ea10b1a21fa83d434106ac6de617eb3c49bc8d16aef6e9c91995362f",
+          "reason": "Keep the current kernel pin and proof commands while verifying the existing contract before the cascade.",
+          "reviewed_code_fingerprint": "a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c",
+          "reviewed_diff_fingerprint": "33a7ffb32d30b58c20aaa8823fc5873eccfd70d787ec03cbb4b609e63c2bb91b",
           "spec_material_hash": "aad8e36efe343ad3d496a4b93ade58fd9185b4515f4775bc881f860855c0c1f2"
         },
         {
           "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Security and custody boundaries are preserved and revalidated fail-closed on turn-limit continuation without weakening existing policy",
-          "reviewed_code_fingerprint": "e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d",
-          "reviewed_diff_fingerprint": "b4eab587ea10b1a21fa83d434106ac6de617eb3c49bc8d16aef6e9c91995362f",
+          "reason": "Only a synthetic query is deserialized. The test checks the existing task, query and limit and makes no live dispatch.",
+          "reviewed_code_fingerprint": "a0d1b541292ee1158ee21b15e175aa9d4104c10e5dd032d65e4c7610b471a98c",
+          "reviewed_diff_fingerprint": "33a7ffb32d30b58c20aaa8823fc5873eccfd70d787ec03cbb4b609e63c2bb91b",
           "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
+      "title": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
       "todo_ids": [
-        "code_01mb70p7e2qspdb4"
+        "cicd_01mb87z9neab4k7b"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798760189Z"
+      "updated_at": "1798795029Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:370ee06330dc2a9d5c8486431389bd29e488b779ad8c64ad40048d15c143fc21",
-      "checks": [],
+      "artifact_hash": "sha256:33227355046d013a94cd7c8508ea2115c2221fb690e2dc268c80848bd1e07c98",
+      "checks": [
+        {
+          "name": "cascade dry run 0.209.1",
+          "status": "passed"
+        },
+        {
+          "name": "matched upstream crate and release",
+          "status": "passed"
+        }
+      ],
       "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01MB8810QR937D8D8F8XYAJJCC",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MB8810QR937D8D8F8XYAJJCC",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01MB8810QR937D8D8F8XYAJJCC": {
+            "evidence_only": true,
+            "id": "branch_01MB8810QR937D8D8F8XYAJJCC",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
+            "steps": [
+              {
+                "action": "trajectory.record",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "src/decapod/rpc.rs",
+                  "tests/authority_parity.rs",
+                  "scripts/cascade-upgrade-deps.py"
+                ],
+                "proof_refs": [
+                  "cascade dry run 0.209.1"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "python3 scripts/cascade-upgrade-deps.py --json --dry-run",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "tests/authority_parity.rs",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  "Decapod 0.209.1 adds omitted display and advisory inputs. The accepted fixture uses a version-specific struct literal. First check wire parity against the current pin so both accepted and candidate verifiers exercise the same request. The dependency change follows separately."
+                ],
+                "proof_refs": [
+                  "matched upstream crate and release"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
-      "declared_commands": [],
+      "declared_commands": [
+        "decapod rpc --op specs.refresh",
+        "python3 scripts/cascade-upgrade-deps.py --json --dry-run"
+      ],
       "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [],
-      "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
-      "modified_files": [],
+      "evidence": [
+        "Decapod 0.209.1 adds omitted display and advisory inputs. The accepted fixture uses a version-specific struct literal. First check wire parity against the current pin so both accepted and candidate verifiers exercise the same request. The dependency change follows separately."
+      ],
+      "inspected_files": [
+        "scripts/cascade-upgrade-deps.py",
+        "src/decapod/rpc.rs",
+        "src/kernel_adapter.rs",
+        "tests/authority_parity.rs"
+      ],
+      "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
+      "modified_files": [
+        ".decapod/managed/specs/INTERFACES.md",
+        "tests/authority_parity.rs"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MB70R4CR45Y3WWDDC97F52HZ",
+      "run_id": "branch_01MB8810QR937D8D8F8XYAJJCC",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01mb70p7e2qspdb4",
+      "task_id": "cicd_01mb87z9neab4k7b",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

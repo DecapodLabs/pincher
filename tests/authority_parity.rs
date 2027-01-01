@@ -1145,23 +1145,25 @@ fn process_rpc_payloads_match_pinned_kernel_typed_contracts() {
     let _: WorkspaceStatusParams =
         serde_json::from_value(serde_json::to_value(WorkspaceStatusParams {}).unwrap()).unwrap();
 
-    let ctx = ContextResolveParams {
-        task_id: Some("code_1".to_string()),
-        op: None,
-        touched_paths: None,
-        intent_tags: None,
-        query: Some("Inspect runtime".to_string()),
-        limit: Some(5),
-        as_of: None,
-        evidence_plan: None,
-        inquisition_queries: None,
-        tier: None,
-        host_administered_duties: None,
-    };
+    // Exercise both directions of the existing wire contract. New optional
+    // presentation features must remain absent unless the caller opts in.
+    let request = serde_json::json!({
+        "task_id": "code_1",
+        "op": null,
+        "touched_paths": null,
+        "intent_tags": null,
+        "query": "Inspect runtime",
+        "limit": 5,
+        "tier": null,
+        "host_administered_duties": null
+    });
+    let ctx: ContextResolveParams = serde_json::from_value(request.clone()).unwrap();
+    assert_eq!(ctx.limit, Some(5));
     let ctx_json = serde_json::to_value(&ctx).unwrap();
     assert_eq!(ctx_json["task_id"], "code_1");
     assert_eq!(ctx_json["query"], "Inspect runtime");
     assert!(ctx_json.get("intent").is_none());
+    assert_eq!(ctx_json, request);
 }
 
 #[test]
