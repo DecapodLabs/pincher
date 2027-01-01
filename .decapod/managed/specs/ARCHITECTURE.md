@@ -115,6 +115,8 @@ Independent non-native harnesses consume the exact same Decapod process CLI/RPC 
 
 `NativeDecapodAdapter::verify_existing_task` asks the embedded kernel for the effective storage backend after confirming repository parity. It opens an existing, resolved Memoria sidecar or checks the existing legacy database before delegating to `todo::get_task`. This prevents a lookup from lazily initializing a missing task store. `bind_existing_task` requires an affirmative exclusive claim for the same principal.
 
+When a claim advances the lease generation, both adapters call `workspace.ensure` in the existing checkout with its exact branch. Pincher compares checkout identity, branch, returned path and Git revision before handing back the worktree. Only a new workspace receives Pincher’s initial plan setup.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -146,7 +148,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f`
+- Repository signal fingerprint: `14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

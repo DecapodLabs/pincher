@@ -117,6 +117,8 @@ Authenticated `POST /v1/runs/{run_id}/publication` accepts only `repo`, `action`
 
 A new `POST /v1/intents` may select the original `todo_id` with a fresh model binding. The native adapter resolves the elected local sidecar without requiring `.decapod/data/decapod.db`. An absent task returns `TODO_NOT_FOUND`. A foreign assignment returns `TODO_ALREADY_CLAIMED`. An unavailable or unconfirmed claim blocks continued work.
 
+A successor using an existing checkout renews its binding before plan approval. The native and process transports require the same registered checkout and revision. A failed renewal blocks execution.
+
 <!-- decapod:declared-capabilities:start -->
 <!-- decapod:declared-capabilities:end -->
 
@@ -132,7 +134,7 @@ A new `POST /v1/intents` may select the original `todo_id` with a fresh model bi
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f`
+- Repository signal fingerprint: `14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

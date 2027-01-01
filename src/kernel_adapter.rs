@@ -1495,25 +1495,31 @@ impl GovernanceKernel for NativeDecapodAdapter {
         let canonical_repo =
             fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
         let base_branch = workspace::resolve_base_branch(&canonical_repo, None);
-        let slug = sanitize_branch_slug(branch_hint);
-        let branch_name = format!("agent/{agent_id}/{task_id}-{slug}");
-
-        // Reuse existing worktree for this task if it already exists on disk.
-        if let Some(existing_wt) = workspace::find_workspace_for_task(&canonical_repo, task_id)
-            && existing_wt.exists()
-        {
-            let status = workspace::get_workspace_status(&existing_wt)
-                .map_err(|e| anyhow!("failed to inspect existing worktree: {e}"))?;
-            let head_sha = git_rev_parse_head(&existing_wt)?;
-            return Ok(WorktreeHandle {
-                repo_root: canonical_repo,
-                worktree_path: existing_wt,
-                branch: status.git.current_branch,
-                base_branch,
-                head_sha,
-            });
+        if let Some(existing) = refresh_existing_worktree(
+            &canonical_repo,
+            task_id,
+            &base_branch,
+            |checkout, branch| {
+                let config = WorkspaceConfig {
+                    branch: Some(branch.to_owned()),
+                    use_container: false,
+                    base_image: None,
+                    base_branch: Some(base_branch.clone()),
+                };
+                let status = workspace::ensure_workspace(checkout, Some(config), agent_id)
+                    .map_err(|e| anyhow!("native workspace.ensure failed: {e}"))?;
+                let path = status
+                    .git
+                    .worktree_path
+                    .ok_or_else(|| anyhow!("native workspace.ensure did not return a worktree"))?;
+                Ok((path, status.git.current_branch))
+            },
+        )? {
+            return Ok(existing);
         }
 
+        let slug = sanitize_branch_slug(branch_hint);
+        let branch_name = format!("agent/{agent_id}/{task_id}-{slug}");
         let cfg = WorkspaceConfig {
             branch: Some(branch_name.clone()),
             use_container: false,
@@ -3362,26 +3368,31 @@ impl GovernanceKernel for ProcessDecapodAdapter {
             fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
         let base_branch = workspace::resolve_base_branch(&canonical_repo, None);
 
-        // Reuse existing worktree for this task if it already exists on disk,
-        // confirming status through the external Decapod process.
-        if let Some(existing_wt) = workspace::find_workspace_for_task(&canonical_repo, task_id)
-            && existing_wt.exists()
-        {
-            let status_resp =
-                self.call_rpc_typed(&existing_wt, "workspace.status", &WorkspaceStatusParams {})?;
-            let branch = status_resp
-                .pointer("/result/git_branch")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-                .unwrap_or_else(|| git_current_branch(&existing_wt));
-            let head_sha = git_rev_parse_head(&existing_wt)?;
-            return Ok(WorktreeHandle {
-                repo_root: canonical_repo,
-                worktree_path: existing_wt,
-                branch,
-                base_branch,
-                head_sha,
-            });
+        if let Some(existing) = refresh_existing_worktree(
+            &canonical_repo,
+            task_id,
+            &base_branch,
+            |checkout, branch| {
+                let response = self.call_rpc_typed(
+                    checkout,
+                    "workspace.ensure",
+                    &WorkspaceEnsureParams {
+                        branch: Some(branch.to_owned()),
+                    },
+                )?;
+                let result = response
+                    .get("result")
+                    .ok_or_else(|| anyhow!("missing process workspace.ensure result"))?;
+                let path = result["worktree_path"]
+                    .as_str()
+                    .ok_or_else(|| anyhow!("missing process workspace.ensure worktree"))?;
+                let returned_branch = result["branch"]
+                    .as_str()
+                    .ok_or_else(|| anyhow!("missing process workspace.ensure branch"))?;
+                Ok((PathBuf::from(path), returned_branch.to_owned()))
+            },
+        )? {
+            return Ok(existing);
         }
 
         let slug = sanitize_branch_slug(branch_hint);
@@ -7399,6 +7410,45 @@ pub fn short_digest(input: &str) -> String {
     hasher.update(input.as_bytes());
     let digest = hasher.finalize();
     format!("{:x}", digest)[..16].to_string()
+}
+
+// A fresh task claim can advance the lease generation even for the same actor.
+// Decapod must bind the existing checkout to that generation before approval.
+// Do not rerun Pincher's new-workspace setup over the previous agent's work.
+fn refresh_existing_worktree(
+    repo: &Path,
+    task_id: &str,
+    base_branch: &str,
+    ensure: impl FnOnce(&Path, &str) -> Result<(PathBuf, String)>,
+) -> Result<Option<WorktreeHandle>> {
+    let Some(path) = workspace::find_workspace_for_task(repo, task_id) else {
+        return Ok(None);
+    };
+    let before = workspace::observe_checkout(&path);
+    let expected = task_id.replace('-', "_").to_ascii_lowercase();
+    if !before.registered
+        || before.repository_id != workspace::observe_checkout(repo).repository_id
+        || workspace::has_symlink_alias(&path)
+        || !workspace::extract_task_ids_from_branch(&before.branch).contains(&expected)
+    {
+        anyhow::bail!("existing workspace does not match the selected task and repository");
+    }
+    let head_sha = git_rev_parse_head(&path)?;
+    let (returned, branch) = ensure(&path, &before.branch)?;
+    if branch != before.branch
+        || returned.canonicalize()? != path.canonicalize()?
+        || workspace::observe_checkout(&path) != before
+        || git_rev_parse_head(&path)? != head_sha
+    {
+        anyhow::bail!("checkout changed while renewing the task binding");
+    }
+    Ok(Some(WorktreeHandle {
+        repo_root: repo.to_path_buf(),
+        worktree_path: path,
+        branch,
+        base_branch: base_branch.to_owned(),
+        head_sha,
+    }))
 }
 
 fn sanitize_branch_slug(raw: &str) -> String {

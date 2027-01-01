@@ -1256,6 +1256,46 @@ fn process_adapter_rejects_mismatched_actor_and_incompatible_binary() {
 }
 
 #[test]
+fn process_successor_renews_the_same_checkout_before_plan_approval() {
+    let Some(bin) = find_qualified_decapod_v01744_binary() else {
+        return;
+    };
+    let actor = "parity-successor";
+    let repo = init_disposable_full_governed_repo(&bin);
+    let session = acquire_process_session(&bin, repo.path(), actor);
+    let adapter = || {
+        ProcessDecapodAdapter::new(actor)
+            .with_binary(&bin)
+            .with_session_password(session.clone())
+    };
+    let first = adapter();
+    let task = first
+        .create_and_claim_task(repo.path(), actor, "Review draft", "Check app.txt")
+        .unwrap();
+    let original = first
+        .ensure_isolated_worktree(repo.path(), actor, &task.task_id, "inspect")
+        .unwrap();
+    first
+        .approve_workbranch_plan(&original.worktree_path)
+        .unwrap();
+    let draft = original.worktree_path.join("app.txt");
+    fs::write(&draft, "pending draft\n").unwrap();
+
+    let successor = adapter();
+    successor
+        .bind_existing_task(repo.path(), actor, &task.task_id, "Continue review")
+        .unwrap();
+    let renewed = successor
+        .ensure_isolated_worktree(repo.path(), actor, &task.task_id, "continue")
+        .unwrap();
+    assert_eq!(renewed, original);
+    successor
+        .approve_workbranch_plan(&renewed.worktree_path)
+        .expect("the existing worktree must be bound to the successor's claim");
+    assert_eq!(fs::read_to_string(draft).unwrap(), "pending draft\n");
+}
+
+#[test]
 fn parity_process_vs_native_full_mutating_lifecycle_and_exact_receipt() {
     use pincher::governed_run::{
         CustodyBinding, DecapodControlPlane, RepositoryRef, SessionRef, TaskRef, WorkUnitRef,

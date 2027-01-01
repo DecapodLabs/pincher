@@ -799,7 +799,7 @@ fn native_successor_reuses_a_local_sidecar_task_without_initializing_legacy_stor
     git(&["config", "user.email", "pincher-test@example.com"]);
     fs::write(
         root.join(".decapod/config.toml"),
-        "schema_version = \"1.0.0\"\n[repo]\nbackend = \"local\"\n[state]\nbackend = \"sidecar\"\n",
+        "schema_version = \"1.0.0\"\n[custody]\nisolation = \"worktree\"\n[repo]\nbackend = \"local\"\nbase_branch = \"main\"\nmode = \"local\"\n[state]\nbackend = \"sidecar\"\nremote_provisioning = \"manual\"\n",
     )
     .unwrap();
     git(&["add", ".decapod/config.toml"]);
@@ -825,12 +825,34 @@ fn native_successor_reuses_a_local_sidecar_task_without_initializing_legacy_stor
         .bind_existing_task(&root, actor, &task_id, "Inspect project")
         .unwrap();
     assert_eq!(first.task_id, task_id);
+    let original = adapter
+        .ensure_isolated_worktree(&root, actor, &task_id, "original")
+        .unwrap();
+    let draft = original.worktree_path.join("pending.txt");
+    fs::write(&draft, "Preserved draft\n").unwrap();
     let replacement = NativeDecapodAdapter::new(actor);
     let rebound = replacement
         .bind_existing_task(&root, actor, &task_id, "Continue after correction")
         .unwrap();
     assert_eq!(rebound.task_id, task_id);
     assert_eq!(rebound.owner, actor);
+    let successor = replacement
+        .ensure_isolated_worktree(&root, actor, &task_id, "continuation")
+        .unwrap();
+    assert_eq!(successor, original);
+    assert_eq!(fs::read_to_string(draft).unwrap(), "Preserved draft\n");
+    let store = root.join(".decapod/data");
+    todo::check_authoring(&store, &successor.worktree_path, actor, false)
+        .expect("renewed binding must admit existing checkout without a second refresh");
+    let binding = todo::lookup_authoring_binding(&store, &successor.worktree_path)
+        .unwrap()
+        .unwrap();
+    assert_eq!(binding.task_id, task_id);
+    assert_eq!(binding.agent_id, actor);
+    assert_eq!(
+        replacement.current_task_lease_generation(&root, &task_id),
+        Some(u64::try_from(binding.lease_generation).unwrap())
+    );
     let other = NativeDecapodAdapter::new("unrelated-agent");
     let denied = other
         .bind_existing_task(&root, "unrelated-agent", &task_id, "Continue")

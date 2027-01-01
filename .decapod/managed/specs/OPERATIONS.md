@@ -47,6 +47,8 @@ Submit pause or cancel to the serving runtime that owns the run. Another process
 
 For a native `TODO_NOT_FOUND`, confirm the selected repository, task identifier and elected state backend. A local sidecar can be healthy with no `decapod.db`. Do not create a fallback database or a duplicate task to continue a stopped run.
 
+After a fresh claim, renew the binding through `workspace.ensure` on the existing branch. A mismatched checkout or failed renewal requires inspection of task custody and checkout identity before proceeding. Preserve pending work.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -76,7 +78,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f`
+- Repository signal fingerprint: `14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

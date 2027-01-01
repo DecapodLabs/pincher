@@ -186,6 +186,11 @@
       "statement": "A native successor can verify and rebind the same open task when Decapod elects an initialized local Memoria sidecar. Missing stores, missing tasks, foreign owners and hosted mismatches cannot silently create or select a new task or local database.",
       "falsifier": "A live sidecar task returns TODO_NOT_FOUND solely because decapod.db is absent, lookup initializes storage, a different task is bound or a conflicting owner is accepted.",
       "status": "open"
+    },
+    "refresh-worktree-custody": {
+      "statement": "A freshly claimed same-task successor rebinds the existing registered checkout through workspace.ensure in both transports before plan approval. It returns only the same worktree, branch and revision.",
+      "falsifier": "A stale lease reaches approval, an attempted rebind changes the branch or revision, the existing edits disappear, or work continues on a different task checkout.",
+      "status": "open"
     }
   },
   "checkpoints": [
@@ -229,6 +234,14 @@
       "input_digest": "sha256:b60d42221cfc8a7dbbee768205f62c340c42ff4a28232336f94cd68a7f73a2b2",
       "proof_refs": [
         "src/kernel_adapter.rs"
+      ]
+    },
+    {
+      "id": "refresh-worktree-custody",
+      "summary": "Renew the exact branch through workspace.ensure on both transports before approving successor work",
+      "input_digest": "sha256:657fe39863a36d1ca27f30e48058fe4f5765edf86bca043664afc721a152ca1c",
+      "proof_refs": [
+        "tests/todo_id_binding_37.rs"
       ]
     }
   ],
@@ -274,34 +287,34 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed the exact post-lint state_runtime::is_state_store_root call and effective backend lookup together. Both delegate to the same accepted kernel. Existing local sidecar, legacy access, foreign-owner denial and retired-run handling remain unchanged.",
-          "reviewed_code_fingerprint": "9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f",
-          "reviewed_diff_fingerprint": "8436b9a6f2be99f3eb72ee3e959a3a58c774eb1ea9ae06b70b32ff51c520ab94",
-          "spec_material_hash": "a3fb25533744cde8ba42a304509d7fca93756eba45a12469a6b37af8ad69a5f7"
+          "reason": "Reviewed the exact existing-checkout path on both transports. Decapod workspace.ensure renews the task binding before approval. Require the original registered checkout, matching task and repository, unchanged revision and preserved edits.",
+          "reviewed_code_fingerprint": "14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09",
+          "reviewed_diff_fingerprint": "2ab9eb0b89a75bcd5a7a26a15c5b6b7c4a351be72127e26d52f470f517b31c07",
+          "spec_material_hash": "c74f1f4bf6b64ddbacc10f7758a5da3507c9ff04a093363510bfbaf1eac5eb13"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed the exact post-lint state_runtime::is_state_store_root call and effective backend lookup together. Both delegate to the same accepted kernel. Existing local sidecar, legacy access, foreign-owner denial and retired-run handling remain unchanged.",
-          "reviewed_code_fingerprint": "9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f",
-          "reviewed_diff_fingerprint": "8436b9a6f2be99f3eb72ee3e959a3a58c774eb1ea9ae06b70b32ff51c520ab94",
-          "spec_material_hash": "17297f123ffdc3e4eeb6408c081080866eacef103f63ecf3efbd7b5e48508272"
+          "reason": "Reviewed the exact existing-checkout path on both transports. Decapod workspace.ensure renews the task binding before approval. Require the original registered checkout, matching task and repository, unchanged revision and preserved edits.",
+          "reviewed_code_fingerprint": "14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09",
+          "reviewed_diff_fingerprint": "2ab9eb0b89a75bcd5a7a26a15c5b6b7c4a351be72127e26d52f470f517b31c07",
+          "spec_material_hash": "679c0783678a01f611380426b553adf59c2f6ca7fdca73c18322fdac564d3d24"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed the exact post-lint state_runtime::is_state_store_root call and effective backend lookup together. Both delegate to the same accepted kernel. Existing local sidecar, legacy access, foreign-owner denial and retired-run handling remain unchanged.",
-          "reviewed_code_fingerprint": "9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f",
-          "reviewed_diff_fingerprint": "8436b9a6f2be99f3eb72ee3e959a3a58c774eb1ea9ae06b70b32ff51c520ab94",
-          "spec_material_hash": "2ef59cd40f65fefdc1f5f5cca5c697dddf2da591aa8e8c5ebed9e33708149d9b"
+          "reason": "Reviewed the exact existing-checkout path on both transports. Decapod workspace.ensure renews the task binding before approval. Require the original registered checkout, matching task and repository, unchanged revision and preserved edits.",
+          "reviewed_code_fingerprint": "14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09",
+          "reviewed_diff_fingerprint": "2ab9eb0b89a75bcd5a7a26a15c5b6b7c4a351be72127e26d52f470f517b31c07",
+          "spec_material_hash": "bc6e3d9b25619df074b2657c366cd8b875dec1877800944fc7cb5af5adeeeecc"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed the exact post-lint state_runtime::is_state_store_root call and effective backend lookup together. Both delegate to the same accepted kernel. Existing local sidecar, legacy access, foreign-owner denial and retired-run handling remain unchanged.",
-          "reviewed_code_fingerprint": "9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f",
-          "reviewed_diff_fingerprint": "8436b9a6f2be99f3eb72ee3e959a3a58c774eb1ea9ae06b70b32ff51c520ab94",
-          "spec_material_hash": "1d6eaea41b97793f573e73f2fef22a1441652c2ed3c3c2ef35b9936fbe91cdba"
+          "reason": "Reviewed the exact existing-checkout path on both transports. Decapod workspace.ensure renews the task binding before approval. Require the original registered checkout, matching task and repository, unchanged revision and preserved edits.",
+          "reviewed_code_fingerprint": "14b37ca6ca9337a4a2b872442e0b73177bda121b919d6f84a6d9a148627b5a09",
+          "reviewed_diff_fingerprint": "2ab9eb0b89a75bcd5a7a26a15c5b6b7c4a351be72127e26d52f470f517b31c07",
+          "spec_material_hash": "1009a5b497c455f1794758a723ad176a5509e4d97865d388ac9cc2b0090cbc1a"
         }
       ],
       "state": "APPROVED",
@@ -314,13 +327,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798813632Z"
+      "updated_at": "1798814303Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:f8a915a0e016d122b3e5945e120e80a9748091770a8e56b23d6a8fcd23876b69",
+      "artifact_hash": "sha256:779e9ae3aa672265c7e47b3dd9088206558b19c8ff3a56e57182ea90374e42ab",
       "checks": [
         {
           "name": "accepted-clippy",
@@ -410,10 +423,24 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 10
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:11",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 11
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:12",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 12
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 10,
+        "next_sequence": 12,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -550,6 +577,40 @@
                 ],
                 "sequence": 10,
                 "validation_findings": []
+              },
+              {
+                "action": "planning",
+                "custody_event_id": "event:11",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "tests/authority_parity.rs",
+                  "A separate process transport rehearsal encountered AUTHORING_BINDING_STALE after a fresh claim. Both transport adapters read status and return existing checkouts without renewing the binding. The embedded workspace.ensure supports exact existing checkouts and refreshes authoring custody under Decapod. Gracefully cancelled the former superseded controller before correcting this path."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 11,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs tests/authority_parity.rs",
+                "custody_event_id": "event:12",
+                "observations": [
+                  "tests/authority_parity.rs",
+                  "src/kernel_adapter.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "CHANGELOG.md",
+                  "An isolated Decapod 0.208.0 project reproduced stale approval after reclaim. Exact workspace.ensure renewed admission and preserved HEAD and draft. Native and process regressions cover renewal. Full strict validation remains required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 12,
+                "validation_findings": []
               }
             ]
           }
@@ -559,13 +620,16 @@
         "decapod validate --format json",
         "git diff --cached --check",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
+        "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs tests/authority_parity.rs",
         "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs"
       ],
       "destination": "pull request",
       "evidence": [
         "A message can load its own persisted loop before execution unconditionally replaces the existing cancellation entry. Both owners then allocate the same event sequences and temporary snapshot names. Protect mutation admission and final persistence, with interruption responsive and reads independent.",
         "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation.",
+        "A separate process transport rehearsal encountered AUTHORING_BINDING_STALE after a fresh claim. Both transport adapters read status and return existing checkouts without renewing the binding. The embedded workspace.ensure supports exact existing checkouts and refreshes authoring custody under Decapod. Gracefully cancelled the former superseded controller before correcting this path.",
         "After shortening the module path, structural preflight requested a new spec review for the resulting code fingerprint. Reviewed all four canonical paths against the exact post-lint implementation. No additional capability or proof changes.",
+        "An isolated Decapod 0.208.0 project reproduced stale approval after reclaim. Exact workspace.ensure renewed admission and preserved HEAD and draft. Native and process regressions cover renewal. Full strict validation remains required.",
         "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
         "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines.",
         "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required.",
@@ -591,6 +655,7 @@
         "src/kernel_adapter.rs",
         "src/runtime.rs",
         "src/runtime/run_writer.rs",
+        "tests/authority_parity.rs",
         "tests/runtime_mvp.rs",
         "tests/todo_id_binding_37.rs"
       ],
