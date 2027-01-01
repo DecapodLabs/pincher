@@ -9140,7 +9140,8 @@ mod process_claim_tests {
                 "lease_expires_at":"104Z","lease_authority":"remote_cas_authoritative"
             }
         });
-        let read = |value| sidecar_claim_generation(value, "task", "actor", 103);
+        let read =
+            |value: &serde_json::Value| sidecar_claim_generation(value, "task", "actor", 103);
         assert_eq!(read(&response), Some(2));
         response["claim_status"]["lease_authority"] = json!("local_single_host");
         assert_eq!(read(&response), Some(2));

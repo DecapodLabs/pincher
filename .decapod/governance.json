@@ -269,6 +269,14 @@
       "proof_refs": [
         "src/runtime/run_writer.rs"
       ]
+    },
+    {
+      "id": "process-claim-fixture",
+      "summary": "Check each valid and invalid sidecar lease projection independently",
+      "input_digest": "sha256:3403736a73afc2c51206b9de110bbf91bd3cce3279b601ea6b39ef9203d82c75",
+      "proof_refs": [
+        "src/kernel_adapter.rs"
+      ]
     }
   ],
   "intents": {
@@ -316,32 +324,32 @@
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
-          "reviewed_code_fingerprint": "57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6",
-          "reviewed_diff_fingerprint": "66d74287d334c2a9c21d23d38c2d98b141abfdc5a8ab0af5d2f5b0891f2a9cd9",
+          "reviewed_code_fingerprint": "0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82",
+          "reviewed_diff_fingerprint": "acb8fba2a295a1d89e1bd797e3ca3f635d6dce433c0241ffc46e61fd72e55093",
           "spec_material_hash": "5d187a883d56c1dde3bb091afd00e0818f778d797ebef8a806b04feb5710b12a"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
-          "reviewed_code_fingerprint": "57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6",
-          "reviewed_diff_fingerprint": "66d74287d334c2a9c21d23d38c2d98b141abfdc5a8ab0af5d2f5b0891f2a9cd9",
+          "reviewed_code_fingerprint": "0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82",
+          "reviewed_diff_fingerprint": "acb8fba2a295a1d89e1bd797e3ca3f635d6dce433c0241ffc46e61fd72e55093",
           "spec_material_hash": "fe1850f098d31c5d9681d3a3e2c2bc0f16b5578cadcf0aa8afafd5cc6642b91e"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
-          "reviewed_code_fingerprint": "57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6",
-          "reviewed_diff_fingerprint": "66d74287d334c2a9c21d23d38c2d98b141abfdc5a8ab0af5d2f5b0891f2a9cd9",
+          "reviewed_code_fingerprint": "0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82",
+          "reviewed_diff_fingerprint": "acb8fba2a295a1d89e1bd797e3ca3f635d6dce433c0241ffc46e61fd72e55093",
           "spec_material_hash": "bc2df1cc42774cacebc8c6efb31f5fe0abefaa234b192708d524470dbff23638"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Reviewed the exact Decapod sidecar claim projection, original generation, authority and expiry, loss of custody, publication admission and preserved readback. No caller authority expansion.",
-          "reviewed_code_fingerprint": "57f2ad79b840199dff5444c36229cd7ceb196a9e1056a0397793f998cd3d84b6",
-          "reviewed_diff_fingerprint": "66d74287d334c2a9c21d23d38c2d98b141abfdc5a8ab0af5d2f5b0891f2a9cd9",
+          "reviewed_code_fingerprint": "0918ab5a7a3537723f6b2e12b948bc5b085fb82c534cf933f15b265b8c142e82",
+          "reviewed_diff_fingerprint": "acb8fba2a295a1d89e1bd797e3ca3f635d6dce433c0241ffc46e61fd72e55093",
           "spec_material_hash": "a1ac2b897f434685347997dc5668cd897badf35eceefb4040ac0848d0e7b2d0f"
         }
       ],
@@ -355,13 +363,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798818000Z"
+      "updated_at": "1798818139Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:d45e7173381ea84637a0a173df8476a29f7b1897c3fe20ba7b224a357281ea5b",
+      "artifact_hash": "sha256:74a528f98065def85fc7dac1d54d2742373f902ed3a17b79dfedb89bbe25b3da",
       "checks": [
         {
           "name": "accepted-clippy",
@@ -493,10 +501,17 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 16
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:17",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 17
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 16,
+        "next_sequence": 17,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -736,6 +751,21 @@
                 ],
                 "sequence": 16,
                 "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs",
+                "custody_event_id": "event:17",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "Attempt 8 rejected a test-only closure whose inferred reference lifetime spanned all fixture mutations. Constrain the argument type to make each observation independent. Re-reviewed the exact implementation and retained all negative-case assertions. Fresh strict validation required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 17,
+                "validation_findings": []
               }
             ]
           }
@@ -744,6 +774,7 @@
       "declared_commands": [
         "decapod validate --format json",
         "git diff --cached --check",
+        "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs src/runtime.rs src/runtime/run_writer.rs src/server/publication.rs tests/authority_parity.rs",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
         "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs tests/authority_parity.rs",
@@ -759,6 +790,7 @@
         "After shortening the module path, structural preflight requested a new spec review for the resulting code fingerprint. Reviewed all four canonical paths against the exact post-lint implementation. No additional capability or proof changes.",
         "An isolated Decapod 0.208.0 project reproduced stale approval after reclaim. Exact workspace.ensure renewed admission and preserved HEAD and draft. Native and process regressions cover renewal. Full strict validation remains required.",
         "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
+        "Attempt 8 rejected a test-only closure whose inferred reference lifetime spanned all fixture mutations. Constrain the argument type to make each observation independent. Re-reviewed the exact implementation and retained all negative-case assertions. Fresh strict validation required.",
         "Decapod 0.208.0 stores epoch_ref in the validation section and an epoch entry at the top level, and may fold CI reasons into warnings. The public read_section API expands both fields. Comparing a raw section to the expanded receipt blocks valid publication. Use parse_historical_bytes, load, expand_historical_section and locked write_sections. Retain all current checks and reject unrelated changes.",
         "Independent released Decapod 0.208.0 controller on an isolated local sidecar confirmed same-task same-actor todo.claim generations 1 and 2, matching todo claim-status and missing in todo get. The hosted process rehearsal confirmed the same omission with remote authority. Require exact generation and retain only the prior observation on absent authority. Do not change native or legacy kernel contracts.",
         "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines.",
