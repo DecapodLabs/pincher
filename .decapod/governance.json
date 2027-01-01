@@ -222,6 +222,14 @@
       "proof_refs": [
         "src/kernel_adapter.rs"
       ]
+    },
+    {
+      "id": "sidecar-import-review",
+      "summary": "Bind storage and custody review to the current kernel adapter",
+      "input_digest": "sha256:b60d42221cfc8a7dbbee768205f62c340c42ff4a28232336f94cd68a7f73a2b2",
+      "proof_refs": [
+        "src/kernel_adapter.rs"
+      ]
     }
   ],
   "intents": {
@@ -266,33 +274,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed native task lookup and rebind against the Decapod 0.208.0 state resolver and claim response. Preserve the selected local store, hosted parity and original task identity. Require an affirmative claim before custody.",
-          "reviewed_code_fingerprint": "ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854",
-          "reviewed_diff_fingerprint": "36bb765a64c92de77572eb5263554eacfc6a78362e03b00c4e9c759b0041bd83",
+          "reason": "Reviewed the exact post-lint state_runtime::is_state_store_root call and effective backend lookup together. Both delegate to the same accepted kernel. Existing local sidecar, legacy access, foreign-owner denial and retired-run handling remain unchanged.",
+          "reviewed_code_fingerprint": "9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f",
+          "reviewed_diff_fingerprint": "8436b9a6f2be99f3eb72ee3e959a3a58c774eb1ea9ae06b70b32ff51c520ab94",
           "spec_material_hash": "a3fb25533744cde8ba42a304509d7fca93756eba45a12469a6b37af8ad69a5f7"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed native task lookup and rebind against the Decapod 0.208.0 state resolver and claim response. Preserve the selected local store, hosted parity and original task identity. Require an affirmative claim before custody.",
-          "reviewed_code_fingerprint": "ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854",
-          "reviewed_diff_fingerprint": "36bb765a64c92de77572eb5263554eacfc6a78362e03b00c4e9c759b0041bd83",
+          "reason": "Reviewed the exact post-lint state_runtime::is_state_store_root call and effective backend lookup together. Both delegate to the same accepted kernel. Existing local sidecar, legacy access, foreign-owner denial and retired-run handling remain unchanged.",
+          "reviewed_code_fingerprint": "9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f",
+          "reviewed_diff_fingerprint": "8436b9a6f2be99f3eb72ee3e959a3a58c774eb1ea9ae06b70b32ff51c520ab94",
           "spec_material_hash": "17297f123ffdc3e4eeb6408c081080866eacef103f63ecf3efbd7b5e48508272"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed native task lookup and rebind against the Decapod 0.208.0 state resolver and claim response. Preserve the selected local store, hosted parity and original task identity. Require an affirmative claim before custody.",
-          "reviewed_code_fingerprint": "ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854",
-          "reviewed_diff_fingerprint": "36bb765a64c92de77572eb5263554eacfc6a78362e03b00c4e9c759b0041bd83",
+          "reason": "Reviewed the exact post-lint state_runtime::is_state_store_root call and effective backend lookup together. Both delegate to the same accepted kernel. Existing local sidecar, legacy access, foreign-owner denial and retired-run handling remain unchanged.",
+          "reviewed_code_fingerprint": "9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f",
+          "reviewed_diff_fingerprint": "8436b9a6f2be99f3eb72ee3e959a3a58c774eb1ea9ae06b70b32ff51c520ab94",
           "spec_material_hash": "2ef59cd40f65fefdc1f5f5cca5c697dddf2da591aa8e8c5ebed9e33708149d9b"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed native task lookup and rebind against the Decapod 0.208.0 state resolver and claim response. Preserve the selected local store, hosted parity and original task identity. Require an affirmative claim before custody.",
-          "reviewed_code_fingerprint": "ff902a47dff8443c3ab18b13f3821219eceb9da608979f1132af149363f4b854",
-          "reviewed_diff_fingerprint": "36bb765a64c92de77572eb5263554eacfc6a78362e03b00c4e9c759b0041bd83",
+          "reason": "Reviewed the exact post-lint state_runtime::is_state_store_root call and effective backend lookup together. Both delegate to the same accepted kernel. Existing local sidecar, legacy access, foreign-owner denial and retired-run handling remain unchanged.",
+          "reviewed_code_fingerprint": "9775cb06bb8ff0982561609cd76023b0902c2cada7fadd17ce38b04cf03aa10f",
+          "reviewed_diff_fingerprint": "8436b9a6f2be99f3eb72ee3e959a3a58c774eb1ea9ae06b70b32ff51c520ab94",
           "spec_material_hash": "1d6eaea41b97793f573e73f2fef22a1441652c2ed3c3c2ef35b9936fbe91cdba"
         }
       ],
@@ -306,13 +314,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798813464Z"
+      "updated_at": "1798813632Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:4a11b8595a1ccfc0119d0a19f509f82b8c8a35f25462b70b630d669c5b660405",
+      "artifact_hash": "sha256:f8a915a0e016d122b3e5945e120e80a9748091770a8e56b23d6a8fcd23876b69",
       "checks": [
         {
           "name": "accepted-clippy",
@@ -325,6 +333,10 @@
         {
           "name": "inventory",
           "status": "passed"
+        },
+        {
+          "name": "review-binding",
+          "status": "failed"
         },
         {
           "name": "superseded-attempt",
@@ -391,10 +403,17 @@
             "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 9
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:10",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 10
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 9,
+        "next_sequence": 10,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
@@ -514,6 +533,23 @@
                 ],
                 "sequence": 9,
                 "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:10",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "After shortening the module path, structural preflight requested a new spec review for the resulting code fingerprint. Reviewed all four canonical paths against the exact post-lint implementation. No additional capability or proof changes."
+                ],
+                "proof_refs": [
+                  "review-binding"
+                ],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 10,
+                "validation_findings": []
               }
             ]
           }
@@ -529,6 +565,7 @@
       "evidence": [
         "A message can load its own persisted loop before execution unconditionally replaces the existing cancellation entry. Both owners then allocate the same event sequences and temporary snapshot names. Protect mutation admission and final persistence, with interruption responsive and reads independent.",
         "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation.",
+        "After shortening the module path, structural preflight requested a new spec review for the resulting code fingerprint. Reviewed all four canonical paths against the exact post-lint implementation. No additional capability or proof changes.",
         "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
         "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines.",
         "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required.",
