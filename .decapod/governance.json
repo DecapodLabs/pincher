@@ -173,6 +173,11 @@
       "id": "studio-publication-2",
       "summary": "Bind the final HTTP denial tests to all reviewed specs",
       "input_digest": "sha256:96de97ea70d659f33c6be36aa2d6e4b6b667d3da34c7fab39d12ba4d8eb32356"
+    },
+    {
+      "id": "studio-publication-3",
+      "summary": "Align generated projections with the accepted Pincher release pin",
+      "input_digest": "sha256:92e258935c930774830d6b07a19ff129aa4558212062418419c30807b2094844"
     }
   ],
   "intents": {
@@ -218,7 +223,7 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
           "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "6cd3ebb241ee1b139bacb8781aa54d33f4b6298b0cdfe23556720d7af05410c2",
+          "reviewed_diff_fingerprint": "78e1de5c43daafed41e667a750271547627faf5fcb5560558fa5460da13238af",
           "spec_material_hash": "2928d50a5ac2f71b00429fdc734270f4603ef92de35ede9397f904cde8459563"
         },
         {
@@ -226,7 +231,7 @@
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
           "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "6cd3ebb241ee1b139bacb8781aa54d33f4b6298b0cdfe23556720d7af05410c2",
+          "reviewed_diff_fingerprint": "78e1de5c43daafed41e667a750271547627faf5fcb5560558fa5460da13238af",
           "spec_material_hash": "acfc681ce96a18490cd7221db2725b1968b39b373ecb897f54841481b2f23ce4"
         },
         {
@@ -234,7 +239,7 @@
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
           "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "6cd3ebb241ee1b139bacb8781aa54d33f4b6298b0cdfe23556720d7af05410c2",
+          "reviewed_diff_fingerprint": "78e1de5c43daafed41e667a750271547627faf5fcb5560558fa5460da13238af",
           "spec_material_hash": "235025659f47015899670276c52e789d39d0603b223eb147b955b4787af0b624"
         },
         {
@@ -242,7 +247,7 @@
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
           "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "6cd3ebb241ee1b139bacb8781aa54d33f4b6298b0cdfe23556720d7af05410c2",
+          "reviewed_diff_fingerprint": "78e1de5c43daafed41e667a750271547627faf5fcb5560558fa5460da13238af",
           "spec_material_hash": "8b1207ca4c8546a721af7b891acddf1527e0b8b82f04136f169a15542891abea"
         }
       ],
@@ -254,14 +259,14 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798791616Z"
+      "updated_at": "1798791948Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch",
         "No browser-selected paths, credential transfer, arbitrary Git operations or simulated delivery"
       ],
-      "artifact_hash": "sha256:b7c2f4857cb5c98a9f0c5032226a964d0f9ecc7f175ce0eac98aaf2683130dd6",
+      "artifact_hash": "sha256:1d3fa4b461dc704f1fe8dfb8daaed34d2f150b0e6363f304028c340611d456e0",
       "checks": [
         {
           "name": "execution-admission",
@@ -269,6 +274,10 @@
         },
         {
           "name": "initial-validation",
+          "status": "failed"
+        },
+        {
+          "name": "release-bound-surfaces",
           "status": "failed"
         },
         {
@@ -311,10 +320,17 @@
             "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
             "kind": "trajectory_step_recorded",
             "sequence": 6
+          },
+          {
+            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "event_id": "event:7",
+            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "kind": "trajectory_step_recorded",
+            "sequence": 7
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 6,
+        "next_sequence": 7,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB84VAET1RJTS28JTTMD59DF": {
@@ -377,6 +393,22 @@
                 ],
                 "sequence": 6,
                 "validation_findings": []
+              },
+              {
+                "action": "validation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:7",
+                "observations": [
+                  "The default controller was ahead of the accepted Pincher entrypoint release. Selected the installed 0.206.2 controller that exactly matches accepted targets and GitHub validation. Retained all proof commands and source inventory declarations."
+                ],
+                "proof_refs": [
+                  "release-bound-surfaces"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 7,
+                "validation_findings": []
               }
             ]
           }
@@ -392,6 +424,7 @@
       "evidence": [
         "Publication requires bearer and single-repository opt-in, exact kernel proof, commit and branch. Candidate tests cover hostile input and negative readback.",
         "STALE_SPEC_REVIEW after adding HTTP denial checks to tests/runtime_mvp.rs. Re-reviewed final source and tests.",
+        "The default controller was ahead of the accepted Pincher entrypoint release. Selected the installed 0.206.2 controller that exactly matches accepted targets and GitHub validation. Retained all proof commands and source inventory declarations.",
         "workspace.publish RPC delegates all source and authority checks to Decapod. Host run snapshots alone cannot establish readiness."
       ],
       "inspected_files": [
