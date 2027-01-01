@@ -1,5 +1,9 @@
 # Security
 
+## Publication orientation
+
+Only Decapod may record constitutional awareness. Do not copy awareness markers, pass controller secrets to an executor, or grant publication based on the orientation response. The original controller still enforces session, validation, review and forge gates.
+
 ## Reviewed Studio publication
 
 The runtime must have exactly one allowed checkout and explicit `PINCHER_STUDIO_PUBLICATION=1` before accepting a publication request. No caller can select the worktree, pass a shell command, send validation results or provide credentials. Recheck the stored receipt and claim, refuse dirty material and serialize publication within each server. The kernel verifies publication again before a remote effect.
@@ -72,7 +76,7 @@ Match the exact task, principal, active status, positive generation, lease autho
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
+- Repository signal fingerprint: `5eb114f7a3598336fc31b9ff4ffaa5281eb79bb955ff6ddf19fb9baa68ab468b`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

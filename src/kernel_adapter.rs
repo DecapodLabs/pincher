@@ -3008,6 +3008,25 @@ impl ProcessDecapodAdapter {
 
 impl GovernanceKernel for ProcessDecapodAdapter {
     fn publish_reviewed_workspace(&self, root: &Path) -> Result<serde_json::Value> {
+        // Validation and context resolution do not read the core constitution.
+        // Resolve it in the reviewed checkout under the publishing session.
+        let section = decapod_kernel::core::assets::active_orientation_id();
+        let orientation = self.call_rpc_typed(
+            root,
+            "constitution.get",
+            &decapod_kernel::core::rpc::ConstitutionGetParams {
+                section: section.to_owned(),
+                subsection: None,
+                resolved: Some(true),
+            },
+        )?;
+        anyhow::ensure!(
+            orientation["result"]["section"].as_str() == Some(section)
+                && orientation["result"]["content"]
+                    .as_object()
+                    .is_some_and(|doc| !doc.is_empty()),
+            "Missing publication orientation for the reviewed workspace"
+        );
         self.call_rpc_typed(
             root,
             "workspace.publish",
@@ -9164,6 +9183,80 @@ mod process_claim_tests {
             let mut changed = response.clone();
             *changed.pointer_mut(pointer).unwrap() = replacement;
             assert_eq!(read(&changed), None, "{pointer}");
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod publication_orientation_tests {
+    use super::{GovernanceKernel, ProcessDecapodAdapter, REQUIRED_PROCESS_CAPABILITIES};
+    use serde_json::json;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn publication_requires_core_in_the_same_process_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        let binary = root.path().join("controller");
+        let calls = root.path().join("calls");
+        let section = decapod_kernel::core::assets::active_orientation_id();
+        let capabilities: Vec<_> = REQUIRED_PROCESS_CAPABILITIES
+            .iter()
+            .map(|name| json!({"name":name}))
+            .collect();
+        let caps = json!({"version":"0.208.0","capabilities":capabilities});
+        let script = r#"#!/bin/sh
+set -eu
+if test "$1" = capabilities; then
+    cd "$(dirname "$0")"
+    cat capabilities
+    exit
+fi
+test "$DECAPOD_AGENT_ID" = reviewer
+test "$PWD" -ef "$(dirname "$0")"
+test "$1" = rpc
+test "$2" = --stdin
+request=$(cat)
+echo "$request" >> calls
+case "$request" in
+    *constitution.get*) cat orientation ;;
+    *workspace.publish*) echo '{"success":true,"result":{"published":true}}' ;;
+    *) exit 2 ;;
+esac
+"#;
+        fs::write(&binary, script).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(root.path().join("capabilities"), caps.to_string()).unwrap();
+        let adapter = ProcessDecapodAdapter::new("reviewer").with_binary(&binary);
+        for (reply, allowed) in [
+            (
+                json!({"success":false,"error":{"code":"not_available"}}),
+                false,
+            ),
+            (
+                json!({"success":true,"result":{"section":"wrong","content":{"id":"wrong"}}}),
+                false,
+            ),
+            (json!({"success":true,"result":{"section":section}}), false),
+            (
+                json!({"success":true,"result":{"section":section,"content":{"id":section}}}),
+                true,
+            ),
+        ] {
+            fs::write(&calls, "").unwrap();
+            fs::write(root.path().join("orientation"), reply.to_string()).unwrap();
+            let response = adapter.publish_reviewed_workspace(root.path());
+            assert_eq!(response.is_ok(), allowed, "{response:?}");
+            let requests: Vec<serde_json::Value> = fs::read_to_string(&calls)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(requests.len(), if allowed { 2 } else { 1 });
+            assert_eq!(requests[0]["op"], "constitution.get");
+            assert_eq!(requests[0]["params"]["section"], section);
+            if allowed {
+                assert_eq!(requests[1]["op"], "workspace.publish");
+            }
         }
     }
 }

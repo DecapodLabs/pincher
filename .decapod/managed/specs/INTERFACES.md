@@ -1,5 +1,9 @@
 # Interfaces
 
+## Publication orientation
+
+Before sending workspace.publish on the process transport, request constitution.get with the active orientation ID and resolved content. Require a successful reply for that section with a nonempty document. A failed lookup ends that attempt before the publish RPC.
+
 ## Reviewed Studio publication
 
 Authenticated `POST /v1/runs/{run_id}/publication` accepts only `repo`, `action` (`inspect` or `open_pr`), `candidate_sha`, `accepted_base_sha` and `kernel_receipt_id`. Inspection reports reviewed filenames. A successful open returns the verified PR URL on the same branch and commit. A missing, failed, busy or unconfirmed response requires reconciliation before retry.
@@ -138,7 +142,7 @@ A superseded process run or an older sidecar run without a recorded lease genera
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
+- Repository signal fingerprint: `5eb114f7a3598336fc31b9ff4ffaa5281eb79bb955ff6ddf19fb9baa68ab468b`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
