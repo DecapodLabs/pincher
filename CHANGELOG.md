@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2](https://github.com/DecapodLabs/pincher/compare/v0.7.1...v0.7.2) - 2027-01-01
+
+### Added
+
+- *(runtime)* preserve unfinished work at turn limit without charging a runtime failure ([#100](https://github.com/DecapodLabs/pincher/pull/100))
+
+### Fixed
+
+- *(runtime)* check stronger stop reasons after loop exhaustion without cutting multi-turn loops short ([#100](https://github.com/DecapodLabs/pincher/pull/100))
+
+### Other
+
+- *(govern)* approve plan, reconcile sources digest, and bind #100 governance artifacts
+
 ## [0.7.1](https://github.com/DecapodLabs/pincher/compare/v0.7.0...v0.7.1) - 2026-12-30
 
 ### Other
