@@ -148,45 +148,56 @@
     }
   },
   "change": {
-    "id": "change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+    "id": "change_01MB8810D883S9E8070NY26J1D",
     "base_commit": "bce1a8b8bc7f102f171a063dd2aad9a5ff76196f",
     "target_base": "origin/main"
   },
   "claims": {
-    "publication": {
-      "statement": "Requests without fresh exact-run approval and canonical proof never publish, and only verified forge readback produces a PR receipt.",
-      "falsifier": "Missing or stale receipt, arbitrary worktree, drifted revision or unverifiable response produces a PR link.",
-      "status": "open"
+    "release-parity": {
+      "statement": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
+      "falsifier": "Compatibility breaks, an existing authority boundary changes, or a required release check fails",
+      "status": "open",
+      "proof_refs": [
+        "scripts/test_cascade_upgrade_deps.py"
+      ]
+    },
+    "rpc-compatibility": {
+      "statement": "Protect the complete wire contract for the existing context request when Decapod adds optional display and advisory inputs",
+      "falsifier": "The accepted request no longer decodes, the query, task or limit changes, or the request starts opting into presentation modes",
+      "status": "open",
+      "proof_refs": [
+        "tests/authority_parity.rs"
+      ]
     }
   },
   "checkpoints": [
     {
-      "id": "studio-publication-1",
-      "summary": "Expose review and exact-candidate publication via Decapod authority",
-      "input_digest": "sha256:37be7aabf73421177fd886034e2fbf312a2dbc1686467b0277d1c4a0b3159780",
+      "id": "rpc-compatibility",
+      "summary": "Require an exact bounded context wire round trip through the pinned kernel",
+      "input_digest": "sha256:7cd48ace81f4a461320c424eded835dbb666c8cd31aaca0b393df6de860bd59a",
       "proof_refs": [
-        "src/server/publication.rs",
-        "tests/runtime_mvp.rs"
+        "tests/authority_parity.rs"
       ]
     },
     {
-      "id": "studio-publication-2",
-      "summary": "Bind the final HTTP denial tests to all reviewed specs",
-      "input_digest": "sha256:96de97ea70d659f33c6be36aa2d6e4b6b667d3da34c7fab39d12ba4d8eb32356"
+      "id": "rpc-parity-integration",
+      "summary": "Preserve the accepted publication service and check bounded context wire parity",
+      "input_digest": "sha256:253cb17736b56e167ae4ab1d2f05e6a9afc7fe41db64ca573ad42d4bfafae701",
+      "proof_refs": [
+        "tests/authority_parity.rs"
+      ]
     },
     {
-      "id": "studio-publication-3",
-      "summary": "Align generated projections with the accepted Pincher release pin",
-      "input_digest": "sha256:92e258935c930774830d6b07a19ff129aa4558212062418419c30807b2094844"
-    },
-    {
-      "id": "studio-publication-4",
-      "summary": "Review the accepted v0.7.2 source inventory, preserving every proof obligation",
-      "input_digest": "sha256:0fb604e29bb44d723adce7eed66cb85de2f197e0750ff0a99f96beb7c5780864"
+      "id": "rpc-parity-rebind",
+      "summary": "Bind context wire review to the post-merge comparison",
+      "input_digest": "sha256:5d839fe04f66830ec11423a7b0da8726a42638aadd46a0f56ba6c9fbb1a48b3b",
+      "proof_refs": [
+        "tests/authority_parity.rs"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q": {
+    "intent:change_01MB8810D883S9E8070NY26J1D": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -196,14 +207,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+      "id": "intent:change_01MB8810D883S9E8070NY26J1D",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Bind Studio publication to current independently verified run and accepted target\n\nAbaxi #145. Expose exact-run publication through existing Decapod authority after review, read back remote state before retry and refuse drift.",
-      "refined_intent": "Bind Studio publication to current independently verified run and accepted target\n\nAbaxi #145. Expose exact-run publication through existing Decapod authority after review, read back remote state before retry and refuse drift.",
+      "raw_intent": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
+      "refined_intent": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -216,157 +227,143 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Bind a Studio publication request to the reconciled canonical authority, allowed repository, exact candidate, base, receipt and clean branch. Invoke Decapod workspace.publish with the existing session and return only independently verified remote publication status.",
+      "intent": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
       "phases": [],
       "proof_hooks": [
-        "Authenticated route and no-proof rejection tests, publication readback tests, full validation"
+        "decapod validate"
       ],
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
-          "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "6a6c4be7f9844b36fb7bc1b40ffd0f810e4cb05b145cfc0e6e1cef2a527281a5",
+          "reason": "This verifier exercises the existing Decapod transport. Adapter selection and state boundaries are unchanged.",
+          "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
+          "reviewed_diff_fingerprint": "f85272ca44976647f4dec7717c56c30be998398c20e1142e501e13b916bcaace",
           "spec_material_hash": "2928d50a5ac2f71b00429fdc734270f4603ef92de35ede9397f904cde8459563"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
-          "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "6a6c4be7f9844b36fb7bc1b40ffd0f810e4cb05b145cfc0e6e1cef2a527281a5",
-          "spec_material_hash": "acfc681ce96a18490cd7221db2725b1968b39b373ecb897f54841481b2f23ce4"
+          "reason": "Record the exact bounded context payload, typed round trip and absence of opt-in presentation settings.",
+          "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
+          "reviewed_diff_fingerprint": "f85272ca44976647f4dec7717c56c30be998398c20e1142e501e13b916bcaace",
+          "spec_material_hash": "be4cdd1bf46a114fe0dc32608af8ec292a25dfed82e51f48038c6ad0eedf0d8a"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
-          "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "6a6c4be7f9844b36fb7bc1b40ffd0f810e4cb05b145cfc0e6e1cef2a527281a5",
+          "reason": "Keep the current kernel pin and proof commands while verifying the existing contract before the cascade.",
+          "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
+          "reviewed_diff_fingerprint": "f85272ca44976647f4dec7717c56c30be998398c20e1142e501e13b916bcaace",
           "spec_material_hash": "235025659f47015899670276c52e789d39d0603b223eb147b955b4787af0b624"
         },
         {
-          "disposition": "updated",
+          "disposition": "unchanged_with_reason",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
-          "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
-          "reviewed_diff_fingerprint": "6a6c4be7f9844b36fb7bc1b40ffd0f810e4cb05b145cfc0e6e1cef2a527281a5",
+          "reason": "Only a synthetic query is deserialized. The test checks the existing task, query and limit and makes no live dispatch.",
+          "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
+          "reviewed_diff_fingerprint": "f85272ca44976647f4dec7717c56c30be998398c20e1142e501e13b916bcaace",
           "spec_material_hash": "8b1207ca4c8546a721af7b891acddf1527e0b8b82f04136f169a15542891abea"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Bind Studio publication to current independently verified run and accepted target",
+      "title": "Restore Pincher upstream release parity for ABAXI Studio by reconciling verified Decapod RPC contracts without weakening authority",
       "todo_ids": [
-        "code_01mb84stwr2ad76d"
+        "cicd_01mb87z9neab4k7b"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798792108Z"
+      "updated_at": "1798799247Z"
     },
     "trajectory": {
       "active_boundaries": [
-        "Current claimed task and isolated work branch",
-        "No browser-selected paths, credential transfer, arbitrary Git operations or simulated delivery"
+        "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:4a20d2ebbe79f7dc7335deda0129cdc9bdfd080a730ec2d50b276385cca127a8",
+      "artifact_hash": "sha256:26b992b02e89fd3cbea65d8b011a761ed369e4b841df0359d3d3ea49f09238cc",
       "checks": [
         {
-          "name": "execution-admission",
+          "name": "accepted publication change preserved",
           "status": "passed"
         },
         {
-          "name": "initial-validation",
+          "name": "cascade dry run 0.209.1",
+          "status": "passed"
+        },
+        {
+          "name": "matched upstream crate and release",
+          "status": "passed"
+        },
+        {
+          "name": "pre-merge diff review",
           "status": "failed"
-        },
-        {
-          "name": "inventory-review",
-          "status": "passed"
-        },
-        {
-          "name": "release-bound-surfaces",
-          "status": "failed"
-        },
-        {
-          "name": "staged-diff",
-          "status": "passed"
         }
       ],
-      "current_phase": "validation",
+      "current_phase": "intent",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "detail": "trajectory:branch_01MB8810QR937D8D8F8XYAJJCC",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "trajectory_step_recorded",
             "sequence": 4
           },
           {
-            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "detail": "trajectory:branch_01MB8810QR937D8D8F8XYAJJCC",
             "event_id": "event:5",
-            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "trajectory_step_recorded",
             "sequence": 5
           },
           {
-            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "detail": "trajectory:branch_01MB8810QR937D8D8F8XYAJJCC",
             "event_id": "event:6",
-            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "trajectory_step_recorded",
             "sequence": 6
           },
           {
-            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "detail": "trajectory:branch_01MB8810QR937D8D8F8XYAJJCC",
             "event_id": "event:7",
-            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "trajectory_step_recorded",
             "sequence": 7
-          },
-          {
-            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
-            "event_id": "event:8",
-            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
-            "kind": "trajectory_step_recorded",
-            "sequence": 8
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 8,
+        "next_sequence": 7,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MB84VAET1RJTS28JTTMD59DF": {
+          "branch_01MB8810QR937D8D8F8XYAJJCC": {
             "evidence_only": true,
-            "id": "branch_01MB84VAET1RJTS28JTTMD59DF",
-            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "id": "branch_01MB8810QR937D8D8F8XYAJJCC",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "steps": [
               {
-                "action": "implementation",
-                "command": "decapod govern plan check-execute",
+                "action": "trajectory.record",
                 "custody_event_id": "event:4",
                 "observations": [
                   "src/kernel_adapter.rs",
-                  "src/runtime.rs",
-                  "src/host_contract.rs",
-                  "src/server.rs",
-                  "workspace.publish RPC delegates all source and authority checks to Decapod. Host run snapshots alone cannot establish readiness."
+                  "src/decapod/rpc.rs",
+                  "tests/authority_parity.rs",
+                  "scripts/cascade-upgrade-deps.py"
                 ],
                 "proof_refs": [
-                  "execution-admission"
+                  "cascade dry run 0.209.1"
                 ],
                 "scope": [
                   "root"
@@ -375,18 +372,16 @@
                 "validation_findings": []
               },
               {
-                "action": "validation",
-                "command": "decapod rpc --op specs.refresh",
+                "action": "trajectory.record",
+                "command": "python3 scripts/cascade-upgrade-deps.py --json --dry-run",
                 "custody_event_id": "event:5",
                 "observations": [
-                  "src/kernel_adapter.rs",
-                  "src/server.rs",
-                  "src/server/publication.rs",
-                  "tests/runtime_mvp.rs",
-                  "Publication requires bearer and single-repository opt-in, exact kernel proof, commit and branch. Candidate tests cover hostile input and negative readback."
+                  "tests/authority_parity.rs",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  "Decapod 0.209.1 adds omitted display and advisory inputs. The accepted fixture uses a version-specific struct literal. First check wire parity against the current pin so both accepted and candidate verifiers exercise the same request. The dependency change follows separately."
                 ],
                 "proof_refs": [
-                  "staged-diff"
+                  "matched upstream crate and release"
                 ],
                 "scope": [
                   "root"
@@ -395,14 +390,16 @@
                 "validation_findings": []
               },
               {
-                "action": "validation",
-                "command": "decapod validate --format json",
+                "action": "trajectory.record",
+                "command": "decapod govern artifacts reconcile-merge",
                 "custody_event_id": "event:6",
                 "observations": [
-                  "STALE_SPEC_REVIEW after adding HTTP denial checks to tests/runtime_mvp.rs. Re-reviewed final source and tests."
+                  "tests/authority_parity.rs",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  "Integrated the exact accepted Studio publication tree. Only the request parity check and its corresponding living specification differ from the new base ahead of regenerating the controller records. No changes to the kernel version or release authority."
                 ],
                 "proof_refs": [
-                  "initial-validation"
+                  "accepted publication change preserved"
                 ],
                 "scope": [
                   "root"
@@ -411,36 +408,21 @@
                 "validation_findings": []
               },
               {
-                "action": "validation",
+                "action": "trajectory.record",
                 "command": "decapod validate --format json",
                 "custody_event_id": "event:7",
                 "observations": [
-                  "The default controller was ahead of the accepted Pincher entrypoint release. Selected the installed 0.206.2 controller that exactly matches accepted targets and GitHub validation. Retained all proof commands and source inventory declarations."
+                  "tests/authority_parity.rs",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  "STALE_SPEC_REVIEW reported equal code and spec hashes but a new diff fingerprint once the publication merge became an ancestor. Reviewed the final comparison against accepted main with all publication changes preserved."
                 ],
                 "proof_refs": [
-                  "release-bound-surfaces"
+                  "pre-merge diff review"
                 ],
                 "scope": [
                   "root"
                 ],
                 "sequence": 7,
-                "validation_findings": []
-              },
-              {
-                "action": "validation",
-                "command": "decapod validate --format json",
-                "custody_event_id": "event:8",
-                "observations": [
-                  ".decapod/config.toml",
-                  "Inspected eight agent.init source hashes, coverage and the prior reviewed commit bbc26b9. Only Cargo.lock and Cargo.toml package version changed at accepted release v0.7.2. Reconciled the digest through Decapod action write with the existing commands unchanged."
-                ],
-                "proof_refs": [
-                  "inventory-review"
-                ],
-                "scope": [
-                  "root"
-                ],
-                "sequence": 8,
                 "validation_findings": []
               }
             ]
@@ -448,32 +430,27 @@
         }
       },
       "declared_commands": [
-        "decapod govern plan check-execute",
+        "decapod govern artifacts reconcile-merge",
         "decapod rpc --op specs.refresh",
         "decapod validate --format json",
-        "git diff --cached --check"
+        "python3 scripts/cascade-upgrade-deps.py --json --dry-run"
       ],
       "destination": "pull request",
       "evidence": [
-        "Inspected eight agent.init source hashes, coverage and the prior reviewed commit bbc26b9. Only Cargo.lock and Cargo.toml package version changed at accepted release v0.7.2. Reconciled the digest through Decapod action write with the existing commands unchanged.",
-        "Publication requires bearer and single-repository opt-in, exact kernel proof, commit and branch. Candidate tests cover hostile input and negative readback.",
-        "STALE_SPEC_REVIEW after adding HTTP denial checks to tests/runtime_mvp.rs. Re-reviewed final source and tests.",
-        "The default controller was ahead of the accepted Pincher entrypoint release. Selected the installed 0.206.2 controller that exactly matches accepted targets and GitHub validation. Retained all proof commands and source inventory declarations.",
-        "workspace.publish RPC delegates all source and authority checks to Decapod. Host run snapshots alone cannot establish readiness."
+        "Decapod 0.209.1 adds omitted display and advisory inputs. The accepted fixture uses a version-specific struct literal. First check wire parity against the current pin so both accepted and candidate verifiers exercise the same request. The dependency change follows separately.",
+        "Integrated the exact accepted Studio publication tree. Only the request parity check and its corresponding living specification differ from the new base ahead of regenerating the controller records. No changes to the kernel version or release authority.",
+        "STALE_SPEC_REVIEW reported equal code and spec hashes but a new diff fingerprint once the publication merge became an ancestor. Reviewed the final comparison against accepted main with all publication changes preserved."
       ],
       "inspected_files": [
-        "src/host_contract.rs",
+        "scripts/cascade-upgrade-deps.py",
+        "src/decapod/rpc.rs",
         "src/kernel_adapter.rs",
-        "src/runtime.rs",
-        "src/server.rs"
+        "tests/authority_parity.rs"
       ],
-      "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+      "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
       "modified_files": [
-        ".decapod/config.toml",
-        "src/kernel_adapter.rs",
-        "src/server.rs",
-        "src/server/publication.rs",
-        "tests/runtime_mvp.rs"
+        ".decapod/managed/specs/INTERFACES.md",
+        "tests/authority_parity.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
@@ -481,10 +458,10 @@
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MB84VAET1RJTS28JTTMD59DF",
+      "run_id": "branch_01MB8810QR937D8D8F8XYAJJCC",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01mb84stwr2ad76d",
+      "task_id": "cicd_01mb87z9neab4k7b",
       "tool_calls": [],
       "unresolved_assumptions": []
     }
