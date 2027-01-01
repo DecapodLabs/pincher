@@ -1368,3 +1368,240 @@ async fn http_inbox_aggregates_and_deduplicates_portfolio_decisions_and_stale_ev
     let _ = shutdown_tx.send(());
     srv.await.unwrap();
 }
+
+#[tokio::test]
+async fn overlapping_correction_is_retryable_after_pause_on_the_same_run() {
+    let repo = init_temp_git_repo(true);
+    let root = repo.path().canonicalize().unwrap();
+    let state_dir = TempDir::new().unwrap();
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        ScriptedTurn::Delayed {
+            delay_ms: 60_000,
+            deltas: vec!["Superseded answer".into()],
+            tool_calls: vec![tool_call(
+                "obsolete",
+                "edit_file",
+                serde_json::json!({
+                    "path": "app.txt", "old_text": "value=broken", "new_text": "value=obsolete"
+                }),
+            )],
+        },
+        ScriptedTurn::Response {
+            deltas: vec!["Corrected answer".into()],
+            tool_calls: vec![],
+        },
+    ]));
+    let runtime = PincherRuntime::new(
+        native_adapter_with_worker("pincher-overlap"),
+        provider.clone(),
+        RunEventStore::new(state_dir.path()),
+        "pincher-overlap",
+    );
+    let bearer = "pincher-test-run-owner-token";
+    let state = ServerState::new(
+        runtime.clone(),
+        None,
+        SecretString::new(bearer),
+        vec![root.clone()],
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        serve_on_listener(listener, state, async move {
+            let _ = stopped.await;
+        })
+        .await
+        .unwrap()
+    });
+
+    let mut opts = StartIntentOptions::new(&root, "Inspect app.txt");
+    opts.plan_approved = true;
+    let initial = runtime.start_intent_background(opts).await.unwrap().summary;
+    let id = &initial.run_id;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while provider.call_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("initial provider request");
+    let client = reqwest::Client::new();
+    let post = |action: &str| {
+        client
+            .post(format!("http://{addr}/v1/runs/{id}/{action}"))
+            .bearer_auth(bearer)
+    };
+    let correction = || {
+        post("message").json(&serde_json::json!({
+            "repo": root, "message": "Keep app.txt unchanged", "idempotency_key": "operator-edit"
+        }))
+    };
+    let before = runtime.read_events(&root, id, None).unwrap();
+    for request in [
+        correction(),
+        post("resume").json(&serde_json::json!({"repo": root})),
+    ] {
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
+        assert_eq!(
+            response.json::<serde_json::Value>().await.unwrap()["code"],
+            "RUN_BUSY"
+        );
+    }
+    assert_eq!(provider.call_count(), 1);
+    assert_eq!(
+        runtime.read_events(&root, id, None).unwrap().len(),
+        before.len()
+    );
+    assert!(
+        runtime
+            .event_store()
+            .load_dispatch_receipt("operator-edit")
+            .unwrap()
+            .is_none()
+    );
+
+    let paused = post("pause")
+        .json(&serde_json::json!({
+            "repo": root, "request_id": "pause-overlap", "subject_rev": initial.head_sha
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<RunDetail>()
+        .await
+        .unwrap();
+    assert_eq!(paused.summary.state, HostRunState::Interrupted);
+    let corrected = correction()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<RunDetail>()
+        .await
+        .unwrap();
+    assert_eq!(corrected.summary.run_id, *id);
+    assert!(initial.todo_id.is_some());
+    assert_eq!(corrected.summary.todo_id, initial.todo_id);
+    assert_eq!(corrected.summary.branch, initial.branch);
+    assert_eq!(corrected.summary.worktree_path, initial.worktree_path);
+    assert_eq!(
+        corrected.messages.last().unwrap().content,
+        "Corrected answer"
+    );
+    let replay = correction()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(replay["idempotent_replay"], true);
+    assert_eq!(provider.call_count(), 2);
+    let events = runtime.read_events(&root, id, None).unwrap();
+    let saved = runtime.get_run_detail(&root, id).unwrap().unwrap();
+    assert_eq!(saved.summary.event_count, events.len() as u64);
+    for (index, event) in events.iter().enumerate() {
+        assert_eq!(event.sequence, (index + 1) as u64);
+    }
+    for kind in [
+        event_types::RUN_PAUSED,
+        event_types::RUN_RESUMED,
+        event_types::ASSISTANT_MESSAGE,
+    ] {
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.event_type == kind)
+                .count(),
+            1
+        );
+    }
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.event_type == event_types::TOOL_PROPOSED)
+    );
+
+    // A follow-up sent through resume must keep its writer across context renewal.
+    provider.push_turn(ScriptedTurn::Response {
+        deltas: vec!["Follow-up confirmed".into()],
+        tool_calls: vec![],
+    });
+    let follow_up = |action| {
+        post(action).json(&serde_json::json!({
+            "repo": root, "message": "Confirm the earlier answer"
+        }))
+    };
+    let continued = follow_up("resume")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<RunDetail>()
+        .await
+        .unwrap();
+    assert_eq!(continued.summary.todo_id, initial.todo_id);
+    assert_eq!(
+        continued.messages.last().unwrap().content,
+        "Follow-up confirmed"
+    );
+    let retired = post("handoff")
+        .json(&serde_json::json!({
+            "repo": root, "action": "accept", "request_id": "retire-current",
+            "subject_rev": continued.summary.head_sha
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<RunDetail>()
+        .await
+        .unwrap();
+    assert_eq!(retired.summary.state, HostRunState::HandedOff);
+    let events = runtime.read_events(&root, id, None).unwrap();
+    for action in ["message", "resume"] {
+        let response = follow_up(action).send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
+        assert_eq!(
+            response.json::<serde_json::Value>().await.unwrap()["code"],
+            "RUN_HANDED_OFF"
+        );
+    }
+    assert_eq!(provider.call_count(), 3);
+    assert_eq!(
+        runtime.read_events(&root, id, None).unwrap().len(),
+        events.len()
+    );
+
+    // An old, forked journal remains reviewable. Further mutation fails closed.
+    runtime
+        .event_store()
+        .append_event(&root, events.last().unwrap())
+        .unwrap();
+    let response = post("resume")
+        .json(&serde_json::json!({"repo": root}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["code"],
+        "RUN_JOURNAL_CONFLICT"
+    );
+    assert_eq!(provider.call_count(), 3);
+    assert_eq!(
+        runtime.read_events(&root, id, None).unwrap().len(),
+        events.len() + 1
+    );
+    stop.send(()).unwrap();
+    server.await.unwrap();
+}

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.4](https://github.com/DecapodLabs/pincher/compare/v0.7.3...v0.7.4) - 2027-01-01
+
+### Fixed
+
+- *(runtime)* Prevent overlapping corrections from forking run history. Pause a pending inference and continue on the same task and worktree after interruption is confirmed.
+- *(runtime)* Keep retired runs closed to follow-ups and let a replacement reuse the original task in a local Decapod sidecar.
+- *(runtime)* Renew the original worktree binding after claiming a task again on either transport. Keep pending edits and the current revision intact.
+- *(server)* Preserve the reviewed commit and its normalized validation receipt when requesting a pull request through Decapod.
+- *(runtime)* Reject a replaced process executor when the same actor reclaims the task. Keep older runs available for inspection without transferring the new lease.
+
 ## [0.7.3](https://github.com/DecapodLabs/pincher/compare/v0.7.2...v0.7.3) - 2027-01-01
 
 ### Added

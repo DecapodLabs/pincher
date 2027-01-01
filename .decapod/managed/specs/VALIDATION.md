@@ -1,5 +1,9 @@
 # Validation
 
+## Reviewed Studio publication
+
+The publication regressions in `src/server/publication.rs` round-trip real kernel-encoded fixture receipts with and without prior validation. They compare exact document bytes during the operation and after success and refusal. Negative cases cover changed policy, unrelated epochs, extra receipt fields, stale identity and concurrent replacement.
+
 ## Proof Surfaces
 1. `cargo fmt --check` — formatting gate.
 2. `cargo clippy --all-targets -- -D warnings` — zero warnings with `unsafe_code = "forbid"`.
@@ -18,6 +22,18 @@
 
 ## Evidence Artifacts
 - Governed plan, falsifiable claims, spec reviews, checkpoints, and proof references live in `.decapod/governance.json` and `.decapod/managed/.manifest.json`.
+
+## Corrections during an active turn
+
+`tests/runtime_mvp.rs` holds a scripted provider open and submits a correction and resume over authenticated HTTP. It checks rejection without events or dispatch receipts, explicit pause, same-key correction, replay without another inference, unchanged task custody and contiguous event sequences. A duplicate record then exercises the read-only recovery boundary. Unit tests in `src/runtime/run_writer.rs` check independent runtimes, unrelated runs, deferred interruption and stale worker cleanup. The same test resumes with an optional message, accepts a handoff and verifies that new messages and resumptions cannot change the retired run or start another inference.
+
+## Existing task recovery
+
+`tests/todo_id_binding_37.rs` exercises native lookup before sidecar initialization, then creates one task and rebinds it under the same principal on a new adapter. It rejects a second principal and verifies that the original task is still unique and no legacy database was created.
+
+The native sidecar test checks the renewed authoring lease against the actual task generation. `tests/authority_parity.rs` checks process renewal and plan admission with a qualified external controller. Both regressions verify that draft contents, branch, worktree and revision remain intact.
+
+`src/kernel_adapter.rs` tests the Decapod 0.208.0 sidecar projection with local and remote authority, stale expiry, missing generation and foreign-actor cases. `src/runtime/run_writer.rs` verifies refusal on a superseded or unavailable generation. External parity coverage compares the two claims on the same task and the live generation after reattachment.
 
 <!-- decapod:declared-capabilities:start -->
 
@@ -49,7 +65,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
+- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

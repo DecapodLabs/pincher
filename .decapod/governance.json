@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "8c14d412dd52b31bdffc4f33ace06028a73aa36e",
+    "accepted_commit": "3b687fa620ae9e44ba7ce719330260df7d78d34d",
     "unresolved": {
       "claim:capacity": {
         "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
@@ -42,6 +42,14 @@
       "claim:handoff-wire-v2": {
         "falsifier": "The adapter drops a known field, or reports an unsupported bundle as hydrated.",
         "statement": "A valid portable handoff preserves the operative rule, identified open checks and unknowns in the host summary.",
+        "status": "open"
+      },
+      "claim:kernel-parity": {
+        "falsifier": "Compatibility breaks, an existing authority boundary changes, or a required release check fails",
+        "proof_refs": [
+          "tests/release_liveness_54.rs"
+        ],
+        "statement": "Align the embedded Pincher kernel with the verified ABAXI Studio host release while preserving bounded RPC and Decapod state ownership",
         "status": "open"
       },
       "claim:process-handoff": {
@@ -164,50 +172,141 @@
     }
   },
   "change": {
-    "id": "change_01MB8G6ZQ4HR15FEP14FMGM3YQ",
-    "base_commit": "8c14d412dd52b31bdffc4f33ace06028a73aa36e",
+    "id": "change_01MB8REHSC1C9N3HATYHCD66WJ",
+    "base_commit": "3b687fa620ae9e44ba7ce719330260df7d78d34d",
     "target_base": "origin/main"
   },
   "claims": {
-    "kernel-parity": {
-      "statement": "Align the embedded Pincher kernel with the verified ABAXI Studio host release while preserving bounded RPC and Decapod state ownership",
-      "falsifier": "Compatibility breaks, an existing authority boundary changes, or a required release check fails",
-      "status": "open",
-      "proof_refs": [
-        "tests/release_liveness_54.rs"
-      ]
+    "exclusive-run-owner": {
+      "statement": "One writer per run owns event allocation and persistence from admission through the final checkpoint. An overlapping correction cannot cause a second inference, and an operator can interrupt a waiting provider and continue the same run.",
+      "falsifier": "Two live writers emit the same sequence, a rejected correction changes history, a cancelled provider can append after handoff, or the correction creates new custody.",
+      "status": "open"
+    },
+    "native-sidecar-custody": {
+      "statement": "A native successor can verify and rebind the same open task when Decapod elects an initialized local Memoria sidecar. Missing stores, missing tasks, foreign owners and hosted mismatches cannot silently create or select a new task or local database.",
+      "falsifier": "A live sidecar task returns TODO_NOT_FOUND solely because decapod.db is absent, lookup initializes storage, a different task is bound or a conflicting owner is accepted.",
+      "status": "open"
+    },
+    "process-claim-fence": {
+      "statement": "A sidecar process run can continue, execute tools and publish only with the positive, unexpired, authoritative claim generation recorded when it started. An unavailable, older, missing or superseded generation permits no new work, including replacement by the same actor. Existing observations remain readable.",
+      "falsifier": "A displaced process run acts under a newer generation, adopts missing custody, a provisional lease passes, an eligible sidecar operator cannot rebind through an explicit new intent or historical evidence disappears.",
+      "status": "open"
+    },
+    "receipt-epoch-publication": {
+      "statement": "A clean reviewed candidate whose only working change is the current Decapod validation receipt can reach the controller publication gate through its normalized journal. The original proof is restored after the attempt unless a newer receipt wins. All unrelated changes stop publication.",
+      "falsifier": "Comparing encoded and decoded journal values blocks a valid review, unrelated epoch changes disappear, a replacement receipt is overwritten, or an unauthorized candidate passes the guard.",
+      "status": "open"
+    },
+    "refresh-worktree-custody": {
+      "statement": "A freshly claimed same-task successor rebinds the existing registered checkout through workspace.ensure in both transports before plan approval. It returns only the same worktree, branch and revision.",
+      "falsifier": "A stale lease reaches approval, an attempted rebind changes the branch or revision, the existing edits disappear, or work continues on a different task checkout.",
+      "status": "open"
     }
   },
   "checkpoints": [
     {
-      "id": "pincher-kernel-release",
-      "summary": "Ship the reviewed 0.208.0 kernel with optional context defaults and current state bootstrap",
-      "input_digest": "sha256:dfe313ae6a0d2028483446d814de1a27f1b053a59b72eab033fe2736039f4b86",
+      "id": "exclusive-run-owner",
+      "summary": "Pincher 0.7.4 serializes run mutations, preserves interruption during inference and rejects divergent journal writes",
+      "input_digest": "sha256:cdb3ec0a9577b2f41862162a82850c0fee4f367c8bdb607ed86102159c2ca789",
       "proof_refs": [
-        "tests/authority_parity.rs",
-        "tests/release_liveness_54.rs"
+        "src/runtime/run_writer.rs",
+        "tests/runtime_mvp.rs"
+      ]
+    },
+    {
+      "id": "retire-run-follow-up",
+      "summary": "Keep one writer on resume with a message and reject new work on a retired run",
+      "input_digest": "sha256:6fec6dc36280122786e34bf559412163800cac37a0a0623e7be383df8366af2d",
+      "proof_refs": [
+        "src/runtime/run_writer.rs",
+        "tests/runtime_mvp.rs"
+      ]
+    },
+    {
+      "id": "native-sidecar-custody",
+      "summary": "Recover the original task for a successor in an existing local Decapod sidecar and confirm its exclusive claim",
+      "input_digest": "sha256:c45fd4fdb04cb5f6fea4ab070ccdecd4d2dbf032e4efa60a573937cae10a7a60",
+      "proof_refs": [
+        "tests/todo_id_binding_37.rs"
+      ]
+    },
+    {
+      "id": "sidecar-routing-import",
+      "summary": "Use the same Decapod state runtime import in native initialization and task lookup",
+      "input_digest": "sha256:e3f24db2260e08563e794a2601e77718c5dc3bbbfd2f141eadbf81d9298f0be2",
+      "proof_refs": [
+        "src/kernel_adapter.rs"
+      ]
+    },
+    {
+      "id": "sidecar-import-review",
+      "summary": "Bind storage and custody review to the current kernel adapter",
+      "input_digest": "sha256:b60d42221cfc8a7dbbee768205f62c340c42ff4a28232336f94cd68a7f73a2b2",
+      "proof_refs": [
+        "src/kernel_adapter.rs"
+      ]
+    },
+    {
+      "id": "refresh-worktree-custody",
+      "summary": "Renew the exact branch through workspace.ensure on both transports before approving successor work",
+      "input_digest": "sha256:657fe39863a36d1ca27f30e48058fe4f5765edf86bca043664afc721a152ca1c",
+      "proof_refs": [
+        "tests/todo_id_binding_37.rs"
+      ]
+    },
+    {
+      "id": "receipt-epoch-publication",
+      "summary": "Preserve the exact normalized proof and reviewed commit when calling the existing authorized publication gate",
+      "input_digest": "sha256:20b64e9601150a635c6f999703dc61a588d8a0d6f003480f2d5dad4972aa5195",
+      "proof_refs": [
+        "src/server/publication.rs"
+      ]
+    },
+    {
+      "id": "process-claim-fence",
+      "summary": "Require the originating process claim generation before further work, validation or publication",
+      "input_digest": "sha256:7d126485153673d6ae478bf8da44ee0f3c4654e1178a9ad366121050ac1f33b9",
+      "proof_refs": [
+        "src/runtime/run_writer.rs"
+      ]
+    },
+    {
+      "id": "process-claim-fixture",
+      "summary": "Check each valid and invalid sidecar lease projection independently",
+      "input_digest": "sha256:3403736a73afc2c51206b9de110bbf91bd3cce3279b601ea6b39ef9203d82c75",
+      "proof_refs": [
+        "src/kernel_adapter.rs"
+      ]
+    },
+    {
+      "id": "completed-writer-unlock",
+      "summary": "Release completed writer ownership before close and protect immediate decision replay from inherited file descriptor lifetimes",
+      "input_digest": "sha256:ffe41618ba859a883dc5d3b8387bb8a357e4698068803830b6763b91c8792266",
+      "proof_refs": [
+        "src/runtime/run_writer.rs",
+        "tests/decision_recovery.rs"
       ]
     }
   ],
   "intents": {
-    "intent:change_01MB8G6ZQ4HR15FEP14FMGM3YQ": {
+    "intent:change_01MB8REHSC1C9N3HATYHCD66WJ": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
         "Current claimed task and isolated work branch"
       ],
       "constraints": [
-        "root"
+        "code"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MB8G6ZQ4HR15FEP14FMGM3YQ",
+      "id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Align the embedded Pincher kernel with the verified ABAXI Studio host release while preserving bounded RPC and Decapod state ownership",
-      "refined_intent": "Align the embedded Pincher kernel with the verified ABAXI Studio host release while preserving bounded RPC and Decapod state ownership",
+      "raw_intent": "Serialize active run writers and keep interruption responsive\n\nPrevent an in-flight correction or cancellation from starting a second execution or racing the run journal and snapshot. Test controlled concurrent admission, cancellation and later correction. Preserve prior events, proof and publication controls. Prepare a fresh governed release only when validated.",
+      "refined_intent": "Serialize active run writers and keep interruption responsive\n\nPrevent an in-flight correction or cancellation from starting a second execution or racing the run journal and snapshot. Test controlled concurrent admission, cancellation and later correction. Preserve prior events, proof and publication controls. Prepare a fresh governed release only when validated.",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -220,133 +319,483 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Align the embedded Pincher kernel with the verified ABAXI Studio host release while preserving bounded RPC and Decapod state ownership",
+      "intent": "Prevent overlapping corrections or interruption from forking event and snapshot sequences. Allow confirmed pause, same-task correction and follow-up. Resolve a replacement executor’s existing open task using the elected local Decapod backend, preserving foreign claims, hosted boundaries and prior state. Reconcile the normalized validation receipt on publication through the kernel journal API. Preserve each unrelated epoch and all existing publication checks. Bind a sidecar process executor to the exact positive generation of the approved claim and reject a stale or missing lease before work or publication. Keep the release on the normal patch path.",
       "phases": [],
       "proof_hooks": [
-        "decapod validate"
+        "decapod validate",
+        "Authenticated busy, interruption, handoff, same-key replay, sidecar task recovery and owner rejection regressions",
+        "Receipt round trip, stale receipt, prior epoch, unrelated journal change and restoration tests",
+        "Exact Decapod claim-status generation, same actor replacement, missing or stale generation, historical readback and publication beyond retirement"
       ],
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "The embedded 0.208.0 kernel leaves sidecar state alone and initializes the active database subsystems sequentially.",
-          "reviewed_code_fingerprint": "d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814",
-          "reviewed_diff_fingerprint": "05225954c1f37c5a73f6d898944ac050c5ded4bcfc16c7c2f23495cc8791bdfd",
-          "spec_material_hash": "8c80edfb9b4f731b90ca5d99c91ab96ab506b8fffb86438f9cd3a9044324a19d"
+          "reason": "Reviewed final owner release, inherited open file descriptions, interrupted writer replacement, immediate decision replay and unchanged cross-process exclusion. Scope and claim verification remain unchanged.",
+          "reviewed_code_fingerprint": "b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6",
+          "reviewed_diff_fingerprint": "13d5852efe4a5ffcee5f1201e6daaa8dbb819b364869eda2b425902b444b2f7b",
+          "spec_material_hash": "03bb685e46be0021e4a378c0754ed2fbaa1bd3aee168dad2857adc94c6196435"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Both typed context call paths omit the optional advisory budget and display fields. Keep the exact bounded request and publication service.",
-          "reviewed_code_fingerprint": "d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814",
-          "reviewed_diff_fingerprint": "05225954c1f37c5a73f6d898944ac050c5ded4bcfc16c7c2f23495cc8791bdfd",
-          "spec_material_hash": "eefe7e741b0798a4a70f14d576e249ae66c7c2555fb4649ad871dd46f0519a52"
+          "reason": "Reviewed final owner release, inherited open file descriptions, interrupted writer replacement, immediate decision replay and unchanged cross-process exclusion. Scope and claim verification remain unchanged.",
+          "reviewed_code_fingerprint": "b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6",
+          "reviewed_diff_fingerprint": "13d5852efe4a5ffcee5f1201e6daaa8dbb819b364869eda2b425902b444b2f7b",
+          "spec_material_hash": "fe1850f098d31c5d9681d3a3e2c2bc0f16b5578cadcf0aa8afafd5cc6642b91e"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Tie package metadata to the intended 0.208.0 kernel and require a release manifest comparison before packaging the host.",
-          "reviewed_code_fingerprint": "d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814",
-          "reviewed_diff_fingerprint": "05225954c1f37c5a73f6d898944ac050c5ded4bcfc16c7c2f23495cc8791bdfd",
-          "spec_material_hash": "fc70df532e518c0fc093b3680ea9335458f80eb8ebcfe98a737eb0f916e535e3"
+          "reason": "Reviewed final owner release, inherited open file descriptions, interrupted writer replacement, immediate decision replay and unchanged cross-process exclusion. Scope and claim verification remain unchanged.",
+          "reviewed_code_fingerprint": "b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6",
+          "reviewed_diff_fingerprint": "13d5852efe4a5ffcee5f1201e6daaa8dbb819b364869eda2b425902b444b2f7b",
+          "spec_material_hash": "3c2d515a060f47d6833fd8679721bca7cf1ecdd442fad9bd2c8b22a6a1b6d997"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "The update retains authenticated project custody, proof freshness, mediated actions and explicit publication consent. There is no new account or authorization surface.",
-          "reviewed_code_fingerprint": "d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814",
-          "reviewed_diff_fingerprint": "05225954c1f37c5a73f6d898944ac050c5ded4bcfc16c7c2f23495cc8791bdfd",
-          "spec_material_hash": "8b1207ca4c8546a721af7b891acddf1527e0b8b82f04136f169a15542891abea"
+          "reason": "Reviewed final owner release, inherited open file descriptions, interrupted writer replacement, immediate decision replay and unchanged cross-process exclusion. Scope and claim verification remain unchanged.",
+          "reviewed_code_fingerprint": "b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6",
+          "reviewed_diff_fingerprint": "13d5852efe4a5ffcee5f1201e6daaa8dbb819b364869eda2b425902b444b2f7b",
+          "spec_material_hash": "a1ac2b897f434685347997dc5668cd897badf35eceefb4040ac0848d0e7b2d0f"
         }
       ],
       "state": "APPROVED",
-      "stop_conditions": [],
-      "title": "Align the embedded Pincher kernel with the verified ABAXI Studio host release while preserving bounded RPC and Decapod state ownership",
+      "stop_conditions": [
+        "Stop if a replacement requires inventing custody, reinitializing storage, replaying an uncertain effect or changing publication authority."
+      ],
+      "title": "Keep one run writer and preserve the reviewed task and proof through publication",
       "todo_ids": [
-        "code_01mb8g6841eg7144"
+        "code_01mb8re186b0r6eh"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798803221Z"
+      "updated_at": "1798825978Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:3eec556b049dd7df69cd0a4e8abc18f8122e7b3706db63130ef70b6232a56ac7",
+      "artifact_hash": "sha256:0da73c6442bded2d1a5cabca4cc8595763562b8ed06d770bde246fbe2619bb16",
       "checks": [
         {
-          "name": "crate digest and macOS host release confirmed",
+          "name": "accepted-clippy",
+          "status": "failed"
+        },
+        {
+          "name": "first-attempt",
+          "status": "failed"
+        },
+        {
+          "name": "inventory",
           "status": "passed"
         },
         {
-          "name": "source inventory and command contract reviewed",
+          "name": "review-binding",
+          "status": "failed"
+        },
+        {
+          "name": "superseded-attempt",
+          "status": "partial"
+        },
+        {
+          "name": "whitespace",
           "status": "passed"
         }
       ],
-      "current_phase": "intent",
+      "current_phase": "implementation",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MB8G6ZQ4HR15FEP14FMGM3YQ",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MB8G6ZQ4HR15FEP14FMGM3YQ",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "refined",
             "sequence": 3
           },
           {
-            "detail": "trajectory:branch_01MB8G6ZTZ62MFNY0A7G8GVDZW",
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
             "event_id": "event:4",
-            "intent_id": "intent:change_01MB8G6ZQ4HR15FEP14FMGM3YQ",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "kind": "trajectory_step_recorded",
             "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:7",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 7
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:8",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 8
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:9",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 9
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:10",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 10
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:11",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 11
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:12",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 12
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:13",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 13
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:14",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 14
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:15",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 15
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:16",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 16
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:17",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 17
+          },
+          {
+            "detail": "trajectory:branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "event_id": "event:18",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
+            "kind": "trajectory_step_recorded",
+            "sequence": 18
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 4,
+        "next_sequence": 18,
         "schema_version": "1.1.0",
         "trajectories": {
-          "branch_01MB8G6ZTZ62MFNY0A7G8GVDZW": {
+          "branch_01MB8REHWTPEAEJGC1AWW0FYZP": {
             "evidence_only": true,
-            "id": "branch_01MB8G6ZTZ62MFNY0A7G8GVDZW",
-            "intent_id": "intent:change_01MB8G6ZQ4HR15FEP14FMGM3YQ",
+            "id": "branch_01MB8REHWTPEAEJGC1AWW0FYZP",
+            "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
             "steps": [
               {
-                "action": "trajectory.record",
-                "command": "decapod init --dry-run --proof --headless",
+                "action": "planning",
                 "custody_event_id": "event:4",
                 "observations": [
-                  ".github/release.toml",
+                  "src/runtime.rs",
+                  "src/server.rs",
+                  "src/host_contract.rs",
+                  "tests/runtime_mvp.rs",
                   "tests/authority_parity.rs",
-                  "tests/release_liveness_54.rs",
-                  ".github/workflows/release.yml",
-                  "Cargo.toml",
-                  "Cargo.lock",
-                  "src/kernel_adapter.rs",
-                  "src/decapod/rpc.rs",
-                  "CHANGELOG.md",
-                  "README.md",
-                  ".decapod/config.toml",
-                  ".decapod/managed/specs/INTERFACES.md",
-                  ".decapod/managed/specs/ARCHITECTURE.md",
-                  ".decapod/managed/specs/INTENT.md",
-                  ".decapod/managed/specs/OPERATIONS.md",
-                  "Release-plz metadata from PR 104, plus the reviewed kernel upgrade. Decapod 0.208.0 is the latest complete binary set for the supported host. 0.209.0 and 0.209.1 have no macOS archives. The crate SHA-256 b97d40c939583a8fa68807fc479ee07117d032c4aede7cd944015bcee02bfc14 matches the new lock entry. Preserve the five active subsystem initializers and the sidecar guard. Runtime publication remains separately verified."
+                  "tests/decision_recovery.rs",
+                  ".github/release.toml",
+                  "A message can load its own persisted loop before execution unconditionally replaces the existing cancellation entry. Both owners then allocate the same event sequences and temporary snapshot names. Protect mutation admission and final persistence, with interruption responsive and reads independent."
                 ],
-                "proof_refs": [
-                  "source inventory and command contract reviewed",
-                  "crate digest and macOS host release confirmed"
-                ],
+                "proof_refs": [],
                 "scope": [
-                  "root"
+                  "code"
                 ],
                 "sequence": 4,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "src/runtime.rs",
+                  "src/runtime/run_writer.rs",
+                  "tests/runtime_mvp.rs",
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  "CHANGELOG.md",
+                  ".decapod/config.toml",
+                  "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation."
+                ],
+                "proof_refs": [
+                  "inventory",
+                  "whitespace"
+                ],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 5,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:6",
+                "observations": [
+                  "src/runtime.rs",
+                  "tests/runtime_mvp.rs",
+                  "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate."
+                ],
+                "proof_refs": [
+                  "first-attempt",
+                  "superseded-attempt"
+                ],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 6,
+                "validation_findings": []
+              },
+              {
+                "action": "planning",
+                "custody_event_id": "event:7",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "src/runtime.rs",
+                  "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 7,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
+                "custody_event_id": "event:8",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "CHANGELOG.md",
+                  "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 8,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:9",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines."
+                ],
+                "proof_refs": [
+                  "accepted-clippy"
+                ],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 9,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:10",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "After shortening the module path, structural preflight requested a new spec review for the resulting code fingerprint. Reviewed all four canonical paths against the exact post-lint implementation. No additional capability or proof changes."
+                ],
+                "proof_refs": [
+                  "review-binding"
+                ],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 10,
+                "validation_findings": []
+              },
+              {
+                "action": "planning",
+                "custody_event_id": "event:11",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "tests/authority_parity.rs",
+                  "A separate process transport rehearsal encountered AUTHORING_BINDING_STALE after a fresh claim. Both transport adapters read status and return existing checkouts without renewing the binding. The embedded workspace.ensure supports exact existing checkouts and refreshes authoring custody under Decapod. Gracefully cancelled the former superseded controller before correcting this path."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 11,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs tests/authority_parity.rs",
+                "custody_event_id": "event:12",
+                "observations": [
+                  "tests/authority_parity.rs",
+                  "src/kernel_adapter.rs",
+                  "tests/todo_id_binding_37.rs",
+                  "CHANGELOG.md",
+                  "An isolated Decapod 0.208.0 project reproduced stale approval after reclaim. Exact workspace.ensure renewed admission and preserved HEAD and draft. Native and process regressions cover renewal. Full strict validation remains required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 12,
+                "validation_findings": []
+              },
+              {
+                "action": "planning",
+                "custody_event_id": "event:13",
+                "observations": [
+                  "src/server/publication.rs",
+                  "src/kernel_adapter.rs",
+                  "tests/adapter_envelope_conformance.rs",
+                  "Decapod 0.208.0 stores epoch_ref in the validation section and an epoch entry at the top level, and may fold CI reasons into warnings. The public read_section API expands both fields. Comparing a raw section to the expanded receipt blocks valid publication. Use parse_historical_bytes, load, expand_historical_section and locked write_sections. Retain all current checks and reject unrelated changes."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 13,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/server/publication.rs",
+                "custody_event_id": "event:14",
+                "observations": [
+                  "src/server/publication.rs",
+                  "CHANGELOG.md",
+                  "A hosted Studio inspection succeeded and a matching publication returned conflict. The old comparison uses raw and expanded sections together. The amended handler parses both documents through Decapod and compares every non-receipt field. Kernel-backed fixture regressions exercise byte-exact restoration under both outcomes, stale and advanced receipts, changed baselines and unrelated epochs. Stopped the obsolete candidate through the controller and retained its incomplete evidence. Fresh exact proof remains required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 14,
+                "validation_findings": []
+              },
+              {
+                "action": "planning",
+                "custody_event_id": "event:15",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/server/publication.rs",
+                  "tests/authority_parity.rs",
+                  "Independent released Decapod 0.208.0 controller on an isolated local sidecar confirmed same-task same-actor todo.claim generations 1 and 2, matching todo claim-status and missing in todo get. The hosted process rehearsal confirmed the same omission with remote authority. Require exact generation and retain only the prior observation on absent authority. Do not change native or legacy kernel contracts."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 15,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs src/runtime.rs src/runtime/run_writer.rs src/server/publication.rs tests/authority_parity.rs",
+                "custody_event_id": "event:16",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/runtime/run_writer.rs",
+                  "src/server/publication.rs",
+                  "tests/authority_parity.rs",
+                  "CHANGELOG.md",
+                  "The independent 0.208.0 controller confirmed claim generations 1 and 2 for the same local actor, matching todo claim-status while todo get omitted generation. The superseded controller stopped gracefully after both normalized receipt regressions passed. Bound the live process projection to the exclusive claim, rejected missing and superseded custody and retained historical readback. Fresh exact proof remains required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 16,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs",
+                "custody_event_id": "event:17",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "Attempt 8 rejected a test-only closure whose inferred reference lifetime spanned all fixture mutations. Constrain the argument type to make each observation independent. Re-reviewed the exact implementation and retained all negative-case assertions. Fresh strict validation required."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 17,
+                "validation_findings": []
+              },
+              {
+                "action": "implementation",
+                "command": "rustfmt +1.96.1 --edition 2024 src/runtime/run_writer.rs",
+                "custody_event_id": "event:18",
+                "observations": [
+                  "src/runtime/run_writer.rs",
+                  "GitHub validation 53174967459 found a spurious busy response during immediate conflicting replay after two successful sequential requests. An isolated file lock probe confirmed descriptor duplication can prolong ownership after close. Explicitly unlock the completed owner. Add a duplicate-descriptor regression that also checks the next writer remains exclusive. Re-run unchanged decision recovery and both full profiles."
+                ],
+                "proof_refs": [],
+                "scope": [
+                  "code"
+                ],
+                "sequence": 18,
                 "validation_findings": []
               }
             ]
@@ -354,45 +803,71 @@
         }
       },
       "declared_commands": [
-        "cargo fetch --locked --target aarch64-apple-darwin",
-        "cargo update -p decapod --precise 0.208.0",
-        "decapod init --dry-run --proof --headless",
-        "decapod rpc --op specs.refresh"
+        "decapod validate --format json",
+        "git diff --cached --check",
+        "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs",
+        "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs src/runtime.rs src/runtime/run_writer.rs src/server/publication.rs tests/authority_parity.rs",
+        "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs",
+        "rustfmt +1.96.1 --edition 2024 src/kernel_adapter.rs tests/todo_id_binding_37.rs tests/authority_parity.rs",
+        "rustfmt +1.96.1 --edition 2024 src/runtime.rs tests/runtime_mvp.rs",
+        "rustfmt +1.96.1 --edition 2024 src/runtime/run_writer.rs",
+        "rustfmt +1.96.1 --edition 2024 src/server/publication.rs"
       ],
       "destination": "pull request",
       "evidence": [
-        "Release-plz metadata from PR 104, plus the reviewed kernel upgrade. Decapod 0.208.0 is the latest complete binary set for the supported host. 0.209.0 and 0.209.1 have no macOS archives. The crate SHA-256 b97d40c939583a8fa68807fc479ee07117d032c4aede7cd944015bcee02bfc14 matches the new lock entry. Preserve the five active subsystem initializers and the sidecar guard. Runtime publication remains separately verified."
+        "A hosted Studio inspection succeeded and a matching publication returned conflict. The old comparison uses raw and expanded sections together. The amended handler parses both documents through Decapod and compares every non-receipt field. Kernel-backed fixture regressions exercise byte-exact restoration under both outcomes, stale and advanced receipts, changed baselines and unrelated epochs. Stopped the obsolete candidate through the controller and retained its incomplete evidence. Fresh exact proof remains required.",
+        "A message can load its own persisted loop before execution unconditionally replaces the existing cancellation entry. Both owners then allocate the same event sequences and temporary snapshot names. Protect mutation admission and final persistence, with interruption responsive and reads independent.",
+        "A run-scoped file lock and transferable in-process owner guard event allocation and snapshots. Added delayed-provider HTTP regression and tests of stale cleanup, pending interruptions and contention between runtimes. Reviewed all eight source hashes. Only the Pincher package version changed in the source inventory. The command contract remains unchanged. Runtime checks await strict validation.",
+        "A separate process transport rehearsal encountered AUTHORING_BINDING_STALE after a fresh claim. Both transport adapters read status and return existing checkouts without renewing the binding. The embedded workspace.ensure supports exact existing checkouts and refreshes authoring custody under Decapod. Gracefully cancelled the former superseded controller before correcting this path.",
+        "After shortening the module path, structural preflight requested a new spec review for the resulting code fingerprint. Reviewed all four canonical paths against the exact post-lint implementation. No additional capability or proof changes.",
+        "An isolated Decapod 0.208.0 project reproduced stale approval after reclaim. Exact workspace.ensure renewed admission and preserved HEAD and draft. Native and process regressions cover renewal. Full strict validation remains required.",
+        "An isolated host run reported TODO_NOT_FOUND after interruption with a known task in the elected sibling state store. Native verification requires a legacy file before entering Decapod 0.208.0 todo.get. Use the kernel backend resolver, preserve the no-initialization guard and require an affirmative claim by the same principal.",
+        "Attempt 8 rejected a test-only closure whose inferred reference lifetime spanned all fixture mutations. Constrain the argument type to make each observation independent. Re-reviewed the exact implementation and retained all negative-case assertions. Fresh strict validation required.",
+        "Decapod 0.208.0 stores epoch_ref in the validation section and an epoch entry at the top level, and may fold CI reasons into warnings. The public read_section API expands both fields. Comparing a raw section to the expanded receipt blocks valid publication. Use parse_historical_bytes, load, expand_historical_section and locked write_sections. Retain all current checks and reject unrelated changes.",
+        "GitHub validation 53174967459 found a spurious busy response during immediate conflicting replay after two successful sequential requests. An isolated file lock probe confirmed descriptor duplication can prolong ownership after close. Explicitly unlock the completed owner. Add a duplicate-descriptor regression that also checks the next writer remains exclusive. Re-run unchanged decision recovery and both full profiles.",
+        "Independent released Decapod 0.208.0 controller on an isolated local sidecar confirmed same-task same-actor todo.claim generations 1 and 2, matching todo claim-status and missing in todo get. The hosted process rehearsal confirmed the same omission with remote authority. Require exact generation and retain only the prior observation on absent authority. Do not change native or legacy kernel contracts.",
+        "The accepted Clippy profile caught the now-redundant state_runtime qualification in the existing initialization guard. Use the imported module there too, retaining the same no-SQLite behavior and all accepted lint settings. Re-run the full proof under the supported aggregate budget, preserving command deadlines.",
+        "The embedded kernel exposes effective backend selection, target resolution and existing sidecar open. The native lookup checks the elected local store first, then calls the existing todo.get API. The sidecar regression verifies no legacy database or duplicate task, same-owner rebind and rejection of a different principal. Full strict validation remains required.",
+        "The first accepted test profile passed the three new writer tests but hit WORKSPACE_DISK_SPACE_LOW. After retiring idle incremental caches and redundant test harnesses, a retry passed that point. Stopped the obsolete retry through the controller cancellation handler on discovering that resume with a message could acquire a second writer. Pass the same writer through context renewal, reject follow-ups on handed-off runs, and exercise both routes in the authenticated regression. No prior result is used as proof for this new candidate.",
+        "The independent 0.208.0 controller confirmed claim generations 1 and 2 for the same local actor, matching todo claim-status while todo get omitted generation. The superseded controller stopped gracefully after both normalized receipt regressions passed. Bound the live process projection to the exclusive claim, rejected missing and superseded custody and retained historical readback. Fresh exact proof remains required."
       ],
       "inspected_files": [
         ".github/release.toml",
-        ".github/workflows/release.yml",
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/server.rs",
+        "src/server/publication.rs",
+        "tests/adapter_envelope_conformance.rs",
         "tests/authority_parity.rs",
-        "tests/release_liveness_54.rs"
+        "tests/decision_recovery.rs",
+        "tests/runtime_mvp.rs",
+        "tests/todo_id_binding_37.rs"
       ],
-      "intent_id": "intent:change_01MB8G6ZQ4HR15FEP14FMGM3YQ",
+      "intent_id": "intent:change_01MB8REHSC1C9N3HATYHCD66WJ",
       "modified_files": [
         ".decapod/config.toml",
-        ".decapod/managed/specs/ARCHITECTURE.md",
-        ".decapod/managed/specs/INTENT.md",
-        ".decapod/managed/specs/INTERFACES.md",
-        ".decapod/managed/specs/OPERATIONS.md",
         "CHANGELOG.md",
         "Cargo.lock",
         "Cargo.toml",
-        "README.md",
-        "src/decapod/rpc.rs",
-        "src/kernel_adapter.rs"
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/runtime/run_writer.rs",
+        "src/server/publication.rs",
+        "tests/authority_parity.rs",
+        "tests/runtime_mvp.rs",
+        "tests/todo_id_binding_37.rs"
       ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
-        "root"
+        "code"
       ],
-      "run_id": "branch_01MB8G6ZTZ62MFNY0A7G8GVDZW",
+      "run_id": "branch_01MB8REHWTPEAEJGC1AWW0FYZP",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01mb8g6841eg7144",
+      "task_id": "code_01mb8re186b0r6eh",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

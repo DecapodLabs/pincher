@@ -4,6 +4,8 @@
 
 The runtime must have exactly one allowed checkout and explicit `PINCHER_STUDIO_PUBLICATION=1` before accepting a publication request. No caller can select the worktree, pass a shell command, send validation results or provide credentials. Recheck the stored receipt and claim, refuse dirty material and serialize publication within each server. The kernel verifies publication again before a remote effect.
 
+Compare the expanded current receipt to its typed form and exact reviewed hash. Reject unrelated epochs, changed shared entries and any other journal differences. A newer receipt stops restoration, including after a refused request.
+
 ## Threat Model
 - **Prompt Injection:** Evaluated via `decapod_kernel::evaluate_prompt_library` before inference; blocked prompts never reach the provider or tools.
 - **Workspace Escape & Protected State Mutation:** `src/tools.rs` canonicalizes every path inside the isolated Decapod worktree, denying `..`, symlink escapes, and direct writes to machine-owned `.decapod/` state. For explicitly bounded governed intents (`#31`), `validate_and_canonicalize_path_scope` and `verify_admitted_boundary` (`src/kernel_adapter.rs`, `src/runtime.rs`) additionally reject absolute paths, `..` traversal, `.git`/`.decapod` targets, symlink escapes, stale base commits (`BASE_MISMATCH`), and unconfirmed intents (`INTENT_CONFIRMATION_REQUIRED`) before task admission or inference, and deny out-of-scope writes (`SCOPE_ESCAPE`) during execution. `verify_effective_backend_parity` (`#32`) prevents silent local fallback on hosted repositories across initialization, governed runs, linked worktrees, and resumed sessions. For caller-supplied `todo_id` binding (`#37`), `validate_decapod_todo_id` rejects flag-like (`-...`), whitespace, control-character, and path-traversal IDs fail-closed (`INVALID_TODO_ID`) prior to any CLI/kernel lookup, `verify_existing_task`/`bind_existing_task` enforce elected backend parity and refuse closed (`TODO_NOT_OPEN`) or foreign-claimed (`TODO_ALREADY_CLAIMED`) tasks without creating duplicate todos or touching local SQLite on remote-configured repositories, and `RequestMode::ReadOnly` runs with a bound `todo_id` still forbid silent escalation to `RequestMode::GovernedChange` (`READ_ONLY_ESCALATION_DENIED`) when no isolated worktree custody exists.
@@ -44,6 +46,18 @@ Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, 
 ## Data Classification
 - API keys and session secrets exist only in `SecretString` memory or 0600 user-level `~/.config/pincher/provider.json` and are never written to repositories, logs, `HostEvent`, or `GET /v1/provider` responses.
 
+## Corrections during an active turn
+
+A run lock controls mutation order and grants no task or publication permissions. `PincherRuntime::interrupt_run` checks the selected run and pause revision before signaling the worker and again after claiming the checkpoint. Fresh corrections still pass prompt admission and the existing bounded continuation checks. An interrupted provider cannot dispatch tools after transferring ownership.
+
+## Existing task recovery
+
+Existing-task discovery rejects hosted mismatches before reading local state. A missing sidecar store cannot cause automatic initialization during verification. The native adapter requires the selected agent and an affirmative kernel grant when rebinding a task. A provisional offline claim cannot stand in for exclusive authority.
+
+A path containing the task ID is only a candidate. Verify Git registration, repository identity, the full branch task ID and absence of a symlink alias before the kernel renews custody. Require the same checkout, branch and revision on return.
+
+Match the exact task, principal, active status, positive generation, lease authority and unexpired timestamp. A cached response, provisional claim or later claim by the same principal cannot authorize a process sidecar writer. Recheck custody before and after validation and before publication. Missing custody remains missing until an explicit new claim.
+
 <!-- decapod:declared-capabilities:start -->
 <!-- decapod:declared-capabilities:end -->
 
@@ -58,7 +72,7 @@ Tool scanning preserves multilingual text around redactions. In `src/tools.rs`, 
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
+- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

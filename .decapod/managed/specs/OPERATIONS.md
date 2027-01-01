@@ -4,6 +4,8 @@
 
 Review and request a pull request only for the exact run and target. A later base or a changed checkout requires fresh validation. The kernel records the validation receipt after the candidate commit. The publication handler checks that this is the sole journal delta, restores the committed section through Decapod during publication, and reinstates the receipt unless a new observation superseded it. If a reply is lost, check the remote branch and PR before requesting another action.
 
+Decapod compacts the validation epoch into a separate entry and may store repeated CI reasons once. The handler compares expanded receipts, preserves other epochs and checks that the checkout is clean before requesting publication.
+
 ## Build, Packaging & Runtime Model
 - Pincher `v0.6.4` builds reproducibly from a clean detached worktree with `cargo build --release --locked` on `aarch64-apple-darwin` and packages cleanly with `cargo package --locked`, embedding `decapod_kernel` (crates.io `decapod = "=0.204.2"`, `default-features = false`) so no external `decapod` executable is required on `PATH`, while qualifying `--transport process` end-to-end against external `decapod` binaries (including Layer A monotonic contract adjudication, Layer B dual-root local verification, and `govern plan review-spec`).
 - **Decapod Memoria Sidecar State Operations (`#68`, `decapod 0.204.0` ETL / `0.204.2` baseline):** Repository governance runs on `[repo].backend = "local"` backed by `[state]` `backend = "sidecar"`, `suffix = ".decapod"`, `remote_url = "https://github.com/DecapodLabs/pincher.decapod.git"`, and `private_only = true` in `.decapod/config.toml`:
@@ -39,6 +41,18 @@ Review and request a pull request only for the exact run and target. A later bas
 - Concurrent disjoint read/write tool waves (`PincherRuntime::execute_turn_tool_calls`, bounded by `MAX_CONCURRENT_TOOL_CALLS = 8`) dispatch independently admitted disjoint reads and writes concurrently while synchronizing each repository's shared `.decapod/data` SQLite `admit -> execute -> reconcile` critical section (`with_mediated_store_lock` in `src/kernel_adapter.rs`, with zero blind retry of mediated writes) so concurrent waves never strand orphaned `SECURITY_UNRECONCILED_EXECUTION` claims, and while serializing overlapping path scopes, duplicate `tool_call_id`s, and shared-workspace commands. On lost acknowledgments, timeouts, or partial outputs, operators or resuming sessions reconcile actual on-disk/Decapod state via `PincherRuntime::reconcile_uncertain_tool_effect` and offline event replay via `PincherRuntime::reconstruct_tool_state` (requiring zero prior session credentials or raw chat transcripts) before authorizing any fresh retry attempt.
 - If a sidecar state incident or remote sync failure occurs (`#68`), inspect health with `decapod state status --format json` and `decapod state verify --format json`, sync sidecar refs explicitly via `git -C ../pincher.decapod push origin 'refs/decapod/*:refs/decapod/*'`, and retain `.decapod/data/decapod.db.pre-v1-backup` (SHA-256 `87d81566006e982fb44fd6fdc91ab7a26237e2e3976dc7e78a58fc9d9804ec5c`) exclusively on host disk for non-destructive `decapod state rollback --format json` recovery if ever required—never committing `.decapod/data/decapod.db`, `.decapod/data/decapod.db.pre-v1-backup`, or `.decapod/data/witnesses.db` into `DecapodLabs/pincher` or `DecapodLabs/pincher.decapod`.
 
+## Corrections during an active turn
+
+Submit pause or cancel to the serving runtime that owns the run. Another process contending for its file lock receives `RUN_BUSY`. At the end of a turn, the owner explicitly unlocks its file before closing it. A child process may still hold a duplicate descriptor during launch. An immediate retry must receive the saved decision or its request conflict once the writer has finished. Keep the file in place. If Pincher reports `RUN_JOURNAL_CONFLICT`, preserve the saved events and both snapshots for review. Do not force an automatic replay of uncertain effects.
+
+## Existing task recovery
+
+For a native `TODO_NOT_FOUND`, confirm the selected repository, task identifier and elected state backend. A local sidecar can be healthy with no `decapod.db`. Do not create a fallback database or a duplicate task to continue a stopped run.
+
+After a fresh claim, renew the binding through `workspace.ensure` on the existing branch. A mismatched checkout or failed renewal requires inspection of task custody and checkout identity before proceeding. Preserve pending work.
+
+If a claim is missing or superseded, reopen the original task in a new governed run. Retain the earlier run for inspection. Review the exact branch and draft again and request fresh validation. Ordinary recovery cannot silently adopt a newer sidecar lease.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -68,7 +82,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
+- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
