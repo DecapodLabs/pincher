@@ -168,6 +168,11 @@
         "src/server/publication.rs",
         "tests/runtime_mvp.rs"
       ]
+    },
+    {
+      "id": "studio-publication-2",
+      "summary": "Bind the final HTTP denial tests to all reviewed specs",
+      "input_digest": "sha256:96de97ea70d659f33c6be36aa2d6e4b6b667d3da34c7fab39d12ba4d8eb32356"
     }
   ],
   "intents": {
@@ -211,33 +216,33 @@
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Bind Studio publication to the current claimed checkout, canonical proof and Decapod workspace publication. Keep PR and deployment distinct.",
-          "reviewed_code_fingerprint": "e4dbcda6abbcd9b12731c8fc1f9840e4766d216188c3f8e026d4b5be386ec4a3",
-          "reviewed_diff_fingerprint": "b4a9f4f96feb2e9af3e5883f7c24ec9d6300f3375dd9b04dc5456b2ab469b28d",
+          "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
+          "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
+          "reviewed_diff_fingerprint": "6cd3ebb241ee1b139bacb8781aa54d33f4b6298b0cdfe23556720d7af05410c2",
           "spec_material_hash": "2928d50a5ac2f71b00429fdc734270f4603ef92de35ede9397f904cde8459563"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Bind Studio publication to the current claimed checkout, canonical proof and Decapod workspace publication. Keep PR and deployment distinct.",
-          "reviewed_code_fingerprint": "e4dbcda6abbcd9b12731c8fc1f9840e4766d216188c3f8e026d4b5be386ec4a3",
-          "reviewed_diff_fingerprint": "b4a9f4f96feb2e9af3e5883f7c24ec9d6300f3375dd9b04dc5456b2ab469b28d",
+          "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
+          "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
+          "reviewed_diff_fingerprint": "6cd3ebb241ee1b139bacb8781aa54d33f4b6298b0cdfe23556720d7af05410c2",
           "spec_material_hash": "acfc681ce96a18490cd7221db2725b1968b39b373ecb897f54841481b2f23ce4"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "Bind Studio publication to the current claimed checkout, canonical proof and Decapod workspace publication. Keep PR and deployment distinct.",
-          "reviewed_code_fingerprint": "e4dbcda6abbcd9b12731c8fc1f9840e4766d216188c3f8e026d4b5be386ec4a3",
-          "reviewed_diff_fingerprint": "b4a9f4f96feb2e9af3e5883f7c24ec9d6300f3375dd9b04dc5456b2ab469b28d",
+          "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
+          "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
+          "reviewed_diff_fingerprint": "6cd3ebb241ee1b139bacb8781aa54d33f4b6298b0cdfe23556720d7af05410c2",
           "spec_material_hash": "235025659f47015899670276c52e789d39d0603b223eb147b955b4787af0b624"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Bind Studio publication to the current claimed checkout, canonical proof and Decapod workspace publication. Keep PR and deployment distinct.",
-          "reviewed_code_fingerprint": "e4dbcda6abbcd9b12731c8fc1f9840e4766d216188c3f8e026d4b5be386ec4a3",
-          "reviewed_diff_fingerprint": "b4a9f4f96feb2e9af3e5883f7c24ec9d6300f3375dd9b04dc5456b2ab469b28d",
+          "reason": "Reviewed current runtime and HTTP negative tests, exact candidate readback and explicit publication opt-in. Decapod remains the only publication authority.",
+          "reviewed_code_fingerprint": "8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746",
+          "reviewed_diff_fingerprint": "6cd3ebb241ee1b139bacb8781aa54d33f4b6298b0cdfe23556720d7af05410c2",
           "spec_material_hash": "8b1207ca4c8546a721af7b891acddf1527e0b8b82f04136f169a15542891abea"
         }
       ],
@@ -249,18 +254,22 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798791502Z"
+      "updated_at": "1798791616Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch",
         "No browser-selected paths, credential transfer, arbitrary Git operations or simulated delivery"
       ],
-      "artifact_hash": "sha256:278a7abc888053da7b52f4d5a6a4440687c00647691fa98118822685fbca91a3",
+      "artifact_hash": "sha256:b7c2f4857cb5c98a9f0c5032226a964d0f9ecc7f175ce0eac98aaf2683130dd6",
       "checks": [
         {
           "name": "execution-admission",
           "status": "passed"
+        },
+        {
+          "name": "initial-validation",
+          "status": "failed"
         },
         {
           "name": "staged-diff",
@@ -295,10 +304,17 @@
             "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
             "kind": "trajectory_step_recorded",
             "sequence": 5
+          },
+          {
+            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "event_id": "event:6",
+            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "kind": "trajectory_step_recorded",
+            "sequence": 6
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 5,
+        "next_sequence": 6,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB84VAET1RJTS28JTTMD59DF": {
@@ -345,6 +361,22 @@
                 ],
                 "sequence": 5,
                 "validation_findings": []
+              },
+              {
+                "action": "validation",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:6",
+                "observations": [
+                  "STALE_SPEC_REVIEW after adding HTTP denial checks to tests/runtime_mvp.rs. Re-reviewed final source and tests."
+                ],
+                "proof_refs": [
+                  "initial-validation"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 6,
+                "validation_findings": []
               }
             ]
           }
@@ -353,11 +385,13 @@
       "declared_commands": [
         "decapod govern plan check-execute",
         "decapod rpc --op specs.refresh",
+        "decapod validate --format json",
         "git diff --cached --check"
       ],
       "destination": "pull request",
       "evidence": [
         "Publication requires bearer and single-repository opt-in, exact kernel proof, commit and branch. Candidate tests cover hostile input and negative readback.",
+        "STALE_SPEC_REVIEW after adding HTTP denial checks to tests/runtime_mvp.rs. Re-reviewed final source and tests.",
         "workspace.publish RPC delegates all source and authority checks to Decapod. Host run snapshots alone cannot establish readiness."
       ],
       "inspected_files": [
