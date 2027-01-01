@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.5](https://github.com/DecapodLabs/pincher/compare/v0.7.4...v0.7.5) - 2027-01-01
+
+### Fixed
+
+- *(runtime)* resolve the Decapod core before Studio publication
+
+### Other
+
+- use the reviewed shell environment and reconcile Pincher 0.7.5 inventory
+
 ## [0.7.4](https://github.com/DecapodLabs/pincher/compare/v0.7.3...v0.7.4) - 2027-01-01
 
 ### Fixed
