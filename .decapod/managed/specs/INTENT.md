@@ -72,6 +72,10 @@ Pincher (`v0.6.0`, preparing the release integrating `#58` unmistakable active d
 - [x] Concurrent tool action identity, uncertain-effect reconciliation, bounded deferred discovery, and evidence-directed continuation (`#48`): reuses delivered `#5/#8/#9/#14/#16/#31/#33/#40/#42` runtime/event/receipt structures without adding a second agent loop, authorization engine, batch interpreter, collector, or scheduler. `partition_tool_call_waves` and `PincherRuntime::execute_turn_tool_calls` (`src/tools.rs`, `src/runtime.rs`) dispatch provably disjoint read/write operations concurrently within `MAX_CONCURRENT_TOOL_CALLS` with independent per-call Decapod admission while serializing overlapping path aliases, duplicate `tool_call_id`s, and shared-workspace operations under kernel policy; `ToolActionIdentity` / `ToolEffectReceipt` / `ToolExecutionLedger` / `reconstruct_tool_ledger_from_events` (`src/host_contract.rs`) bind results across reorder, loss, duplicate, pre/post-effect cancellation, late previous-turn replies, stale leases, and replacements, require authoritative reconciliation before retrying ambiguous effects, redact synthetic credential canaries, and prove live-vs-reconstructed replay parity without transferring prior credentials or transcripts; `discover_tools_for_context` and `verify_live_tool_grant` keep `REQUIRED_GOVERNANCE_TOOLS` discoverable under bounded context while treating descriptions as non-grants, denying post-discovery revocation, preserving partial/timeout effects without rollback or blind retry, and forbidding cached validation proofs; and `compute_working_state_snapshot` / `evaluate_check_applicability` / `evaluate_evidence_continuation` invalidate check applicability across relevant staged, unstaged, changed-and-restored, partial, or requirement changes even while `HEAD` is unchanged, support cross-session resume after lost acknowledgments, and prevent investigation or raw tool counts from being mistaken for completion, failure, or progress (`tests/concurrent_tool_identity_48.rs`).
 - [x] Repo-configured `[agent.routing]` primary/secondary/tertiary failover, intelligence-first `darkmatter.orchestration_envelope.v1` dispatch, usage/budget steering posture, and concise `ack -> (question) -> result` lifecycle responses (`#51`): `src/orchestration.rs`, `src/server.rs`, `src/runtime.rs`, and `src/host_contract.rs` parse `<repoRoot>/.decapod/config.toml` `[agent.routing]` (`orchestrator_policy`, `primary`, `secondary`, `tertiary`), enforce the canonical 4-harness lineup (`antigravity`, `claude`, `codex`, `pincher` for NVIDIA NIM and free open-source endpoints — rejecting non-canonical bloat harnesses fail-closed), accept `darkmatter.orchestration_envelope.v1` on `POST /v1/intents` with raw untouched `user_prompt` (zero keyword-scraping heuristics), automatically fail over along `effective_route -> primary -> secondary -> tertiary` with explicit `failover_attempts` audit trails (or fail closed with `503 ALL_ROUTES_UNAVAILABLE` when all routes are unavailable), surface honest `UsageBudgetPosture` (`QuotaPressure` + `BudgetSteeringAction` pointing `handoff_target` to the next route in the fallback chain when quota is nearly exhausted), expose `GET /v1/routing?repo=...`, and return concise `ack | question | result` lifecycle fields (`run_id`, `state`, `summary`, optional `question`) while preserving backwards compatibility for legacy `RunDetail` callers (`tests/orchestration_routing_51.rs`).
 
+## Corrections during an active turn
+
+A user who corrects a run during inference keeps the original task, worktree and dispatch identity. Pincher reports a busy turn without accepting the new message. An explicit pause and confirmed interruption allow the user to submit that correction once, with the same idempotency key. Other runs may continue independently.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -94,7 +98,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 73 across `.github/` (3), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `scripts/` (2), `src/` (35), `tests/` (29)
+- Tracked significant codebase files: 74 across `.github/` (3), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `scripts/` (2), `src/` (36), `tests/` (29)
 - Core modules: 16 | Workflows: 3 | Integration targets: 29
 <!-- decapod:codebase-contract:end -->
 
@@ -102,7 +106,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
+- Repository signal fingerprint: `4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

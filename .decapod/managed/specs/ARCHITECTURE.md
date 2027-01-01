@@ -107,6 +107,10 @@ Independent non-native harnesses consume the exact same Decapod process CLI/RPC 
 - **SQLite broker read-amplification bloat, active `decapod.db` resurrection, or accidental public exposure of operational state (`#68`):** Mitigated by retiring legacy `.decapod/data/decapod.db` (`21,688,320` bytes, `30,501` ephemeral broker-read `events` rows / `13,662,228` est. bytes reclaimed) onto the fail-closed private bare Git sidecar `DecapodLabs/pincher.decapod` (`[state].private_only = true`, explicit `refs/decapod/*` ref namespace pushed prior to control-plane fetches, `MigrationWriterLock` exclusion, SHA-256 backup verification, and zero `.decapod/data/decapod.db` recreation during active sidecar operation), while keeping Plane 4 `witnesses.db` and `.decapod/data/decapod.db.pre-v1-backup` strictly host-local and untracked.
 - **Unfinished work lost or mischarged as a runtime failure at the turn limit (`#100`):** Mitigated in `src/runtime.rs`, `src/orchestration.rs`, and `src/host_contract.rs`: `PersistedLoopState::turns_consumed` tracks completed provider turns cumulatively against `max_turns` across restarts. When the authorized allowance is exhausted with unfinished work, `PincherRuntime::execute_turns_inner` checks stronger stop reasons first (completion on the last turn, cancellation, lost task lease ownership), finalizes `#60` `ResourceMeterReceipt` accounting, transitions to `HostRunState::Blocked` with distinct `disposition = "turn_limit_reached"` and `outcome_state = AutonomousOutcomeState::Pending` without consuming failure quota or erasing prior real failures, derives last confirmed change, remaining obligations, and allowed next step (`authorize_continuation_turn_allowance`) from existing `ToolEffectReceipt` and modified-file receipts with zero extra inference/tool calls, persists the final checkpoint before emitting `HandoffEnvelopeV2` (propagating `CheckpointPersistenceError` fail-closed without implying a usable handoff if persistence fails), rejects restarts on the same exhausted allowance (`TURN_LIMIT_EXHAUSTED`), and requires explicit `PincherRuntime::continue_run_with_additional_turns` which revalidates ownership and current revision before continuing only the unfinished work (`tests/turn_limit_handoff_100.rs`).
 
+## Corrections during an active turn
+
+`src/runtime/run_writer.rs` tracks one writer per canonical repository and run journal. The owner holds a nonblocking file lock across admission, effects, metering and persistence. The registry coordinates brief phase changes across runtime clones. Only a worker waiting for inference or initial dispatch may transfer a saved checkpoint to an interrupting caller. The successor owns the pending meter and replaces the signal. The revoked worker cannot append or remove the successor’s lock. A worker executing an effect retains ownership until its final checkpoint.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -138,7 +142,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
+- Repository signal fingerprint: `4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

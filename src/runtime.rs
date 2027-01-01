@@ -57,11 +57,11 @@ use chrono::Utc;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
 /// Structured error category returned by decision, handoff, and pause
@@ -422,9 +422,8 @@ struct PersistedLoopState {
     resolved_route: Option<ResolvedRoute>,
 }
 
-struct ActiveRunControl {
-    cancelled: Arc<AtomicBool>,
-}
+mod run_writer;
+use run_writer::{Interrupt, Writer, Writers};
 
 /// Internal marker error indicating final checkpoint or turn-limit persistence failed.
 /// Must never be masked as a usable turn-limit handoff or swallowed into `Ok(RunDetail)` (#100).
@@ -454,7 +453,7 @@ pub struct PincherRuntime {
     event_store: RunEventStore,
     default_agent_id: String,
     event_tx: broadcast::Sender<HostEvent>,
-    active_controls: Arc<Mutex<HashMap<String, ActiveRunControl>>>,
+    writers: Writers,
     retry_policy: RetryPolicy,
     poison_policy: PoisonPolicy,
     command_timeout_secs: u64,
@@ -474,7 +473,7 @@ impl PincherRuntime {
             event_store,
             default_agent_id: default_agent_id.into(),
             event_tx,
-            active_controls: Arc::new(Mutex::new(HashMap::new())),
+            writers: Writers::default(),
             retry_policy: RetryPolicy::bounded_default(),
             poison_policy: PoisonPolicy::bounded_default(),
             command_timeout_secs: DEFAULT_COMMAND_TIMEOUT_SECS,
@@ -535,20 +534,21 @@ impl PincherRuntime {
 
     /// Start a governed run and await its completion, pause, block, or failure.
     pub async fn run_intent(&self, opts: StartIntentOptions) -> Result<RunDetail> {
-        let (detail, loop_state, repo_root) = self.prepare_run(&opts)?;
+        let (detail, loop_state, repo_root, writer) = self.prepare_run(&opts)?;
         if matches!(
             detail.summary.state,
             HostRunState::Blocked | HostRunState::Failed | HostRunState::HandedOff
         ) {
             return Ok(detail);
         }
-        self.execute_turns(&repo_root, detail, loop_state).await
+        self.execute_turns(&repo_root, detail, loop_state, writer)
+            .await
     }
 
     /// Start a governed run in the background (used by `POST /v1/intents`),
     /// returning immediately after prompt admission and custody binding.
     pub async fn start_intent_background(&self, opts: StartIntentOptions) -> Result<RunDetail> {
-        let (detail, loop_state, repo_root) = self.prepare_run(&opts)?;
+        let (detail, loop_state, repo_root, writer) = self.prepare_run(&opts)?;
         if matches!(
             detail.summary.state,
             HostRunState::Blocked | HostRunState::Failed | HostRunState::HandedOff
@@ -557,8 +557,11 @@ impl PincherRuntime {
         }
         let runtime = self.clone();
         let initial = detail.clone();
+        writer.wait(None)?;
         tokio::spawn(async move {
-            let _ = runtime.execute_turns(&repo_root, detail, loop_state).await;
+            let _ = runtime
+                .execute_turns(&repo_root, detail, loop_state, writer)
+                .await;
         });
         Ok(initial)
     }
@@ -602,6 +605,7 @@ impl PincherRuntime {
     ) -> Result<RunDetail> {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
         let repo_root_str = repo_root.to_string_lossy().to_string();
+        let writer = self.acquire_writer(&repo_root, run_id)?;
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| {
@@ -1150,7 +1154,8 @@ impl PincherRuntime {
         )?;
         self.persist_state(&repo_root, &detail, &loop_state)?;
 
-        self.execute_turns(&repo_root, detail, loop_state).await
+        self.execute_turns(&repo_root, detail, loop_state, writer)
+            .await
     }
 
     /// Accept or reject a run handoff (`POST /v1/runs/{run_id}/handoff`),
@@ -1164,6 +1169,7 @@ impl PincherRuntime {
         opts: ApplyHandoffOptions,
     ) -> Result<RunDetail> {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let _writer = self.acquire_writer(&repo_root, run_id)?;
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| {
@@ -1378,91 +1384,7 @@ impl PincherRuntime {
         request_id: Option<String>,
         subject_rev: Option<String>,
     ) -> Result<RunDetail> {
-        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
-        let mut detail = self
-            .load_and_reconcile_detail(&repo_root, run_id)?
-            .ok_or_else(|| {
-                anyhow::Error::new(RuntimeActionError::not_found(
-                    "RUN_NOT_FOUND",
-                    format!("run `{run_id}` not found"),
-                ))
-            })?;
-        let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
-
-        if let Some(ref supplied) = subject_rev
-            && !supplied.trim().is_empty()
-            && let Some(ref current_head) = detail.summary.head_sha
-            && supplied.trim() != current_head
-        {
-            return Err(RuntimeActionError::conflict(
-                "PAUSE_STALE_REVISION",
-                format!(
-                    "pause subject_rev `{}` does not match current HEAD `{current_head}`",
-                    supplied.trim()
-                ),
-            )
-            .into());
-        }
-
-        if matches!(
-            detail.summary.state,
-            HostRunState::Ready | HostRunState::Failed | HostRunState::HandedOff
-        ) {
-            return Err(RuntimeActionError::conflict(
-                "RUN_NOT_PAUSABLE",
-                format!(
-                    "run `{run_id}` is in terminal state `{}` and cannot be paused",
-                    detail.summary.state.as_str()
-                ),
-            )
-            .into());
-        }
-
-        if let Some(ctrl) = self
-            .active_controls
-            .lock()
-            .expect("active_controls lock")
-            .get(run_id)
-        {
-            ctrl.cancelled.store(true, Ordering::Release);
-        }
-
-        if detail.summary.state != HostRunState::Interrupted {
-            self.transition_state(
-                &repo_root,
-                &mut detail,
-                &mut loop_state,
-                HostRunState::Interrupted,
-                HostSourceType::Pincher,
-            )?;
-            let pause_payload = serde_json::json!({
-                "reason": "paused",
-                "request_id": request_id,
-                "custody_preserved": true,
-                "todo_id": detail.summary.todo_id,
-                "branch": detail.summary.branch,
-                "head_sha": detail.summary.head_sha,
-            });
-            self.emit(
-                &repo_root,
-                &mut detail,
-                &mut loop_state,
-                event_types::RUN_PAUSED,
-                HostSourceType::Pincher,
-                HostFreshness::Fresh,
-                pause_payload,
-            )?;
-            let _ = self.emit_zero_transcript_handoff(
-                &repo_root,
-                &mut detail,
-                &mut loop_state,
-                "interrupted",
-                Some("paused"),
-            );
-            self.persist_state(&repo_root, &detail, &loop_state)?;
-        }
-
-        Ok(detail)
+        self.interrupt_run(repo_path, run_id, Interrupt::Pause(request_id), subject_rev)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1703,6 +1625,7 @@ impl PincherRuntime {
         }
 
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let _writer = self.acquire_writer(&repo_root, run_id)?;
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| {
@@ -1834,6 +1757,8 @@ impl PincherRuntime {
         selection_context: Option<SelectionContext>,
         comparison_context: Option<ComparisonContext>,
     ) -> Result<RunDetail> {
+        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let writer = self.acquire_writer(&repo_root, run_id)?;
         let admission = self.kernel.evaluate_prompt(message)?;
         if !admission.allowed {
             return Err(anyhow!(
@@ -1842,7 +1767,6 @@ impl PincherRuntime {
             ));
         }
 
-        let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| anyhow!("run `{run_id}` not found"))?;
@@ -2031,81 +1955,171 @@ impl PincherRuntime {
         )?;
         self.persist_state(&repo_root, &detail, &loop_state)?;
 
-        self.execute_turns(&repo_root, detail, loop_state).await
+        self.execute_turns(&repo_root, detail, loop_state, writer)
+            .await
     }
 
-    /// Cooperatively cancel an active run (or mark an inactive run interrupted)
-    /// while preserving task, branch, and isolated worktree custody.
+    /// Cooperatively interrupt the current owner. No parallel snapshot writer
+    /// is started while an effect or final checkpoint is in flight.
     pub fn cancel_run(&self, repo_path: &Path, run_id: &str) -> Result<RunDetail> {
-        if let Some(ctrl) = self
-            .active_controls
-            .lock()
-            .expect("active_controls lock")
-            .get(run_id)
-        {
-            ctrl.cancelled.store(true, Ordering::Release);
-        }
+        self.interrupt_run(repo_path, run_id, Interrupt::Cancel, None)
+    }
 
+    fn interrupt_run(
+        &self,
+        repo_path: &Path,
+        run_id: &str,
+        request: Interrupt,
+        subject_rev: Option<String>,
+    ) -> Result<RunDetail> {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
-        let mut detail = self
-            .load_and_reconcile_detail(&repo_root, run_id)?
-            .ok_or_else(|| {
-                anyhow::Error::new(RuntimeActionError::not_found(
-                    "RUN_NOT_FOUND",
-                    format!("run `{run_id}` not found"),
-                ))
-            })?;
+        // Validate the target before signaling any worker. Re-read the
+        // observation after obtaining ownership to use the latest checkpoint.
+        let load = || -> Result<RunDetail> {
+            let detail = self
+                .load_and_reconcile_detail(&repo_root, run_id)?
+                .ok_or_else(|| {
+                    RuntimeActionError::not_found(
+                        "RUN_NOT_FOUND",
+                        format!("run `{run_id}` not found"),
+                    )
+                })?;
+            if let Some(ref supplied) = subject_rev
+                && !supplied.trim().is_empty()
+                && let Some(ref current) = detail.summary.head_sha
+                && supplied.trim() != current
+            {
+                return Err(RuntimeActionError::conflict(
+                    "PAUSE_STALE_REVISION",
+                    format!(
+                        "pause subject_rev `{supplied}` does not match current HEAD `{current}`"
+                    ),
+                )
+                .into());
+            }
+            if matches!(request, Interrupt::Pause(_))
+                && matches!(
+                    detail.summary.state,
+                    HostRunState::Ready | HostRunState::Failed | HostRunState::HandedOff
+                )
+            {
+                return Err(RuntimeActionError::conflict(
+                    "RUN_NOT_PAUSABLE",
+                    format!(
+                        "run `{run_id}` is in terminal state `{}` and cannot be paused",
+                        detail.summary.state.as_str()
+                    ),
+                )
+                .into());
+            }
+            Ok(detail)
+        };
+        load()?;
+        let (_writer, meter) = self
+            .writers
+            .enter(self.writer_path(&repo_root, run_id), Some(request.clone()))?;
+        let mut detail = load()?;
         let mut loop_state = self.load_loop_state(&repo_root, run_id)?;
+        if let Some((started, mut meter)) = meter {
+            let worktree = detail
+                .summary
+                .worktree_path
+                .as_deref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| repo_root.clone());
+            meter.wall_clock_ms = MeteredValue::observed(
+                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            );
+            self.record_meter_receipt(
+                &repo_root,
+                &worktree,
+                &mut detail,
+                &mut loop_state,
+                &mut meter,
+            )?;
+        }
+        self.apply_interruption(&repo_root, &mut detail, &mut loop_state, request)?;
+        self.persist_state(&repo_root, &detail, &loop_state)?;
+        Ok(detail)
+    }
 
-        // Never downgrade terminal authority (Ready, HandedOff, Failed) or duplicate Interrupted on late cancel races (#8).
-        if !matches!(
+    fn apply_interruption(
+        &self,
+        repo_root: &Path,
+        detail: &mut RunDetail,
+        loop_state: &mut PersistedLoopState,
+        request: Interrupt,
+    ) -> Result<()> {
+        if matches!(
             detail.summary.state,
             HostRunState::Interrupted
                 | HostRunState::Ready
                 | HostRunState::HandedOff
                 | HostRunState::Failed
         ) {
-            self.transition_state(
-                &repo_root,
-                &mut detail,
-                &mut loop_state,
-                HostRunState::Interrupted,
-                HostSourceType::Pincher,
-            )?;
-            let interrupt_payload = serde_json::json!({
-                "reason": "cancelled",
+            return Ok(());
+        }
+        self.transition_state(
+            repo_root,
+            detail,
+            loop_state,
+            HostRunState::Interrupted,
+            HostSourceType::Pincher,
+        )?;
+        let (kind, reason, request_id) = match request {
+            Interrupt::Pause(id) => (event_types::RUN_PAUSED, "paused", id),
+            Interrupt::Cancel => (event_types::RUN_INTERRUPTED, "cancelled", None),
+        };
+        self.emit(
+            repo_root,
+            detail,
+            loop_state,
+            kind,
+            HostSourceType::Pincher,
+            HostFreshness::Fresh,
+            serde_json::json!({
+                "reason": reason,
+                "request_id": request_id,
                 "custody_preserved": true,
                 "todo_id": detail.summary.todo_id,
                 "branch": detail.summary.branch,
-            });
-            self.emit(
-                &repo_root,
-                &mut detail,
-                &mut loop_state,
-                event_types::RUN_INTERRUPTED,
-                HostSourceType::Pincher,
-                HostFreshness::Fresh,
-                interrupt_payload,
-            )?;
-            let _ = self.emit_zero_transcript_handoff(
-                &repo_root,
-                &mut detail,
-                &mut loop_state,
-                "interrupted",
-                Some("cancelled"),
-            );
-            self.persist_state(&repo_root, &detail, &loop_state)?;
-        }
-
-        Ok(detail)
+                "head_sha": detail.summary.head_sha,
+            }),
+        )?;
+        self.emit_zero_transcript_handoff(
+            repo_root,
+            detail,
+            loop_state,
+            "interrupted",
+            Some(reason),
+        )
     }
 
     /// Cooperatively cancel ALL currently executing runs (used on SIGINT/SIGTERM).
     pub fn cancel_all_active(&self) {
-        let guard = self.active_controls.lock().expect("active_controls lock");
-        for ctrl in guard.values() {
-            ctrl.cancelled.store(true, Ordering::Release);
+        self.writers.cancel_all();
+    }
+
+    fn acquire_writer(&self, repo_root: &Path, run_id: &str) -> Result<Writer> {
+        // Unknown runs must not create permanent lock files.
+        if !self
+            .event_store
+            .detail_cache_path(repo_root, run_id)
+            .try_exists()?
+        {
+            return Err(RuntimeActionError::not_found(
+                "RUN_NOT_FOUND",
+                format!("run `{run_id}` not found"),
+            )
+            .into());
         }
+        self.writers.acquire(self.writer_path(repo_root, run_id))
+    }
+
+    fn writer_path(&self, repo_root: &Path, run_id: &str) -> PathBuf {
+        self.event_store
+            .event_log_path(repo_root, run_id)
+            .with_extension("writer.lock")
     }
 
     /// Revoke a previously discovered tool on an existing run so subsequent live
@@ -2118,6 +2132,7 @@ impl PincherRuntime {
         reason: &str,
     ) -> Result<RunDetail> {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let _writer = self.acquire_writer(&repo_root, run_id)?;
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| {
@@ -2173,6 +2188,7 @@ impl PincherRuntime {
         reconciled_by_session: &str,
     ) -> Result<ToolRetryDecision> {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let _writer = self.acquire_writer(&repo_root, run_id)?;
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| {
@@ -2321,6 +2337,7 @@ impl PincherRuntime {
         selection_context: Option<SelectionContext>,
     ) -> Result<RunDetail> {
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let writer = self.acquire_writer(&repo_root, run_id)?;
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| {
@@ -2654,7 +2671,8 @@ impl PincherRuntime {
         )?;
         self.persist_state(&repo_root, &detail, &loop_state)?;
 
-        self.execute_turns(&repo_root, detail, loop_state).await
+        self.execute_turns(&repo_root, detail, loop_state, writer)
+            .await
     }
 
     /// Authorize additional turn allowance for a run that stopped at
@@ -2675,6 +2693,7 @@ impl PincherRuntime {
         }
 
         let repo_root = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+        let writer = self.acquire_writer(&repo_root, run_id)?;
         let mut detail = self
             .load_and_reconcile_detail(&repo_root, run_id)?
             .ok_or_else(|| {
@@ -2887,7 +2906,8 @@ impl PincherRuntime {
         )?;
         self.persist_state(&repo_root, &detail, &loop_state)?;
 
-        self.execute_turns(&repo_root, detail, loop_state).await
+        self.execute_turns(&repo_root, detail, loop_state, writer)
+            .await
     }
 
     /// Build a portfolio-wide deduplicated attention & decision inbox across all
@@ -3162,7 +3182,7 @@ impl PincherRuntime {
     fn prepare_run(
         &self,
         opts: &StartIntentOptions,
-    ) -> Result<(RunDetail, PersistedLoopState, PathBuf)> {
+    ) -> Result<(RunDetail, PersistedLoopState, PathBuf, Writer)> {
         let repo_root = fs::canonicalize(&opts.repo_path).with_context(|| {
             format!(
                 "repository path does not exist: {}",
@@ -3207,6 +3227,9 @@ impl PincherRuntime {
         let initial_work_unit_id = initial_todo_id.as_ref().map(|id| format!("wu_{id}"));
 
         let run_id = format!("run_{}", ulid::Ulid::new().to_string().to_lowercase());
+        let writer = self
+            .writers
+            .acquire(self.writer_path(&repo_root, &run_id))?;
         let intent_id = format!("int_{}", ulid::Ulid::new().to_string().to_lowercase());
         let now = Utc::now();
         let transport = self.kernel.transport().as_str().to_string();
@@ -3470,7 +3493,7 @@ impl PincherRuntime {
                 HostSourceType::Decapod,
             )?;
             self.persist_state(&repo_root, &detail, &loop_state)?;
-            return Ok((detail, loop_state, repo_root));
+            return Ok((detail, loop_state, repo_root, writer));
         }
 
         // 1b. Enforce run-bound egress policy BEFORE any inference (#15).
@@ -3522,7 +3545,7 @@ impl PincherRuntime {
                 HostSourceType::Decapod,
             )?;
             self.persist_state(&repo_root, &detail, &loop_state)?;
-            return Ok((detail, loop_state, repo_root));
+            return Ok((detail, loop_state, repo_root, writer));
         }
 
         // 1c. Natural-language explicit local repository initialization (#16).
@@ -3570,7 +3593,7 @@ impl PincherRuntime {
                     HostSourceType::Decapod,
                 )?;
                 self.persist_state(&repo_root, &detail, &loop_state)?;
-                return Ok((detail, loop_state, repo_root));
+                return Ok((detail, loop_state, repo_root, writer));
             }
 
             let receipt = self.init_local_repo(&target_path, false)?;
@@ -3630,7 +3653,7 @@ impl PincherRuntime {
                 )?;
             }
             self.persist_state(&repo_root, &detail, &loop_state)?;
-            return Ok((detail, loop_state, repo_root));
+            return Ok((detail, loop_state, repo_root, writer));
         }
 
         // 1d. Cross-repo input preconditions (#40) — verified fail-closed via Decapod
@@ -3734,7 +3757,7 @@ impl PincherRuntime {
                         .first()
                         .map(|p| p.canonical_xrepo_ref()),
                 )?;
-                return Ok((detail, loop_state, repo_root));
+                return Ok((detail, loop_state, repo_root, writer));
             }
         }
 
@@ -3794,7 +3817,7 @@ impl PincherRuntime {
                             &reason,
                             None,
                         )?;
-                        return Ok((detail, loop_state, repo_root));
+                        return Ok((detail, loop_state, repo_root, writer));
                     }
                 }
             }
@@ -3885,7 +3908,7 @@ impl PincherRuntime {
                 HostSourceType::Pincher,
             )?;
             self.persist_state(&repo_root, &detail, &loop_state)?;
-            return Ok((detail, loop_state, repo_root));
+            return Ok((detail, loop_state, repo_root, writer));
         }
 
         // Comparisons are strictly read-only (#30); refuse governed mutation attempts with comparison_context.
@@ -3899,7 +3922,7 @@ impl PincherRuntime {
                 "COMPARISON_READ_ONLY_REQUIRED: comparison turns are strictly read-only and must not mutate governed work; submit separate governed_change work through session-native admission",
                 None,
             )?;
-            return Ok((detail, loop_state, repo_root));
+            return Ok((detail, loop_state, repo_root, writer));
         }
 
         // 2. Governed-change admission preconditions (#31, #32) — fail closed BEFORE
@@ -3914,7 +3937,7 @@ impl PincherRuntime {
                 "INTENT_CONFIRMATION_REQUIRED: governed intent requires explicit confirmation before Decapod task admission or edits (distinct from plan approval and mutation authority)",
                 None,
             )?;
-            return Ok((detail, loop_state, repo_root));
+            return Ok((detail, loop_state, repo_root, writer));
         }
 
         // 2a. Hosted vs Local effective backend parity guard (#32).
@@ -3934,7 +3957,7 @@ impl PincherRuntime {
                 &reason,
                 Some(repo_root.to_string_lossy().to_string()),
             )?;
-            return Ok((detail, loop_state, repo_root));
+            return Ok((detail, loop_state, repo_root, writer));
         }
 
         // 2b. Canonical bounded path scope validation (#31).
@@ -3953,7 +3976,7 @@ impl PincherRuntime {
                         &reason,
                         Some(opts.path_scope.join(",")),
                     )?;
-                    return Ok((detail, loop_state, repo_root));
+                    return Ok((detail, loop_state, repo_root, writer));
                 }
             }
         };
@@ -3974,7 +3997,7 @@ impl PincherRuntime {
                         &format!("PRECONDITION_UNVERIFIABLE: {e}"),
                         Some(expected_base.clone()),
                     )?;
-                    return Ok((detail, loop_state, repo_root));
+                    return Ok((detail, loop_state, repo_root, writer));
                 }
             };
             detail.summary.accepted_base_sha = Some(resolved_base.clone());
@@ -3993,7 +4016,7 @@ impl PincherRuntime {
                         &reason,
                         Some(expected_base.clone()),
                     )?;
-                    return Ok((detail, loop_state, repo_root));
+                    return Ok((detail, loop_state, repo_root, writer));
                 }
             }
         }
@@ -4078,7 +4101,7 @@ impl PincherRuntime {
                         &reason,
                         Some(task.task_id.clone()),
                     )?;
-                    return Ok((detail, loop_state, repo_root));
+                    return Ok((detail, loop_state, repo_root, writer));
                 }
             }
         }
@@ -4175,7 +4198,7 @@ impl PincherRuntime {
         )?;
         self.persist_state(&repo_root, &detail, &loop_state)?;
 
-        Ok((detail, loop_state, repo_root))
+        Ok((detail, loop_state, repo_root, writer))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4244,19 +4267,10 @@ impl PincherRuntime {
         repo_root: &Path,
         mut detail: RunDetail,
         mut loop_state: PersistedLoopState,
+        writer: Writer,
     ) -> Result<RunDetail> {
-        let run_id = detail.summary.run_id.clone();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        {
-            let mut guard = self.active_controls.lock().expect("active_controls lock");
-            guard.insert(
-                run_id.clone(),
-                ActiveRunControl {
-                    cancelled: Arc::clone(&cancelled),
-                },
-            );
-        }
-
+        writer.execute()?;
+        let cancelled = &writer.signal.cancelled;
         let worktree_for_meter = detail
             .summary
             .worktree_path
@@ -4290,17 +4304,16 @@ impl PincherRuntime {
                 repo_root,
                 &mut detail,
                 &mut loop_state,
-                &cancelled,
+                &writer,
                 run_started,
                 &mut meter,
                 &mut meter_emitted_in_loop,
             )
             .await;
 
-        {
-            let mut guard = self.active_controls.lock().expect("active_controls lock");
-            guard.remove(&run_id);
-        }
+        // The interrupting caller may have assumed ownership of the saved
+        // checkpoint while inference was pending. A stale completion stops here.
+        let interruption = writer.finish()?;
 
         if !meter_emitted_in_loop {
             let elapsed_ms = u64::try_from(run_started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -4317,44 +4330,13 @@ impl PincherRuntime {
         match result {
             Ok(()) => {
                 self.reconcile_in_place(repo_root, &mut detail);
-                // If cancellation raced right as an authoritative Ready outcome finished,
-                // preserve Ready rather than erasing verified proof (#8).
-                if cancelled.load(Ordering::Acquire)
-                    && !matches!(
-                        detail.summary.state,
-                        HostRunState::Ready
-                            | HostRunState::HandedOff
-                            | HostRunState::Interrupted
-                            | HostRunState::Failed
-                    )
-                {
-                    let _ = self.transition_state(
+                if cancelled.load(Ordering::Acquire) {
+                    self.apply_interruption(
                         repo_root,
                         &mut detail,
                         &mut loop_state,
-                        HostRunState::Interrupted,
-                        HostSourceType::Pincher,
-                    );
-                    let _ = self.emit(
-                        repo_root,
-                        &mut detail,
-                        &mut loop_state,
-                        event_types::RUN_INTERRUPTED,
-                        HostSourceType::Pincher,
-                        HostFreshness::Fresh,
-                        serde_json::json!({
-                            "reason": "cancelled",
-                            "race_outcome": "raced_after_step",
-                            "custody_preserved": true,
-                        }),
-                    );
-                    let _ = self.emit_zero_transcript_handoff(
-                        repo_root,
-                        &mut detail,
-                        &mut loop_state,
-                        "interrupted",
-                        Some("cancelled_after_step"),
-                    );
+                        interruption.unwrap_or(Interrupt::Cancel),
+                    )?;
                 } else if detail.summary.state == HostRunState::Blocked
                     && detail.handoff_envelopes.is_empty()
                 {
@@ -4389,32 +4371,12 @@ impl PincherRuntime {
                     || provider_err
                         .is_some_and(|pe| pe.detail.kind == ProviderErrorKind::Cancelled);
                 if is_cancelled {
-                    let _ = self.transition_state(
+                    self.apply_interruption(
                         repo_root,
                         &mut detail,
                         &mut loop_state,
-                        HostRunState::Interrupted,
-                        HostSourceType::Pincher,
-                    );
-                    let _ = self.emit(
-                        repo_root,
-                        &mut detail,
-                        &mut loop_state,
-                        event_types::RUN_INTERRUPTED,
-                        HostSourceType::Pincher,
-                        HostFreshness::Fresh,
-                        serde_json::json!({
-                            "reason": "cancelled",
-                            "custody_preserved": true,
-                        }),
-                    );
-                    let _ = self.emit_zero_transcript_handoff(
-                        repo_root,
-                        &mut detail,
-                        &mut loop_state,
-                        "interrupted",
-                        Some("cancelled"),
-                    );
+                        interruption.unwrap_or(Interrupt::Cancel),
+                    )?;
                 } else {
                     let safe_err = redact_secrets(&err.to_string());
                     if loop_state.original_error.is_none() {
@@ -4473,7 +4435,7 @@ impl PincherRuntime {
                         Some(&safe_err),
                     );
                 }
-                let _ = self.persist_state(repo_root, &detail, &loop_state);
+                self.persist_state(repo_root, &detail, &loop_state)?;
                 Ok(detail)
             }
         }
@@ -4485,11 +4447,12 @@ impl PincherRuntime {
         repo_root: &Path,
         detail: &mut RunDetail,
         loop_state: &mut PersistedLoopState,
-        cancelled: &AtomicBool,
+        writer: &Writer,
         run_started: std::time::Instant,
         meter: &mut ResourceMeterAccumulator,
         meter_emitted_in_loop: &mut bool,
     ) -> Result<()> {
+        let cancelled = &writer.signal.cancelled;
         let (tools, discovered_descriptors) =
             if let Some(ref mut policy) = loop_state.tool_discovery_policy {
                 policy.request_mode = loop_state.request_mode;
@@ -4528,6 +4491,9 @@ impl PincherRuntime {
 
         // If a deferred tool call was awaiting human approval and was just approved,
         // execute it immediately before calling the provider again.
+        if cancelled.load(Ordering::Acquire) {
+            anyhow::bail!("run cancelled");
+        }
         if let Some(deferred) = loop_state.deferred_tool_call.take() {
             let outcome = self
                 .handle_tool_call(
@@ -4542,6 +4508,7 @@ impl PincherRuntime {
             match outcome {
                 ToolStepOutcome::Continue(tool_msg) => {
                     loop_state.chat_history.push(tool_msg);
+                    self.persist_state(repo_root, detail, loop_state)?;
                 }
                 ToolStepOutcome::PauseForDecision | ToolStepOutcome::HaltNoProgress => {
                     return Ok(());
@@ -4557,8 +4524,9 @@ impl PincherRuntime {
 
             let delta_tx = self.event_tx.clone();
             let delta_meta = DeltaMeta::from_detail(detail);
+            let signal = writer.signal.clone();
             let delta_cb: DeltaCallback = Arc::new(move |chunk: &str| {
-                if chunk.is_empty() {
+                if chunk.is_empty() || signal.cancelled.load(Ordering::Acquire) {
                     return;
                 }
                 let ev = HostEvent::new(
@@ -4596,17 +4564,20 @@ impl PincherRuntime {
                 if attempt > 1 {
                     meter.record_retry();
                 }
-                match self
-                    .provider
-                    .complete_with_options(
+                writer.wait(Some((run_started, Box::new(meter.clone()))))?;
+                let response = tokio::select! {
+                    biased;
+                    _ = writer.signal.wake.notified() => Err(anyhow!("run cancelled")),
+                    result = self.provider.complete_with_options(
                         &loop_state.chat_history,
                         &tools,
                         cancelled,
                         Some(Arc::clone(&delta_cb)),
                         &completion_opts,
-                    )
-                    .await
-                {
+                    ) => result,
+                };
+                writer.execute()?;
+                match response {
                     Ok(c) => {
                         loop_state.consecutive_provider_failures = 0;
                         succeeded_on_retry = attempt > 1;
@@ -7925,6 +7896,7 @@ impl PincherRuntime {
         let Some(mut detail) = self
             .event_store
             .load_observation_snapshot(repo_root, run_id)?
+            .filter(|detail| detail.summary.run_id == run_id)
         else {
             return Ok(None);
         };
@@ -8099,7 +8071,23 @@ impl PincherRuntime {
         let path = self.loop_state_path(repo_root, run_id);
         let raw = fs::read_to_string(&path)
             .with_context(|| format!("missing loop state for run `{run_id}`"))?;
-        Ok(serde_json::from_str(&raw)?)
+        let state: PersistedLoopState = serde_json::from_str(&raw)?;
+        // Never append over a fallen-behind checkpoint or a forked journal
+        // from a previous writer. Preserve both files for reconciliation.
+        let events = self.event_store.read_events(repo_root, run_id, None)?;
+        if events
+            .last()
+            .is_some_and(|last| last.sequence >= state.next_seq)
+            || events
+                .windows(2)
+                .any(|pair| pair[0].sequence >= pair[1].sequence)
+        {
+            return Err(RuntimeActionError::conflict(
+                "RUN_JOURNAL_CONFLICT",
+                "The run journal and its checkpoint disagree. Reconcile the saved run before continuing.",
+            ).into());
+        }
+        Ok(state)
     }
 
     fn persist_state(

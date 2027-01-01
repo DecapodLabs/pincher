@@ -109,6 +109,10 @@ Authenticated `POST /v1/runs/{run_id}/publication` accepts only `repo`, `action`
 - **Truthful Resource Receipt Extensions (`src/governed_run.rs`, re-exported in `src/lib.rs`):** Extends `MeteredValue<T>` with `Estimated { value: T, basis: String }` (exact integer serialization, never masquerading as `Observed` or `Complete`), adds `BillingBasis::{IncludedOrBundled, MeteredApi, IllustrativeListEquivalent, Unknown}`, `IllustrativeRateReference`, `AccountSwitchRecord`, and `ResourceAccountAttribution` (`grants_spending_authority == false` fail-closed), extends `ExactMicroCost` with typed constructors (`metered_api`, `included_or_bundled`, `illustrative_list_equivalent`), and adds `cache_write_tokens`, `compaction_tokens`, `billing_basis`, `included_allowance_usage`, `illustrative_list_equivalent`, and `account_attribution` to `ResourceMeterReceipt` and `ResourceMeterAccumulator` with strict `BILLING_BASIS_SEPARATION_VIOLATION` enforcement and zero internal pricing math.
 - **Opt-In GenAI OTel/OTLP Adapter (`src/session_observation.rs`, `OTEL_GENAI_ADAPTER_SCHEMA_VERSION`, `OTEL_GENAI_SEMCONV_VERSION = "1.37.0"`):** Defines `OtelExportDestinationPolicy` (defaults `enabled = false`, `local_only_mode = true`, `metadata_only = true`), `OtelAdapterError`, OTLP/JSON trace envelopes (`OtlpTraceExportPayload`, `OtlpResourceSpans`, `OtlpScopeSpans`, `OtlpSpan`, `OtlpKeyValue`, `OtlpAnyValue`), `OtlpExportReceipt`, `OtlpImportReceipt`, `is_forbidden_sensitive_attribute`, and `sanitize_observation_text`. `SessionObservationReconciler::{export_otlp_json, import_otlp_json}` enforce explicit consent, destination allowlist + `ToolExecutionGuard` egress checks, source stripping of raw prompts/transcripts/hidden reasoning/tool args/auth headers, secret/PII redaction, fail-closed rejection of malformed or authority-injected spans (`OTEL_SPAN_MALFORMED`, `OTEL_SPAN_AUTHORITY_INJECTION`), and deterministic non-double-counting across repeat import/export (`tests/session_observation_60.rs`).
 
+## Corrections during an active turn
+
+`src/runtime.rs` returns a conflict through `src/server.rs` when a mutation overlaps another writer. HTTP 409 `RUN_BUSY` leaves the correction unsent. Keep its body and idempotency key. After `POST /v1/runs/{run_id}/pause`, wait for `Interrupted` on this run before sending `message` again. A successful correction continues the run. `RUN_INTERRUPT_PENDING` indicates cooperative interruption during an effect. `RUN_INTERRUPTED` rejects a superseded completion. `RUN_JOURNAL_CONFLICT` requires reconciliation before new writes.
+
 <!-- decapod:declared-capabilities:start -->
 <!-- decapod:declared-capabilities:end -->
 
@@ -124,7 +128,7 @@ Authenticated `POST /v1/runs/{run_id}/publication` accepts only `repo`, `action`
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
+- Repository signal fingerprint: `4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

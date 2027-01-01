@@ -39,6 +39,10 @@ Review and request a pull request only for the exact run and target. A later bas
 - Concurrent disjoint read/write tool waves (`PincherRuntime::execute_turn_tool_calls`, bounded by `MAX_CONCURRENT_TOOL_CALLS = 8`) dispatch independently admitted disjoint reads and writes concurrently while synchronizing each repository's shared `.decapod/data` SQLite `admit -> execute -> reconcile` critical section (`with_mediated_store_lock` in `src/kernel_adapter.rs`, with zero blind retry of mediated writes) so concurrent waves never strand orphaned `SECURITY_UNRECONCILED_EXECUTION` claims, and while serializing overlapping path scopes, duplicate `tool_call_id`s, and shared-workspace commands. On lost acknowledgments, timeouts, or partial outputs, operators or resuming sessions reconcile actual on-disk/Decapod state via `PincherRuntime::reconcile_uncertain_tool_effect` and offline event replay via `PincherRuntime::reconstruct_tool_state` (requiring zero prior session credentials or raw chat transcripts) before authorizing any fresh retry attempt.
 - If a sidecar state incident or remote sync failure occurs (`#68`), inspect health with `decapod state status --format json` and `decapod state verify --format json`, sync sidecar refs explicitly via `git -C ../pincher.decapod push origin 'refs/decapod/*:refs/decapod/*'`, and retain `.decapod/data/decapod.db.pre-v1-backup` (SHA-256 `87d81566006e982fb44fd6fdc91ab7a26237e2e3976dc7e78a58fc9d9804ec5c`) exclusively on host disk for non-destructive `decapod state rollback --format json` recovery if ever required—never committing `.decapod/data/decapod.db`, `.decapod/data/decapod.db.pre-v1-backup`, or `.decapod/data/witnesses.db` into `DecapodLabs/pincher` or `DecapodLabs/pincher.decapod`.
 
+## Corrections during an active turn
+
+Submit pause or cancel to the serving runtime that owns the run. Another process contending for its file lock receives `RUN_BUSY`. Closing the owner releases the lock, even if the empty lock file remains. Keep the file in place. If Pincher reports `RUN_JOURNAL_CONFLICT`, preserve the saved events and both snapshots for review. Do not force an automatic replay of uncertain effects.
+
 <!-- decapod:declared-capabilities:start -->
 
 ## Declared Capability Surfaces
@@ -68,7 +72,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `d41d4e8d8cbd22ba24f37962fd1064647184f4599b41cd36eb66d0f895686814`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
+- Repository signal fingerprint: `4269c5a55bc9b7116f7621207f87516c4c9dd297667360f72699bcb7e07a562b`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
