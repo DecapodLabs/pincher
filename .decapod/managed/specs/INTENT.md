@@ -1,5 +1,9 @@
 # Intent
 
+## Reviewed Studio publication
+
+A person can inspect the files in a previously validated run and request its pull request without transferring credentials or proof. Publication stays disabled until the host opts in to a single allowed repository. A pull request, merge and deployment remain separate observations.
+
 ## Project Purpose
 Pincher (`v0.6.0`, preparing the release integrating `#58` unmistakable active dispatch target identity, `#60` portable bounded session observation, truthful resource receipts, and opt-in GenAI OTLP adapter, `#63` README accuracy alignment, `#64` `resolve_accepted_base_ref` remote-tracking workbranch governance alignment eliminating `GOVERNANCE_PR_BASE_MISMATCH` when `origin/<base>` is ahead of local `<base>`, refreshed canonical harness model defaults in `src/orchestration.rs`, and embedded `decapod = "=0.203.0"` parity aligning with Darkmatter's `PINCHER_EMBEDDED_DECAPOD_VERSION == DECAPOD_VERSION` freshness gate on top of `#53`/`#54` estate routing and release-liveness verification, `#51` `[agent.routing]` failover and concise lifecycle, `#48` concurrent tool action identity, `#41`/`#43`/`#44` governed delivery/remediation/sidecars/maintenance/CEGIS, `#40`/`#42` Inquisition capsules, exact metering, and egress/PII guards, `#30`/`#31`/`#32`/`#33`/`#37` bounded intents, hosted/local parity, comparison turns, progress/renewal, and todo binding, `#28` session-native autonomous engineering, `#12` compiled-in Native and Process `DecapodControlPlane` parity, and `#7` concrete Decapod adapter envelopes, validated under the repository's Decapod `v0.201.2` governance baseline) is the intrinsically governed Rust agent runtime bridging human intent (from Amnion or Darkmatter) and model providers (NVIDIA NIM, OpenAI, OpenRouter, or custom OpenAI-compatible endpoints) with the frozen crates.io Decapod governance kernel (`decapod = "=0.203.0"`) compiled directly into the binary.
 
@@ -90,7 +94,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Contract Snapshot
 
-- Tracked significant codebase files: 72 across `.github/` (3), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `scripts/` (2), `src/` (34), `tests/` (29)
+- Tracked significant codebase files: 73 across `.github/` (3), `Cargo.lock/` (1), `Cargo.toml/` (1), `README.md/` (1), `examples/` (1), `scripts/` (2), `src/` (35), `tests/` (29)
 - Core modules: 16 | Workflows: 3 | Integration targets: 29
 <!-- decapod:codebase-contract:end -->
 
@@ -98,7 +102,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d`
-- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (34 files), `tests/` (29 files)
+- Repository signal fingerprint: `8c50e341cc104e2133b3ba6617777a57fcd32ac54d225e86513660d71e68c746`
+- Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (35 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "baseline": {
-    "accepted_commit": "beca2c39fb0f57c2411c3b9f305e9f82a6bc00c9",
+    "accepted_commit": "bce1a8b8bc7f102f171a063dd2aad9a5ff76196f",
     "unresolved": {
       "claim:capacity": {
         "falsifier": "A work budget impersonates a provider observation, the 10 percent SDK example regresses, an old observation follows a new route or changed configuration silently authorizes a request.",
@@ -148,39 +148,30 @@
     }
   },
   "change": {
-    "id": "change_01MB70R44KBV7965JCMNFQQ5RQ",
-    "base_commit": "beca2c39fb0f57c2411c3b9f305e9f82a6bc00c9",
+    "id": "change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+    "base_commit": "bce1a8b8bc7f102f171a063dd2aad9a5ff76196f",
     "target_base": "origin/main"
   },
   "claims": {
-    "claim-pincher-100-turn-limit": {
-      "statement": "Exhausting the turn allowance with unfinished work persists turn_limit_reached (Blocked/Pending) with zero extra model calls and zero failure quota consumed, preserves prior real failures without quarantining repeated ordinary stops, reuses #60 resource meters and zero-transcript handoffs agreeing across restart, rejects implicit restart without fresh budget, revalidates ownership and revision on authorized continuation, and never masks completion, cancellation, lost ownership, or failed final checkpoint persistence.",
-      "falsifier": "Any scenario in tests/turn_limit_handoff_100.rs fails, turn exhaustion emits run.failed or increments failure quota, restart grants fresh turns implicitly, or decapod validate fails.",
-      "status": "supported",
-      "proof_refs": [
-        "tests/turn_limit_handoff_100.rs"
-      ]
+    "publication": {
+      "statement": "Requests without fresh exact-run approval and canonical proof never publish, and only verified forge readback produces a PR receipt.",
+      "falsifier": "Missing or stale receipt, arbitrary worktree, drifted revision or unverifiable response produces a PR link.",
+      "status": "open"
     }
   },
   "checkpoints": [
     {
-      "id": "cp-turn-limit-100",
-      "summary": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
-      "input_digest": "sha256:19d5d9299b2afd1ec6e0443ec1c3ad0f6a5261f09503fe219c11160be1d55a9c"
-    },
-    {
-      "id": "cp-turn-limit-100-r2",
-      "summary": "Approve plan, reconcile reviewed_sources_digest, record #100 claim and spec reviews",
-      "input_digest": "sha256:d6aa0d871c11b386053e927df8aafd86cf9c186363da48a9b82a2d1ebb0bf467"
-    },
-    {
-      "id": "cp-turn-limit-100-r3",
-      "summary": "Keep multi-turn validate_and_commit progression intact while checking stronger stop reasons after turn exhaustion (#100)",
-      "input_digest": "sha256:4e0921e02e3ca40accad044c3bd9c67c45784f897d75ae1eb226fdef88a78d52"
+      "id": "studio-publication-1",
+      "summary": "Expose review and exact-candidate publication via Decapod authority",
+      "input_digest": "sha256:37be7aabf73421177fd886034e2fbf312a2dbc1686467b0277d1c4a0b3159780",
+      "proof_refs": [
+        "src/server/publication.rs",
+        "tests/runtime_mvp.rs"
+      ]
     }
   ],
   "intents": {
-    "intent:change_01MB70R44KBV7965JCMNFQQ5RQ": {
+    "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q": {
       "acceptance_criteria": [],
       "assumptions": [],
       "boundaries": [
@@ -190,14 +181,14 @@
         "root"
       ],
       "created_sequence": 1,
-      "id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
+      "id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
       "instruction_origin": {
         "source_ref": "caller:unverified"
       },
       "out_of_scope": [],
       "proof_requirements": [],
-      "raw_intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
-      "refined_intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
+      "raw_intent": "Bind Studio publication to current independently verified run and accepted target\n\nAbaxi #145. Expose exact-run publication through existing Decapod authority after review, read back remote state before retry and refuse drift.",
+      "refined_intent": "Bind Studio publication to current independently verified run and accepted target\n\nAbaxi #145. Expose exact-run publication through existing Decapod authority after review, read back remote state before retry and refuse drift.",
       "status": "refined",
       "updated_sequence": 3
     }
@@ -210,99 +201,188 @@
       },
       "deferred_questions": [],
       "human_questions": [],
-      "intent": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
+      "intent": "Bind a Studio publication request to the reconciled canonical authority, allowed repository, exact candidate, base, receipt and clean branch. Invoke Decapod workspace.publish with the existing session and return only independently verified remote publication status.",
       "phases": [],
       "proof_hooks": [
-        "decapod validate"
+        "Authenticated route and no-proof rejection tests, publication readback tests, full validation"
       ],
       "schema_version": "1.1.0",
       "spec_reviews": [
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
-          "reason": "Documented #100 turn-limit preservation, zero-failure-quota stop, #60 meter reuse, and authorized continuation in ARCHITECTURE.md",
-          "reviewed_code_fingerprint": "e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d",
-          "reviewed_diff_fingerprint": "b4eab587ea10b1a21fa83d434106ac6de617eb3c49bc8d16aef6e9c91995362f",
-          "spec_material_hash": "50f31cc86b871ea4cbea5786de31ddd6a527a9adba4fc6a5a2889be496eb45ef"
+          "reason": "Bind Studio publication to the current claimed checkout, canonical proof and Decapod workspace publication. Keep PR and deployment distinct.",
+          "reviewed_code_fingerprint": "e4dbcda6abbcd9b12731c8fc1f9840e4766d216188c3f8e026d4b5be386ec4a3",
+          "reviewed_diff_fingerprint": "b4a9f4f96feb2e9af3e5883f7c24ec9d6300f3375dd9b04dc5456b2ab469b28d",
+          "spec_material_hash": "2928d50a5ac2f71b00429fdc734270f4603ef92de35ede9397f904cde8459563"
         },
         {
           "disposition": "updated",
           "path": ".decapod/managed/specs/INTERFACES.md",
-          "reason": "Documented #100 TURN_LIMIT_EXHAUSTED fail-closed restart and PincherRuntime::continue_run_with_additional_turns in INTERFACES.md",
-          "reviewed_code_fingerprint": "e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d",
-          "reviewed_diff_fingerprint": "b4eab587ea10b1a21fa83d434106ac6de617eb3c49bc8d16aef6e9c91995362f",
-          "spec_material_hash": "a3a4f0aef7848a77c50c7316d0ccf9d6c94e67c975293088677ac52967fb0f6a"
+          "reason": "Bind Studio publication to the current claimed checkout, canonical proof and Decapod workspace publication. Keep PR and deployment distinct.",
+          "reviewed_code_fingerprint": "e4dbcda6abbcd9b12731c8fc1f9840e4766d216188c3f8e026d4b5be386ec4a3",
+          "reviewed_diff_fingerprint": "b4a9f4f96feb2e9af3e5883f7c24ec9d6300f3375dd9b04dc5456b2ab469b28d",
+          "spec_material_hash": "acfc681ce96a18490cd7221db2725b1968b39b373ecb897f54841481b2f23ce4"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/OPERATIONS.md",
-          "reason": "No operational deployment or CLI command topology changes required for #100 turn-limit preservation",
-          "reviewed_code_fingerprint": "e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d",
-          "reviewed_diff_fingerprint": "b4eab587ea10b1a21fa83d434106ac6de617eb3c49bc8d16aef6e9c91995362f",
-          "spec_material_hash": "aad8e36efe343ad3d496a4b93ade58fd9185b4515f4775bc881f860855c0c1f2"
+          "reason": "Bind Studio publication to the current claimed checkout, canonical proof and Decapod workspace publication. Keep PR and deployment distinct.",
+          "reviewed_code_fingerprint": "e4dbcda6abbcd9b12731c8fc1f9840e4766d216188c3f8e026d4b5be386ec4a3",
+          "reviewed_diff_fingerprint": "b4a9f4f96feb2e9af3e5883f7c24ec9d6300f3375dd9b04dc5456b2ab469b28d",
+          "spec_material_hash": "235025659f47015899670276c52e789d39d0603b223eb147b955b4787af0b624"
         },
         {
-          "disposition": "unchanged_with_reason",
+          "disposition": "updated",
           "path": ".decapod/managed/specs/SECURITY.md",
-          "reason": "Security and custody boundaries are preserved and revalidated fail-closed on turn-limit continuation without weakening existing policy",
-          "reviewed_code_fingerprint": "e1c7fccb27ca0af2ee6fe1e356e788b161435a6bf0f21616912a6e038d81df6d",
-          "reviewed_diff_fingerprint": "b4eab587ea10b1a21fa83d434106ac6de617eb3c49bc8d16aef6e9c91995362f",
-          "spec_material_hash": "b58370c08476154147561dfaccd0529e3156dabc7d85300c1f215f2e9999b416"
+          "reason": "Bind Studio publication to the current claimed checkout, canonical proof and Decapod workspace publication. Keep PR and deployment distinct.",
+          "reviewed_code_fingerprint": "e4dbcda6abbcd9b12731c8fc1f9840e4766d216188c3f8e026d4b5be386ec4a3",
+          "reviewed_diff_fingerprint": "b4a9f4f96feb2e9af3e5883f7c24ec9d6300f3375dd9b04dc5456b2ab469b28d",
+          "spec_material_hash": "8b1207ca4c8546a721af7b891acddf1527e0b8b82f04136f169a15542891abea"
         }
       ],
       "state": "APPROVED",
       "stop_conditions": [],
-      "title": "Preserve unfinished work at the turn limit without charging a runtime failure (#100)",
+      "title": "Bind Studio publication to current independently verified run and accepted target",
       "todo_ids": [
-        "code_01mb70p7e2qspdb4"
+        "code_01mb84stwr2ad76d"
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798760189Z"
+      "updated_at": "1798791502Z"
     },
     "trajectory": {
       "active_boundaries": [
-        "Current claimed task and isolated work branch"
+        "Current claimed task and isolated work branch",
+        "No browser-selected paths, credential transfer, arbitrary Git operations or simulated delivery"
       ],
-      "artifact_hash": "sha256:370ee06330dc2a9d5c8486431389bd29e488b779ad8c64ad40048d15c143fc21",
-      "checks": [],
-      "current_phase": "intent",
+      "artifact_hash": "sha256:278a7abc888053da7b52f4d5a6a4440687c00647691fa98118822685fbca91a3",
+      "checks": [
+        {
+          "name": "execution-admission",
+          "status": "passed"
+        },
+        {
+          "name": "staged-diff",
+          "status": "passed"
+        }
+      ],
+      "current_phase": "validation",
       "custody": {
         "events": [
           {
             "event_id": "event:2",
-            "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
+            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
             "kind": "created",
             "sequence": 2
           },
           {
             "event_id": "event:3",
-            "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
+            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
             "kind": "refined",
             "sequence": 3
+          },
+          {
+            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "event_id": "event:4",
+            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "kind": "trajectory_step_recorded",
+            "sequence": 4
+          },
+          {
+            "detail": "trajectory:branch_01MB84VAET1RJTS28JTTMD59DF",
+            "event_id": "event:5",
+            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "kind": "trajectory_step_recorded",
+            "sequence": 5
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 3,
+        "next_sequence": 5,
         "schema_version": "1.1.0",
-        "trajectories": {}
+        "trajectories": {
+          "branch_01MB84VAET1RJTS28JTTMD59DF": {
+            "evidence_only": true,
+            "id": "branch_01MB84VAET1RJTS28JTTMD59DF",
+            "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+            "steps": [
+              {
+                "action": "implementation",
+                "command": "decapod govern plan check-execute",
+                "custody_event_id": "event:4",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "src/runtime.rs",
+                  "src/host_contract.rs",
+                  "src/server.rs",
+                  "workspace.publish RPC delegates all source and authority checks to Decapod. Host run snapshots alone cannot establish readiness."
+                ],
+                "proof_refs": [
+                  "execution-admission"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 4,
+                "validation_findings": []
+              },
+              {
+                "action": "validation",
+                "command": "decapod rpc --op specs.refresh",
+                "custody_event_id": "event:5",
+                "observations": [
+                  "src/kernel_adapter.rs",
+                  "src/server.rs",
+                  "src/server/publication.rs",
+                  "tests/runtime_mvp.rs",
+                  "Publication requires bearer and single-repository opt-in, exact kernel proof, commit and branch. Candidate tests cover hostile input and negative readback."
+                ],
+                "proof_refs": [
+                  "staged-diff"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 5,
+                "validation_findings": []
+              }
+            ]
+          }
+        }
       },
-      "declared_commands": [],
+      "declared_commands": [
+        "decapod govern plan check-execute",
+        "decapod rpc --op specs.refresh",
+        "git diff --cached --check"
+      ],
       "destination": "pull request",
-      "evidence": [],
-      "inspected_files": [],
-      "intent_id": "intent:change_01MB70R44KBV7965JCMNFQQ5RQ",
-      "modified_files": [],
+      "evidence": [
+        "Publication requires bearer and single-repository opt-in, exact kernel proof, commit and branch. Candidate tests cover hostile input and negative readback.",
+        "workspace.publish RPC delegates all source and authority checks to Decapod. Host run snapshots alone cannot establish readiness."
+      ],
+      "inspected_files": [
+        "src/host_contract.rs",
+        "src/kernel_adapter.rs",
+        "src/runtime.rs",
+        "src/server.rs"
+      ],
+      "intent_id": "intent:change_01MB84VAARBZ7SJW42BX6NEJ2Q",
+      "modified_files": [
+        "src/kernel_adapter.rs",
+        "src/server.rs",
+        "src/server/publication.rs",
+        "tests/runtime_mvp.rs"
+      ],
       "next_transitions": [
         "Refine plan and declare falsifiable checks"
       ],
       "repo_scope": [
         "root"
       ],
-      "run_id": "branch_01MB70R4CR45Y3WWDDC97F52HZ",
+      "run_id": "branch_01MB84VAET1RJTS28JTTMD59DF",
       "schema_version": "1.1.0",
       "shortcut_risk_signals": [],
-      "task_id": "code_01mb70p7e2qspdb4",
+      "task_id": "code_01mb84stwr2ad76d",
       "tool_calls": [],
       "unresolved_assumptions": []
     }

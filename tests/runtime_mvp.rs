@@ -753,6 +753,19 @@ async fn http_sse_server_enforces_bearer_auth_allowlist_decisions_cancel_and_str
         .unwrap();
     assert_eq!(wrong.status(), reqwest::StatusCode::UNAUTHORIZED);
 
+    let publish = || {
+        client
+            .post(format!("{base}/v1/runs/missing/publication"))
+            .json(&serde_json::json!({
+                "action": "open_pr", "repo": allowed_repo.path(), "candidate_sha": "candidate",
+                "accepted_base_sha": "base", "kernel_receipt_id": "untrusted"
+            }))
+    };
+    let unauthenticated = publish().send().await.unwrap();
+    assert_eq!(unauthenticated.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let unapproved = publish().bearer_auth(bearer_secret).send().await.unwrap();
+    assert_eq!(unapproved.status(), reqwest::StatusCode::FORBIDDEN);
+
     // 2. Valid bearer token -> 200 OK on /v1/health.
     let health = client
         .get(format!("{base}/v1/health"))
