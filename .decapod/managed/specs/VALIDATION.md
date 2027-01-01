@@ -1,5 +1,9 @@
 # Validation
 
+## Publication orientation
+
+Exercise the process publication adapter with a recording controller. Reject denied, missing and mismatched orientation responses before any publication request. Verify the successful read precedes a single publication request for the same actor and checkout.
+
 ## Reviewed Studio publication
 
 The publication regressions in `src/server/publication.rs` round-trip real kernel-encoded fixture receipts with and without prior validation. They compare exact document bytes during the operation and after success and refusal. Negative cases cover changed policy, unrelated epochs, extra receipt fields, stale identity and concurrent replacement.
@@ -65,7 +69,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
+- Repository signal fingerprint: `201a5af056986c2782c5d9e5ca3b5a01c09eff324aad8701bdd4c2e9bc16b113`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->

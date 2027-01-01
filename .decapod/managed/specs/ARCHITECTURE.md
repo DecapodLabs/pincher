@@ -1,5 +1,9 @@
 # Architecture
 
+## Publication orientation
+
+ProcessDecapodAdapter in src/kernel_adapter.rs obtains the active core section through the same controller, actor, session and reviewed directory used for workspace.publish. Keep the call inside publication custody. Context resolution and validation alone do not establish core awareness.
+
 ## Reviewed Studio publication
 
 The publication handler in `src/server/publication.rs` reconciles the latest run through `PincherRuntime::get_run_detail`, resolves the claimed checkout through Decapod and fences the request to the candidate, tree, base and canonical receipt. Only the existing kernel adapter invokes `workspace.publish`. The kernel owns the fresh preflight and forge publication.
@@ -152,7 +156,7 @@ These declarations select authoring and proof obligations; they do not attest im
 
 ## Codebase Attestation
 
-- Repository signal fingerprint: `b1142bba9667877a203af57ce5f55fb11465fdee92404d685d81df585ca17ea6`
+- Repository signal fingerprint: `201a5af056986c2782c5d9e5ca3b5a01c09eff324aad8701bdd4c2e9bc16b113`
 - Significant implementation surfaces: `.github/` (3 files), `Cargo.lock/` (1 files), `Cargo.toml/` (1 files), `README.md/` (1 files), `examples/` (1 files), `scripts/` (2 files), `src/` (36 files), `tests/` (29 files)
 - Refreshed from the current codebase by `decapod rpc --op specs.refresh`
 <!-- decapod:codebase-attestation:end -->
