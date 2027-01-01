@@ -186,6 +186,14 @@
       "proof_refs": [
         "tests/authority_parity.rs"
       ]
+    },
+    {
+      "id": "rpc-parity-rebind",
+      "summary": "Bind context wire review to the post-merge comparison",
+      "input_digest": "sha256:5d839fe04f66830ec11423a7b0da8726a42638aadd46a0f56ba6c9fbb1a48b3b",
+      "proof_refs": [
+        "tests/authority_parity.rs"
+      ]
     }
   ],
   "intents": {
@@ -231,7 +239,7 @@
           "path": ".decapod/managed/specs/ARCHITECTURE.md",
           "reason": "This verifier exercises the existing Decapod transport. Adapter selection and state boundaries are unchanged.",
           "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
-          "reviewed_diff_fingerprint": "70da8c087c88ce5643debea05d13114c725c6da248b858fe8bffc964a1c77c45",
+          "reviewed_diff_fingerprint": "f85272ca44976647f4dec7717c56c30be998398c20e1142e501e13b916bcaace",
           "spec_material_hash": "2928d50a5ac2f71b00429fdc734270f4603ef92de35ede9397f904cde8459563"
         },
         {
@@ -239,7 +247,7 @@
           "path": ".decapod/managed/specs/INTERFACES.md",
           "reason": "Record the exact bounded context payload, typed round trip and absence of opt-in presentation settings.",
           "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
-          "reviewed_diff_fingerprint": "70da8c087c88ce5643debea05d13114c725c6da248b858fe8bffc964a1c77c45",
+          "reviewed_diff_fingerprint": "f85272ca44976647f4dec7717c56c30be998398c20e1142e501e13b916bcaace",
           "spec_material_hash": "be4cdd1bf46a114fe0dc32608af8ec292a25dfed82e51f48038c6ad0eedf0d8a"
         },
         {
@@ -247,7 +255,7 @@
           "path": ".decapod/managed/specs/OPERATIONS.md",
           "reason": "Keep the current kernel pin and proof commands while verifying the existing contract before the cascade.",
           "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
-          "reviewed_diff_fingerprint": "70da8c087c88ce5643debea05d13114c725c6da248b858fe8bffc964a1c77c45",
+          "reviewed_diff_fingerprint": "f85272ca44976647f4dec7717c56c30be998398c20e1142e501e13b916bcaace",
           "spec_material_hash": "235025659f47015899670276c52e789d39d0603b223eb147b955b4787af0b624"
         },
         {
@@ -255,7 +263,7 @@
           "path": ".decapod/managed/specs/SECURITY.md",
           "reason": "Only a synthetic query is deserialized. The test checks the existing task, query and limit and makes no live dispatch.",
           "reviewed_code_fingerprint": "522d5c15a29ea02713896199e5a219006d67e386bb431ba8a9897328e79c4d1d",
-          "reviewed_diff_fingerprint": "70da8c087c88ce5643debea05d13114c725c6da248b858fe8bffc964a1c77c45",
+          "reviewed_diff_fingerprint": "f85272ca44976647f4dec7717c56c30be998398c20e1142e501e13b916bcaace",
           "spec_material_hash": "8b1207ca4c8546a721af7b891acddf1527e0b8b82f04136f169a15542891abea"
         }
       ],
@@ -267,13 +275,13 @@
       ],
       "unknowns": [],
       "unresolved_contradictions": [],
-      "updated_at": "1798799175Z"
+      "updated_at": "1798799247Z"
     },
     "trajectory": {
       "active_boundaries": [
         "Current claimed task and isolated work branch"
       ],
-      "artifact_hash": "sha256:8eae4b2f0738f431d6b9d3889a2c47a805399bf01ae75837a9616e8cf4ab558c",
+      "artifact_hash": "sha256:26b992b02e89fd3cbea65d8b011a761ed369e4b841df0359d3d3ea49f09238cc",
       "checks": [
         {
           "name": "accepted publication change preserved",
@@ -286,6 +294,10 @@
         {
           "name": "matched upstream crate and release",
           "status": "passed"
+        },
+        {
+          "name": "pre-merge diff review",
+          "status": "failed"
         }
       ],
       "current_phase": "intent",
@@ -323,10 +335,17 @@
             "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
             "kind": "trajectory_step_recorded",
             "sequence": 6
+          },
+          {
+            "detail": "trajectory:branch_01MB8810QR937D8D8F8XYAJJCC",
+            "event_id": "event:7",
+            "intent_id": "intent:change_01MB8810D883S9E8070NY26J1D",
+            "kind": "trajectory_step_recorded",
+            "sequence": 7
           }
         ],
         "knowledge_candidates": [],
-        "next_sequence": 6,
+        "next_sequence": 7,
         "schema_version": "1.1.0",
         "trajectories": {
           "branch_01MB8810QR937D8D8F8XYAJJCC": {
@@ -387,6 +406,24 @@
                 ],
                 "sequence": 6,
                 "validation_findings": []
+              },
+              {
+                "action": "trajectory.record",
+                "command": "decapod validate --format json",
+                "custody_event_id": "event:7",
+                "observations": [
+                  "tests/authority_parity.rs",
+                  ".decapod/managed/specs/INTERFACES.md",
+                  "STALE_SPEC_REVIEW reported equal code and spec hashes but a new diff fingerprint once the publication merge became an ancestor. Reviewed the final comparison against accepted main with all publication changes preserved."
+                ],
+                "proof_refs": [
+                  "pre-merge diff review"
+                ],
+                "scope": [
+                  "root"
+                ],
+                "sequence": 7,
+                "validation_findings": []
               }
             ]
           }
@@ -395,12 +432,14 @@
       "declared_commands": [
         "decapod govern artifacts reconcile-merge",
         "decapod rpc --op specs.refresh",
+        "decapod validate --format json",
         "python3 scripts/cascade-upgrade-deps.py --json --dry-run"
       ],
       "destination": "pull request",
       "evidence": [
         "Decapod 0.209.1 adds omitted display and advisory inputs. The accepted fixture uses a version-specific struct literal. First check wire parity against the current pin so both accepted and candidate verifiers exercise the same request. The dependency change follows separately.",
-        "Integrated the exact accepted Studio publication tree. Only the request parity check and its corresponding living specification differ from the new base ahead of regenerating the controller records. No changes to the kernel version or release authority."
+        "Integrated the exact accepted Studio publication tree. Only the request parity check and its corresponding living specification differ from the new base ahead of regenerating the controller records. No changes to the kernel version or release authority.",
+        "STALE_SPEC_REVIEW reported equal code and spec hashes but a new diff fingerprint once the publication merge became an ancestor. Reviewed the final comparison against accepted main with all publication changes preserved."
       ],
       "inspected_files": [
         "scripts/cascade-upgrade-deps.py",
